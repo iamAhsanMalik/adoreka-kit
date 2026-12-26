@@ -1,4 +1,4 @@
-//! Modular Charts Page 1: Area, Stacked Area & 100% Expanded (1 live stage).
+//! Modular Charts Page 1: Area, Stacked Area & 100% Expanded with full interactive controls.
 
 use adoreka_kit::prelude::*;
 use dioxus::prelude::*;
@@ -11,13 +11,25 @@ use crate::docs_components::ChartReferenceSections;
 #[component]
 pub fn ChartsAreaPage() -> Element {
     let mut mode = use_signal(|| "stacked");
-    let mut curve_linear = use_signal(|| false);
+    let mut curve_kind = use_signal(|| CurveKind::Monotone);
+    let mut renderer = use_signal(|| RendererMode::Auto);
+    let mut time_axis = use_signal(|| false);
+    let mut fixed_domain = use_signal(|| false);
+    let mut show_band = use_signal(|| false);
+    let mut show_total = use_signal(|| true);
+    let mut brush_range = use_signal(|| None::<(usize, usize)>);
+    let mut selected_readout = use_signal(|| "Click any bucket to inspect".to_owned());
     let mut styled = use_signal(|| true);
 
     let cur = *mode.read();
-    let is_linear = *curve_linear.read();
+    let cur_curve = *curve_kind.read();
+    let cur_renderer = *renderer.read();
+    let use_time = *time_axis.read();
+    let use_fixed = *fixed_domain.read();
+    let band_on = *show_band.read();
+    let total_on = *show_total.read();
+    let has_brush = brush_range.read().is_some();
     let is_styled = *styled.read();
-
     let kind = match cur {
         "area" => ChartKind::Area,
         "expanded" => ChartKind::StackedAreaExpanded,
@@ -25,11 +37,21 @@ pub fn ChartsAreaPage() -> Element {
     };
     let (styled_code, headless_code) = chart_snippets(kind);
 
-    let series = area_series(kind);
+    let series = area_series(kind, use_time);
     let formatter = if kind == ChartKind::StackedAreaExpanded {
         ValueFormatter::new(|v| format!("{v:.0}%"))
     } else {
         ValueFormatter::new(|v| format!("${v:.0}k"))
+    };
+    let y_domain = if use_fixed && kind == ChartKind::Area {
+        ScaleDomain::fixed(0.0, 220.0)
+    } else {
+        ScaleDomain::default()
+    };
+    let reference_bands = if band_on && kind != ChartKind::StackedAreaExpanded {
+        vec![ReferenceBand::new(110.0, 210.0).with_label("Target Corridor")]
+    } else {
+        Vec::new()
     };
     let title = match kind {
         ChartKind::Area => "Operating Cash Flow vs. Cloud Spend",
@@ -42,7 +64,7 @@ pub fn ChartsAreaPage() -> Element {
             DocHeader {
                 eyebrow: "Charts · Cartesian (3 variants)",
                 title: "Area, Stacked & Expanded",
-                description: "Monotone or linear area charts with peak callouts, NaN gap splitting, and 100% expanded channel mix.",
+                description: "Monotone, linear, or step area charts with Time X-axis auto-sorting, fixed domain clipping, reference corridors, drag brush zoom, adaptive SVG/Canvas rendering, and tooltip totals.",
             }
         }
 
@@ -56,25 +78,58 @@ pub fn ChartsAreaPage() -> Element {
                 toolbar: Some(rsx! {
                     DemoControlGroup {
                         label: Some("Variant"),
-                        DemoControlButton { active: cur == "stacked", on_click: move |()| mode.set("stacked"), label: "Stacked" }
-                        DemoControlButton { active: cur == "area", on_click: move |()| mode.set("area"), label: "Overlaid" }
-                        DemoControlButton { active: cur == "expanded", on_click: move |()| mode.set("expanded"), label: "100% Mix" }
+                        DemoControlButton { active: cur == "stacked", on_click: move |()| { mode.set("stacked"); brush_range.set(None); }, label: "Stacked" }
+                        DemoControlButton { active: cur == "area", on_click: move |()| { mode.set("area"); brush_range.set(None); }, label: "Overlaid" }
+                        DemoControlButton { active: cur == "expanded", on_click: move |()| { mode.set("expanded"); brush_range.set(None); }, label: "100% Mix" }
                     }
                     DemoControlGroup {
                         label: Some("Curve"),
-                        DemoControlButton { active: !is_linear, on_click: move |()| curve_linear.set(false), label: "Monotone" }
-                        DemoControlButton { active: is_linear, on_click: move |()| curve_linear.set(true), label: "Linear" }
+                        DemoControlButton { active: cur_curve == CurveKind::Monotone, on_click: move |()| curve_kind.set(CurveKind::Monotone), label: "Monotone" }
+                        DemoControlButton { active: cur_curve == CurveKind::Linear, on_click: move |()| curve_kind.set(CurveKind::Linear), label: "Linear" }
+                        DemoControlButton { active: cur_curve == CurveKind::Step, on_click: move |()| curve_kind.set(CurveKind::Step), label: "Step" }
+                    }
+                    DemoControlGroup {
+                        label: Some("Renderer"),
+                        DemoControlButton { active: cur_renderer == RendererMode::Auto, on_click: move |()| renderer.set(RendererMode::Auto), label: "Auto" }
+                        DemoControlButton { active: cur_renderer == RendererMode::Svg, on_click: move |()| renderer.set(RendererMode::Svg), label: "SVG" }
+                        DemoControlButton { active: cur_renderer == RendererMode::Canvas, on_click: move |()| renderer.set(RendererMode::Canvas), label: "Canvas2D" }
                     }
                 }),
+                div { class: "ak-wm-pill-row", role: "group", "aria-label": "Area capabilities",
+                    if kind == ChartKind::Area {
+                        button { r#type: "button", class: "ak-wm-pill", "aria-pressed": if use_time { "true" } else { "false" }, onclick: move |_| time_axis.set(!use_time), "Time X-Axis" }
+                        button { r#type: "button", class: "ak-wm-pill", "aria-pressed": if use_fixed { "true" } else { "false" }, onclick: move |_| fixed_domain.set(!use_fixed), "Fixed Domain (0–220)" }
+                    }
+                    if kind != ChartKind::StackedAreaExpanded {
+                        button { r#type: "button", class: "ak-wm-pill", "aria-pressed": if band_on { "true" } else { "false" }, onclick: move |_| show_band.set(!band_on), "ReferenceBand" }
+                    }
+                    button { r#type: "button", class: "ak-wm-pill", "aria-pressed": if total_on { "true" } else { "false" }, onclick: move |_| show_total.set(!total_on), "Tooltip Total" }
+                    if has_brush {
+                        button { r#type: "button", class: "ak-wm-pill", onclick: move |_| brush_range.set(None), "Reset Zoom" }
+                    }
+                    span { style: "font-size: 0.75rem; color: var(--kit-fg-secondary); margin-inline-start: auto;", "{selected_readout.read()}" }
+                }
                 div {
                     class: if is_styled { "adoreka-styled" } else { "" },
                     style: "width: 100%;",
                     chart::Root {
                         kind,
-                        curve: if is_linear { CurveKind::Linear } else { CurveKind::Monotone },
-                        renderer: RendererMode::Auto,
+                        curve: cur_curve,
+                        renderer: cur_renderer,
+                        x_scale: if use_time && kind == ChartKind::Area { XScaleKind::Time } else { XScaleKind::Category },
+                        y_domain,
                         series,
+                        reference_bands,
+                        brush_enabled: true,
+                        brush_range: Some(brush_range),
+                        show_tooltip_total: total_on,
                         y_formatter: Some(formatter),
+                        on_select: move |ev: ChartSelectEvent| {
+                            selected_readout.set(ev.label.map_or_else(
+                                || "Selection cleared".to_owned(),
+                                |lbl| format!("Selected bucket: {lbl}"),
+                            ));
+                        },
                         chart::Header {
                             chart::Title { "{title}" }
                             chart::Legend {}
@@ -90,7 +145,7 @@ pub fn ChartsAreaPage() -> Element {
     }
 }
 
-fn area_series(kind: ChartKind) -> Vec<ChartSeries> {
+fn area_series(kind: ChartKind, use_time: bool) -> Vec<ChartSeries> {
     if kind == ChartKind::StackedAreaExpanded {
         return vec![
             ChartSeries::new(
@@ -121,6 +176,34 @@ fn area_series(kind: ChartKind) -> Vec<ChartSeries> {
                     DataPoint::new("Mar", 18.0),
                     DataPoint::new("Apr", 18.0),
                     DataPoint::new("May", 18.0),
+                ],
+            ),
+        ];
+    }
+
+    if use_time && kind == ChartKind::Area {
+        // Deliberately unsorted ISO-8601 dates to prove XScaleKind::Time auto-sorts chronologically.
+        return vec![
+            ChartSeries::new(
+                "Cash Flow",
+                vec![
+                    DataPoint::new("2026-04-01", 195.0),
+                    DataPoint::new("2026-01-01", 110.0),
+                    DataPoint::new("2026-06-01", 268.0),
+                    DataPoint::new("2026-02-01", 138.0),
+                    DataPoint::new("2026-05-01", 224.0),
+                    DataPoint::new("2026-03-01", 162.0),
+                ],
+            ),
+            ChartSeries::new(
+                "Cloud Spend",
+                vec![
+                    DataPoint::new("2026-04-01", 128.0),
+                    DataPoint::new("2026-01-01", 65.0),
+                    DataPoint::new("2026-06-01", 192.0),
+                    DataPoint::new("2026-02-01", 82.0),
+                    DataPoint::new("2026-05-01", 156.0),
+                    DataPoint::new("2026-03-01", 94.0),
                 ],
             ),
         ];

@@ -19,3 +19,4 @@ pub mod landing_slides;
 pub mod overview;
 pub mod showcase;
 pub mod ui;
+pub mod world_map;

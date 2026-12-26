@@ -78,6 +78,7 @@ const TOC_API_WM: &[TocEntry] = &[
 ];
 const TOC_API_SYNC: &[TocEntry] = &[
     TocEntry { id: "sync-overview", label: "Cross-Chart SyncGroup" },
+    TocEntry { id: "sync-live", label: "Live SyncGroup" },
     TocEntry { id: "sync-code", label: "Usage Example" },
     TocEntry { id: "hooks-table", label: "Context Hooks" },
 ];
