@@ -90,7 +90,15 @@ pub const TOP_NAV: &[TopNavItem] = &[
         id: "data-grid",
         label: "Data Grid",
         href: None,
-        active_ids: &["data-grid", "data-grid-virtual", "data-grid-api"],
+        active_ids: &[
+            "data-grid",
+            "data-grid-compound",
+            "data-grid-filters",
+            "data-grid-layout",
+            "data-grid-remote",
+            "data-grid-virtual",
+            "data-grid-api",
+        ],
     },
     TopNavItem { id: "showcase", label: "Showcase", href: None, active_ids: &["showcase"] },
 ];
@@ -149,6 +157,30 @@ const DATA_GRID_NAV: &[NavEntry] = &[
         label: "Interactive Grid",
         group: "Data Grid",
         badge: Some("Live"),
+    },
+    NavEntry {
+        id: "data-grid-compound",
+        label: "Compound Parts",
+        group: "Data Grid",
+        badge: Some("19"),
+    },
+    NavEntry {
+        id: "data-grid-filters",
+        label: "Filters & Multi-Sort",
+        group: "Data Grid",
+        badge: Some("AND/OR"),
+    },
+    NavEntry {
+        id: "data-grid-layout",
+        label: "Pinning & Grouping",
+        group: "Data Grid",
+        badge: Some("Persist"),
+    },
+    NavEntry {
+        id: "data-grid-remote",
+        label: "Remote Query & Spinner",
+        group: "Data Grid",
+        badge: Some("Async"),
     },
     NavEntry {
         id: "data-grid-virtual",

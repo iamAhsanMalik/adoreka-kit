@@ -1,4 +1,4 @@
-//! Data Grid Page 1: Interactive high-level `DataGrid` stage with `[Headless | Styled]` toggle.
+//! Data Grid Page 1: Rich interactive `DataGrid` stage with all 5 aggregates & page-size picker.
 
 use std::rc::Rc;
 
@@ -13,59 +13,97 @@ fn search_member(member: &TeamMember) -> String {
     format!("{} {} {} {}", member.name, member.role, member.department, member.status)
 }
 
-fn member_columns() -> Vec<GridColumn<TeamMember>> {
+fn member_columns(agg: Aggregate) -> Vec<GridColumn<TeamMember>> {
     vec![
-        GridColumn::new("name", "Name", |r: &TeamMember| rsx! { "{r.name}" })
-            .sortable(|r| r.name.clone())
-            .editable(|r| r.name.clone()),
+        GridColumn::new("id", "ID", |r: &TeamMember| {
+            rsx! { code { style: "font-family: var(--kit-font-mono); font-size: 0.75rem;", "TM-{r.id:03}" } }
+        })
+        .sortable_num(|r| f64::from(r.id)),
+        GridColumn::new("name", "Member", |r: &TeamMember| {
+            let initials: String =
+                r.name.split_whitespace().filter_map(|w| w.chars().next()).take(2).collect();
+            rsx! {
+                div { style: "display: inline-flex; align-items: center; gap: 0.5rem;",
+                    span {
+                        style: "display: inline-flex; align-items: center; justify-content: center; width: 1.5rem; height: 1.5rem; border-radius: 999px; background: var(--kit-surface-hover); font-size: 0.6875rem; font-weight: 700;",
+                        "{initials}"
+                    }
+                    span { "{r.name}" }
+                }
+            }
+        })
+        .sortable(|r| r.name.clone())
+        .editable(|r| r.name.clone()),
         GridColumn::new("role", "Role", |r: &TeamMember| rsx! { "{r.role}" })
             .sortable(|r| r.role.clone()),
         GridColumn::new("department", "Department", |r: &TeamMember| rsx! { "{r.department}" })
             .sortable(|r| r.department.clone()),
         GridColumn::new("arr_k", "ARR ($k)", |r: &TeamMember| rsx! { "${r.arr_k:.0}k" })
             .sortable_num(|r| r.arr_k)
-            .aggregate(Aggregate::Sum)
+            .aggregate(agg)
             .align(GridAlign::Right),
-        GridColumn::new("status", "Status", |r: &TeamMember| rsx! { "{r.status}" })
-            .sortable(|r| r.status.clone())
-            .align(GridAlign::Center),
+        GridColumn::new("status", "Status", |r: &TeamMember| {
+            let (bg, fg) = match r.status.as_str() {
+                "Active" => ("#ecfdf3", "#145339"),
+                "Review" => ("#fef7ec", "#7c470c"),
+                _ => ("#f1f1f4", "#3f3f46"),
+            };
+            rsx! {
+                span {
+                    style: "display: inline-block; padding: 0.125rem 0.5rem; border-radius: 999px; font-size: 0.6875rem; font-weight: 600; background: {bg}; color: {fg};",
+                    "{r.status}"
+                }
+            }
+        })
+        .sortable(|r| r.status.clone())
+        .align(GridAlign::Center),
     ]
 }
 
-/// Interactive Data Grid overview page with density, selection, inline edit, and CSV export.
+/// Interactive Data Grid overview page with density, selection, 5 aggregates, and CSV export.
 #[component]
 pub fn DataGridPage() -> Element {
     let mut rows = use_signal(team_rows);
     let mut styled = use_signal(|| true);
     let mut selectable = use_signal(|| true);
     let mut density_key = use_signal(|| "comfortable");
+    let mut agg_key = use_signal(|| "sum");
+    let mut page_size = use_signal(|| 4_usize);
     let mut last_edit = use_signal(|| Option::<String>::None);
 
     let is_styled = *styled.read();
     let is_selectable = *selectable.read();
     let cur_density = *density_key.read();
+    let cur_agg = *agg_key.read();
+    let cur_ps = *page_size.read();
     let density = match cur_density {
         "compact" => GridDensity::Compact,
         "spacious" => GridDensity::Spacious,
         _ => GridDensity::Comfortable,
     };
+    let agg = match cur_agg {
+        "avg" => Aggregate::Avg,
+        "min" => Aggregate::Min,
+        "max" => Aggregate::Max,
+        "count" => Aggregate::Count,
+        _ => Aggregate::Sum,
+    };
 
     let rows_rc: Rc<[TeamMember]> = Rc::from(rows.read().clone());
-    let columns = member_columns();
+    let columns = member_columns(agg);
     let edit_note = last_edit.read().clone();
 
     rsx! {
         section { id: "grid-overview", class: "dx-doc-section",
             DocHeader {
-                eyebrow: "Data Grid · Interactive",
+                eyebrow: "Data Grid · Interactive (7 pages)",
                 title: "Data Grid",
-                description: "Headless-first virtualized Data Grid for Dioxus 0.8 with 19 compound RSX parts, roving-tabindex ARIA, inline editing, footer aggregates, and full-dataset RFC 4180 CSV export.",
+                description: "Headless-first virtualized Data Grid for Dioxus 0.8 with 19 compound RSX parts, rich custom cells, all 5 footer aggregates, inline editing, Shift+Click multi-sort, and full-dataset RFC 4180 CSV export.",
             }
         }
-
         section { id: "grid-live", class: "dx-doc-section",
             PreviewWindow {
-                title: "Interactive Team Grid (Double-click Name to edit)",
+                title: "Interactive Team Grid (Double-click Member to edit · Shift+Click to multi-sort)",
                 code: GRID_STYLED_SNIPPET,
                 headless_code: Some(GRID_HEADLESS_SNIPPET),
                 styled: Some(is_styled),
@@ -78,19 +116,30 @@ pub fn DataGridPage() -> Element {
                         DemoControlButton { active: cur_density == "spacious", on_click: move |()| density_key.set("spacious"), label: "Spacious" }
                     }
                     DemoControlGroup {
+                        label: Some("Aggregate"),
+                        DemoControlButton { active: cur_agg == "sum", on_click: move |()| agg_key.set("sum"), label: "Sum" }
+                        DemoControlButton { active: cur_agg == "avg", on_click: move |()| agg_key.set("avg"), label: "Avg" }
+                        DemoControlButton { active: cur_agg == "min", on_click: move |()| agg_key.set("min"), label: "Min" }
+                        DemoControlButton { active: cur_agg == "max", on_click: move |()| agg_key.set("max"), label: "Max" }
+                        DemoControlButton { active: cur_agg == "count", on_click: move |()| agg_key.set("count"), label: "Count" }
+                    }
+                    DemoControlGroup {
+                        label: Some("Page"),
+                        DemoControlButton { active: cur_ps == 4, on_click: move |()| page_size.set(4), label: "4" }
+                        DemoControlButton { active: cur_ps == 8, on_click: move |()| page_size.set(8), label: "8" }
+                    }
+                    DemoControlGroup {
                         label: Some("Select"),
                         DemoControlButton { active: is_selectable, on_click: move |()| selectable.set(true), label: "On" }
                         DemoControlButton { active: !is_selectable, on_click: move |()| selectable.set(false), label: "Off" }
                     }
                 }),
-                div {
-                    class: if is_styled { "adoreka-styled" } else { "" },
-                    style: "width: 100%;",
+                div { class: if is_styled { "adoreka-styled" } else { "" }, style: "width: 100%;",
                     DataGrid::<TeamMember> {
                         rows: rows_rc,
                         columns,
                         row_id: |r: &TeamMember| r.id.to_string(),
-                        page_size: 4,
+                        page_size: cur_ps,
                         density,
                         selectable: is_selectable,
                         search_text: Some(search_member as fn(&TeamMember) -> String),
@@ -115,7 +164,6 @@ pub fn DataGridPage() -> Element {
                 }
             }
         }
-
         section { id: "grid-highlights", class: "dx-doc-section",
             Callout {
                 kind: CalloutKind::Tip,
