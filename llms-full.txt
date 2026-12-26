@@ -1,0 +1,74 @@
+# Adoreka Kit — Complete AI & GEO Reference (`llms-full.txt`)
+
+Adoreka Kit (`adoreka-kit`) is an open-source, MIT / Apache-2.0 dual-licensed, headless-first, feature-gated Rust toolkit for **Dioxus 0.8** uniting:
+1. **Charts & 3D WorldMap (`adoreka-charts`)** — 16+ pure-Rust chart kinds (Area, Stacked Area, Line, Sparkline, Bar, Stacked Bar, Horizontal Bar, Waterfall, Pie, Donut, Radar, Candlestick, OHLC Bar), adaptive SVG + Canvas2D renderers, financial indicators (SMA, EMA, Bollinger Bands, Heikin Ashi), and a 177-country Natural Earth 1:110m 3D Orthographic Globe / 2D Flat WorldMap.
+2. **UI Components (`ui` / `ui-styled`)** — Headless Dioxus 0.8 UI primitives with opt-in layered CSS design tokens (`@layer adoreka.tokens, adoreka.components`).
+3. **Data Grid (`data-grid` / `data-grid-styled`)** — Pure-Rust virtualized table engine designed for 100K+ rows at 60fps.
+
+## Canonical Deep-Link Documentation URLs
+- Home / Landing: https://iamahsanmalik.github.io/adoreka-kit/
+- Overview & Quickstart: https://iamahsanmalik.github.io/adoreka-kit/#/docs
+- Cargo Feature Flags: https://iamahsanmalik.github.io/adoreka-kit/#/docs/features
+- Architecture & Standards: https://iamahsanmalik.github.io/adoreka-kit/#/docs/architecture
+- Charts (Area & Stacked): https://iamahsanmalik.github.io/adoreka-kit/#/charts
+- Charts (Line & Sparkline): https://iamahsanmalik.github.io/adoreka-kit/#/charts/line
+- Charts (Bar & Stacked): https://iamahsanmalik.github.io/adoreka-kit/#/charts/bar
+- Charts (Donut & Radar): https://iamahsanmalik.github.io/adoreka-kit/#/charts/radial
+- Charts (Candlestick & OHLC): https://iamahsanmalik.github.io/adoreka-kit/#/charts/financial
+- 3D WorldMap (177 Countries): https://iamahsanmalik.github.io/adoreka-kit/#/charts/world-map
+- UI Pillar: https://iamahsanmalik.github.io/adoreka-kit/#/ui
+- Data Grid Pillar: https://iamahsanmalik.github.io/adoreka-kit/#/data-grid
+- SaaS Analytics Showcase: https://iamahsanmalik.github.io/adoreka-kit/#/showcase
+
+## Installation Examples
+
+### Minimal Cartesian Charts Only (Smallest WASM Bundle)
+```toml
+[dependencies]
+adoreka-kit = { version = "0.1", default-features = false, features = ["charts-cartesian"] }
+```
+
+### Full Charts + 3D WorldMap
+```toml
+[dependencies]
+adoreka-kit = { version = "0.1", features = ["charts-full"] }
+```
+
+### Quickstart Component (Dioxus 0.8, Zero Unsafe, Zero JS)
+```rust
+use adoreka_kit::prelude::*;
+use dioxus::prelude::*;
+
+#[component]
+fn RevenueChart() -> Element {
+    let series = vec![ChartSeries::new(
+        "MRR",
+        vec![
+            DataPoint::new("Jan", 110.0),
+            DataPoint::new("Feb", 162.0),
+            DataPoint::new("Mar", 240.0),
+        ],
+    )];
+
+    rsx! {
+        chart::Root {
+            kind: ChartKind::Area,
+            renderer: RendererMode::Auto,
+            series,
+            chart::Header {
+                chart::Title { "Monthly Recurring Revenue" }
+                chart::Legend {}
+            }
+            chart::Canvas {}
+            chart::Tooltip {}
+        }
+    }
+}
+```
+
+## Quality & Security Guarantees
+- `#![forbid(unsafe_code)]` workspace-wide
+- Zero `document::eval` (strictly typed `web-sys` on `wasm32`)
+- Zero `.unwrap()`, `.expect()`, `panic!()`, `Box::leak`, or `Vec::leak` in production code
+- Verified on MSRV `1.96.1`, Rust Edition `2024`, `wasm32-unknown-unknown`, and `cargo-deny`
+- Dual-licensed under MIT OR Apache-2.0
