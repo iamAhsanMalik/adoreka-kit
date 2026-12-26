@@ -1,0 +1,254 @@
+//! Compound RSX components for `tag_group` primitives.
+
+use dioxus::prelude::keyboard_types::{Key, NamedKey};
+use dioxus::prelude::*;
+
+use super::context::{TagGroupCtx, TagSelectionCtx};
+use crate::core::{aria_bool, roving_next_index, use_unique_id};
+
+/// Props for [`Root`].
+#[derive(Props, Clone, PartialEq)]
+pub struct RootProps<T: Clone + PartialEq + 'static = String> {
+    /// Initial selected tag value.
+    #[props(default)]
+    pub default_value: Option<T>,
+    /// Callback fired when selection changes.
+    #[props(default)]
+    pub on_value_change: Callback<Vec<T>>,
+    /// Callback fired when a tag is removed.
+    #[props(default)]
+    pub on_remove: Callback<T>,
+    /// Additional HTML attributes.
+    #[props(extends = GlobalAttributes)]
+    pub attributes: Vec<Attribute>,
+    /// Child [`Label`] and [`List`] elements.
+    pub children: Element,
+}
+
+/// Single-select tag group container.
+#[component]
+pub fn Root<T: Clone + PartialEq + 'static>(props: RootProps<T>) -> Element {
+    let label_id = use_unique_id();
+    let focused_index = use_signal(|| 0usize);
+    let item_count = use_signal(|| 0usize);
+    let selected = use_signal(|| props.default_value.into_iter().collect::<Vec<T>>());
+
+    use_context_provider(|| TagGroupCtx { label_id, multiple: false, focused_index, item_count });
+    use_context_provider(|| TagSelectionCtx {
+        selected,
+        multiple: false,
+        on_change: props.on_value_change,
+        on_remove: props.on_remove,
+    });
+
+    rsx! { div { "data-slot": "tag-group", ..props.attributes, {props.children} } }
+}
+
+/// Props for [`Multi`].
+#[derive(Props, Clone, PartialEq)]
+pub struct MultiProps<T: Clone + PartialEq + 'static = String> {
+    /// Initial selected tag values.
+    #[props(default)]
+    pub default_value: Vec<T>,
+    /// Callback fired when selection changes.
+    #[props(default)]
+    pub on_value_change: Callback<Vec<T>>,
+    /// Callback fired when a tag is removed.
+    #[props(default)]
+    pub on_remove: Callback<T>,
+    /// Additional HTML attributes.
+    #[props(extends = GlobalAttributes)]
+    pub attributes: Vec<Attribute>,
+    /// Child [`Label`] and [`List`] elements.
+    pub children: Element,
+}
+
+/// Multi-select tag group container.
+#[component]
+pub fn Multi<T: Clone + PartialEq + 'static>(props: MultiProps<T>) -> Element {
+    let label_id = use_unique_id();
+    let focused_index = use_signal(|| 0usize);
+    let item_count = use_signal(|| 0usize);
+    let selected = use_signal(|| props.default_value);
+
+    use_context_provider(|| TagGroupCtx { label_id, multiple: true, focused_index, item_count });
+    use_context_provider(|| TagSelectionCtx {
+        selected,
+        multiple: true,
+        on_change: props.on_value_change,
+        on_remove: props.on_remove,
+    });
+
+    rsx! { div { "data-slot": "tag-group", "data-multiple": "", ..props.attributes, {props.children} } }
+}
+
+/// Props for [`Label`].
+#[derive(Props, Clone, PartialEq)]
+pub struct LabelProps {
+    /// Additional HTML attributes.
+    #[props(extends = GlobalAttributes)]
+    pub attributes: Vec<Attribute>,
+    /// Group label text.
+    pub children: Element,
+}
+
+/// Accessible label linked to the sibling [`List`] via `aria-labelledby`.
+#[component]
+pub fn Label(props: LabelProps) -> Element {
+    let ctx = use_context::<TagGroupCtx>();
+    let lid = ctx.label_id.read().clone();
+    rsx! { span { id: "{lid}", "data-slot": "tag-group-label", ..props.attributes, {props.children} } }
+}
+
+/// Props for [`List`].
+#[derive(Props, Clone, PartialEq)]
+pub struct ListProps {
+    /// Additional HTML attributes.
+    #[props(extends = GlobalAttributes)]
+    pub attributes: Vec<Attribute>,
+    /// Child [`Item`] and [`Empty`] elements.
+    pub children: Element,
+}
+
+/// Tag list container exposing `role="listbox"`.
+#[component]
+pub fn List(props: ListProps) -> Element {
+    let ctx = use_context::<TagGroupCtx>();
+    let lid = ctx.label_id.read().clone();
+    rsx! {
+        div {
+            role: "listbox",
+            aria_labelledby: "{lid}",
+            aria_multiselectable: aria_bool(ctx.multiple),
+            "data-slot": "tag-group-list",
+            ..props.attributes,
+            {props.children}
+        }
+    }
+}
+
+/// Props for [`Item`].
+#[derive(Props, Clone, PartialEq)]
+pub struct ItemProps<T: Clone + PartialEq + 'static = String> {
+    /// Zero-based position inside [`List`].
+    pub index: usize,
+    /// Tag value.
+    pub value: T,
+    /// Additional HTML attributes.
+    #[props(extends = GlobalAttributes)]
+    pub attributes: Vec<Attribute>,
+    /// Tag label and optional [`RemoveButton`].
+    pub children: Element,
+}
+
+/// Selectable, keyboard-removable tag item (`role="option"`, `aria-selected`).
+#[component]
+pub fn Item<T: Clone + PartialEq + 'static>(props: ItemProps<T>) -> Element {
+    let mut gctx = use_context::<TagGroupCtx>();
+    let mut sctx = use_context::<TagSelectionCtx<T>>();
+    use_hook(move || {
+        let next = (*gctx.item_count.peek()).max(props.index + 1);
+        gctx.item_count.set(next);
+    });
+
+    let is_selected = sctx.selected.read().contains(&props.value);
+    let tab_index = if *gctx.focused_index.read() == props.index { 0 } else { -1 };
+    let val_click = props.value.clone();
+    let val_key = props.value.clone();
+
+    rsx! {
+        div {
+            role: "option",
+            aria_selected: aria_bool(is_selected),
+            tabindex: "{tab_index}",
+            "data-slot": "tag-group-item",
+            "data-state": if is_selected { "selected" } else { "unselected" },
+            onfocus: move |_| gctx.focused_index.set(props.index),
+            onclick: move |_| {
+                let mut next = sctx.selected.read().clone();
+                if sctx.multiple {
+                    if let Some(pos) = next.iter().position(|v| v == &val_click) {
+                        next.remove(pos);
+                    } else {
+                        next.push(val_click.clone());
+                    }
+                } else {
+                    next = vec![val_click.clone()];
+                }
+                sctx.selected.set(next.clone());
+                sctx.on_change.call(next);
+            },
+            onkeydown: move |evt: KeyboardEvent| {
+                let count = *gctx.item_count.read();
+                match evt.key() {
+                    Key::Named(NamedKey::ArrowRight | NamedKey::ArrowDown) => {
+                        evt.prevent_default();
+                        gctx.focused_index.set(roving_next_index(props.index, count, 1, true));
+                    }
+                    Key::Named(NamedKey::ArrowLeft | NamedKey::ArrowUp) => {
+                        evt.prevent_default();
+                        gctx.focused_index.set(roving_next_index(props.index, count, -1, true));
+                    }
+                    Key::Named(NamedKey::Backspace | NamedKey::Delete) => {
+                        evt.prevent_default();
+                        sctx.on_remove.call(val_key.clone());
+                    }
+                    _ => {}
+                }
+            },
+            ..props.attributes,
+            {props.children}
+        }
+    }
+}
+
+/// Props for [`RemoveButton`].
+#[derive(Props, Clone, PartialEq)]
+pub struct RemoveButtonProps {
+    /// Screen-reader label for removing the tag.
+    #[props(default = "Remove".to_string())]
+    pub aria_label: String,
+    /// Callback fired when clicked.
+    #[props(default)]
+    pub on_remove: Callback<()>,
+    /// Additional HTML attributes.
+    #[props(extends = GlobalAttributes)]
+    pub attributes: Vec<Attribute>,
+    /// Button icon or label.
+    #[props(default)]
+    pub children: Element,
+}
+
+/// Native remove button placed inside a tag [`Item`].
+#[component]
+pub fn RemoveButton(props: RemoveButtonProps) -> Element {
+    rsx! {
+        button {
+            r#type: "button",
+            aria_label: "{props.aria_label}",
+            "data-slot": "tag-group-remove",
+            onclick: move |evt| {
+                evt.stop_propagation();
+                props.on_remove.call(());
+            },
+            ..props.attributes,
+            {props.children}
+        }
+    }
+}
+
+/// Props for [`Empty`].
+#[derive(Props, Clone, PartialEq)]
+pub struct EmptyProps {
+    /// Additional HTML attributes.
+    #[props(extends = GlobalAttributes)]
+    pub attributes: Vec<Attribute>,
+    /// Empty-state message.
+    pub children: Element,
+}
+
+/// Placeholder rendered when a tag group contains zero items.
+#[component]
+pub fn Empty(props: EmptyProps) -> Element {
+    rsx! { div { "data-slot": "tag-group-empty", ..props.attributes, {props.children} } }
+}

@@ -9,6 +9,12 @@ pub const fn data_flag(active: bool) -> Option<&'static str> {
     if active { Some("") } else { None }
 }
 
+/// Converts a boolean state into an explicit WAI-ARIA string value (`"true"` or `"false"`).
+#[inline]
+pub const fn aria_bool(active: bool) -> &'static str {
+    if active { "true" } else { "false" }
+}
+
 /// Side on which floating content appears relative to its trigger.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum ContentSide {

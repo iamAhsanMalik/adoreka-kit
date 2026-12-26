@@ -53,3 +53,5 @@ pub(crate) fn sync_checkbox_input(_id: &str, _checked: bool, _indeterminate: boo
 pub(crate) fn check_image_complete(_id: &str, _expected_src: &str) -> ImageLoadStatus {
     ImageLoadStatus::Unsupported
 }
+
+pub(crate) fn focus_element_by_id(_id: &str) {}
