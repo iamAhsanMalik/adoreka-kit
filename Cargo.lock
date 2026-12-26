@@ -38,6 +38,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "adoreka-components"
+version = "0.1.0"
+dependencies = [
+ "adoreka-charts",
+ "adoreka-grid",
+ "adoreka-headless",
+ "dioxus",
+ "dioxus-ssr",
+]
+
+[[package]]
 name = "adoreka-grid"
 version = "0.1.0"
 dependencies = [
@@ -75,6 +86,7 @@ name = "adoreka-kit"
 version = "0.1.0"
 dependencies = [
  "adoreka-charts",
+ "adoreka-components",
  "adoreka-grid",
  "adoreka-headless",
 ]

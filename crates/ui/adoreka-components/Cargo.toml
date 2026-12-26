@@ -1,0 +1,36 @@
+[package]
+name = "adoreka-components"
+description = "Opt-in layered design-system styling and enterprise UI components for Dioxus 0.8 built on adoreka-headless."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+documentation = "https://docs.rs/adoreka-components"
+readme = "../../../README.md"
+authors.workspace = true
+keywords = ["dioxus", "ui", "components", "design-system", "wasm"]
+categories = ["gui", "wasm", "web-programming"]
+include = ["src/**", "assets/**", "tests/**", "Cargo.toml"]
+
+[lints]
+workspace = true
+
+[features]
+default = []
+charts = ["dep:adoreka-charts"]
+data-grid = ["dep:adoreka-grid"]
+
+[dependencies]
+adoreka-charts = { workspace = true, optional = true }
+adoreka-grid = { workspace = true, optional = true }
+adoreka-headless = { workspace = true }
+dioxus = { workspace = true, features = ["html", "hooks", "signals", "macro"] }
+
+[dev-dependencies]
+dioxus-ssr.workspace = true
+
+[package.metadata.docs.rs]
+all-features = true
+rustdoc-args = ["--cfg", "docsrs"]
