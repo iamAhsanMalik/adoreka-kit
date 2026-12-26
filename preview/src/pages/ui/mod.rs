@@ -3,12 +3,14 @@
 pub mod actions;
 mod api;
 pub mod catalog;
+pub mod data_display;
 pub mod datetime;
 pub mod doc_shell;
 mod enterprise;
 pub mod feedback;
 mod forms;
 pub mod layout;
+pub mod media;
 pub mod navigation;
 pub mod overlays;
 mod overview;
