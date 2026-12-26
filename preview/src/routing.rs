@@ -32,6 +32,7 @@ pub fn route_from_hash(hash: Option<&str>) -> &'static str {
         "data-grid/virtual" | "data-grid-virtual" | "grid/virtual" => "data-grid-virtual",
         "data-grid/api" | "data-grid-api" | "grid/api" => "data-grid-api",
         "showcase" => "showcase",
+        "harness" => "harness",
         // Covers "docs", "getting-started", "overview", and unknown routes.
         _ => "getting-started",
     }
@@ -62,6 +63,7 @@ pub fn hash_for_page(page: &str) -> &'static str {
         "data-grid-virtual" => "/data-grid/virtual",
         "data-grid-api" => "/data-grid/api",
         "showcase" => "/showcase",
+        "harness" => "/harness",
         // Covers "getting-started" and any fallback docs route.
         _ => "/docs",
     }
@@ -145,6 +147,10 @@ pub fn seo_for_page(page: &str) -> (&'static str, &'static str) {
         "showcase" => (
             "Executive SaaS Analytics Showcase — Adoreka Kit",
             "Live pure-Rust SaaS executive analytics deck built with adoreka-kit and dx-docs-kit.",
+        ),
+        "harness" => (
+            "E2E Parity Harness — Adoreka Kit",
+            "Playwright and WCAG 2.2 AA accessibility harness mounting all upstream benchmark primitives.",
         ),
         "feature-flags" => (
             "Cargo Feature Flags — Adoreka Kit",

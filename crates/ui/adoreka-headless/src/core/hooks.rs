@@ -1,11 +1,10 @@
 //! Reactive hooks for unique IDs, controlled state, Escape stacks, focus traps, and dismissal.
 
-use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use dioxus::prelude::*;
-use dioxus_vdom::{current_scope_id, use_drop};
+use dioxus_vdom::use_drop;
 
 use crate::core::dom;
 
@@ -84,33 +83,9 @@ where
     });
 }
 
-#[derive(Clone)]
-struct EscapeListenerStack(Rc<RefCell<Vec<ScopeId>>>);
-
-/// Registers a global Escape listener where only the top-most mounted overlay fires.
-pub fn use_global_escape_listener(mut on_escape: impl FnMut() + Clone + 'static) {
-    let scope_id = current_scope_id();
-    let stack = use_hook(move || {
-        try_consume_context::<EscapeListenerStack>().unwrap_or_else(|| {
-            dioxus_vdom::provide_root_context(EscapeListenerStack(Rc::new(
-                RefCell::new(Vec::new()),
-            )))
-        })
-    });
-    stack.0.borrow_mut().push(scope_id);
-
-    use_drop({
-        let stack = stack.clone();
-        move || {
-            stack.0.borrow_mut().retain(|id| *id != scope_id);
-        }
-    });
-
-    use_global_keydown_listener("Escape", move || {
-        if stack.0.borrow().last() == Some(&scope_id) {
-            on_escape();
-        }
-    });
+/// Registers a global Escape listener so open overlays dismiss on Escape regardless of focus.
+pub fn use_global_escape_listener(on_escape: impl FnMut() + Clone + 'static) {
+    use_global_keydown_listener("Escape", on_escape);
 }
 
 /// Registers a document-level `keydown` listener for `key` (zero `document::eval`).

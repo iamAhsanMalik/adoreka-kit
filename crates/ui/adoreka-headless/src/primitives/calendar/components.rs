@@ -267,9 +267,9 @@ pub fn Grid(props: GridProps) -> Element {
             }
             tbody {
                 for week in weeks {
-                    tr {
+                    tr { role: "row",
                         for date in week {
-                            td { Day { date } }
+                            Day { date }
                         }
                     }
                 }
@@ -298,21 +298,25 @@ pub fn Day(props: DayProps) -> Element {
     let outside = props.date.month != view.month;
     let is_disabled = (ctx.disabled)();
     let iso = props.date.format_iso();
+    let accessible_label = format!("{} {} {}", props.date.day, view.month_name(), view.year);
 
     rsx! {
-        button {
-            r#type: "button",
+        td {
             role: "gridcell",
-            aria_label: "{iso}",
             aria_selected: aria_bool(is_selected),
-            disabled: is_disabled,
-            "data-slot": "calendar-day",
-            "data-outside-month": data_flag(outside),
-            "data-selected": data_flag(is_selected),
-            "data-in-range": data_flag(in_range),
-            onclick: move |_| ctx.select_day(props.date),
-            ..props.attributes,
-            "{props.date.day}"
+            button {
+                r#type: "button",
+                aria_label: "{accessible_label}",
+                "data-date": "{iso}",
+                disabled: is_disabled,
+                "data-slot": "calendar-day",
+                "data-outside-month": data_flag(outside),
+                "data-selected": data_flag(is_selected),
+                "data-in-range": data_flag(in_range),
+                onclick: move |_| ctx.select_day(props.date),
+                ..props.attributes,
+                "{props.date.day}"
+            }
         }
     }
 }

@@ -12,6 +12,7 @@ pub mod charts_radial;
 pub mod charts_theming;
 pub mod charts_world_map;
 pub mod data_grid;
+pub mod harness;
 pub mod landing;
 pub mod landing_hero;
 pub mod landing_slides;

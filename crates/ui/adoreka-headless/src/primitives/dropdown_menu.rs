@@ -13,6 +13,7 @@ struct DropdownMenuCtx {
     open: Memo<bool>,
     set_open: Callback<bool>,
     disabled: ReadSignal<bool>,
+    root_id: Signal<String>,
     popup_id: Signal<String>,
     focused_index: Signal<usize>,
     item_count: Signal<usize>,
@@ -52,19 +53,10 @@ pub fn Root(props: RootProps) -> Element {
         open,
         set_open,
         disabled: props.disabled,
+        root_id,
         popup_id,
         focused_index,
         item_count,
-    });
-    use_outside_dismiss(root_id, move || {
-        if open() {
-            set_open.call(false);
-        }
-    });
-    use_global_escape_listener(move || {
-        if open() {
-            set_open.call(false);
-        }
     });
 
     let rid = root_id.read().clone();
@@ -109,7 +101,7 @@ pub fn Trigger(props: TriggerProps) -> Element {
             "data-slot": "dropdown-menu-trigger",
             "data-state": if is_open { "open" } else { "closed" },
             onclick: move |_| {
-                if !is_disabled {
+                if !(ctx.disabled)() {
                     let next = !(ctx.open)();
                     ctx.set_open.call(next);
                     if next {
@@ -144,6 +136,16 @@ pub struct PopupProps {
 #[component]
 pub fn Popup(props: PopupProps) -> Element {
     let ctx = use_context::<DropdownMenuCtx>();
+    use_outside_dismiss(ctx.root_id, move || {
+        if (ctx.open)() {
+            ctx.set_open.call(false);
+        }
+    });
+    use_global_escape_listener(move || {
+        if (ctx.open)() {
+            ctx.set_open.call(false);
+        }
+    });
     if !(ctx.open)() {
         return rsx! {};
     }

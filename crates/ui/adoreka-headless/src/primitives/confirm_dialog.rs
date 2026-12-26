@@ -3,7 +3,7 @@
 use dioxus::prelude::keyboard_types::{Key, NamedKey};
 use dioxus::prelude::*;
 
-use crate::core::{aria_bool, data_flag, use_unique_id};
+use crate::core::{aria_bool, data_flag, use_global_escape_listener, use_unique_id};
 
 /// Semantic intent tone emitted via `data-tone` on [`ConfirmDialog`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -66,6 +66,22 @@ pub fn ConfirmDialog(
 ) -> Element {
     let title_id = use_unique_id()();
     let desc_id = use_unique_id()();
+    let mut open_sig = use_signal(|| open);
+    let mut loading_sig = use_signal(|| loading);
+    if *open_sig.peek() != open {
+        open_sig.set(open);
+    }
+    if *loading_sig.peek() != loading {
+        loading_sig.set(loading);
+    }
+    use_global_escape_listener(move || {
+        if open_sig()
+            && !loading_sig()
+            && let Some(handler) = on_cancel
+        {
+            handler.call(());
+        }
+    });
 
     if !open {
         return rsx! {};

@@ -56,7 +56,6 @@ struct StepperCtx {
 #[derive(Clone, Copy)]
 struct StepItemCtx {
     step: usize,
-    state: StepState,
 }
 
 /// Props for [`Root`].
@@ -113,12 +112,8 @@ pub struct ItemProps {
 pub fn Item(props: ItemProps) -> Element {
     let ctx = use_context::<StepperCtx>();
     let active = (ctx.active_step)();
-    let state = match props.step.cmp(&active) {
-        std::cmp::Ordering::Less => StepState::Completed,
-        std::cmp::Ordering::Equal => StepState::Active,
-        std::cmp::Ordering::Greater => StepState::Pending,
-    };
-    use_context_provider(|| StepItemCtx { step: props.step, state });
+    let state = step_state(props.step, active);
+    use_context_provider(|| StepItemCtx { step: props.step });
     rsx! {
         li {
             aria_current: (state == StepState::Active).then_some("step"),
@@ -128,6 +123,16 @@ pub fn Item(props: ItemProps) -> Element {
             ..props.attributes,
             {props.children}
         }
+    }
+}
+
+const fn step_state(step: usize, active: usize) -> StepState {
+    if step < active {
+        StepState::Completed
+    } else if step == active {
+        StepState::Active
+    } else {
+        StepState::Pending
     }
 }
 
@@ -146,11 +151,12 @@ pub struct TriggerProps {
 pub fn Trigger(props: TriggerProps) -> Element {
     let ctx = use_context::<StepperCtx>();
     let item = use_context::<StepItemCtx>();
+    let state = step_state(item.step, (ctx.active_step)());
     rsx! {
         button {
             r#type: "button",
             "data-slot": "stepper-trigger",
-            "data-state": item.state.as_str(),
+            "data-state": state.as_str(),
             onclick: move |_| ctx.set_step.call(item.step),
             ..props.attributes,
             {props.children}
@@ -171,11 +177,13 @@ pub struct IndicatorProps {
 /// Visual badge showing step number or completion status.
 #[component]
 pub fn Indicator(props: IndicatorProps) -> Element {
+    let ctx = use_context::<StepperCtx>();
     let item = use_context::<StepItemCtx>();
+    let state = step_state(item.step, (ctx.active_step)());
     rsx! {
         span {
             "data-slot": "stepper-indicator",
-            "data-state": item.state.as_str(),
+            "data-state": state.as_str(),
             ..props.attributes,
             {props.children}
         }

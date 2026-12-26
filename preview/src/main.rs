@@ -165,6 +165,7 @@ fn App() -> Element {
                 "data-grid-virtual" => rsx! { pages::data_grid::DataGridVirtualPage {} },
                 "data-grid-api" => rsx! { pages::data_grid::DataGridApiPage {} },
                 "showcase" => rsx! { pages::showcase::ShowcasePage {} },
+                "harness" => rsx! { pages::harness::HarnessPage {} },
                 _ => rsx! { pages::overview::OverviewPage {} },
             }
         }

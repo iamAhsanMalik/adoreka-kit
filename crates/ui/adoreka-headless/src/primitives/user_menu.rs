@@ -144,7 +144,6 @@ pub fn UserMenu(
             ..attributes,
             button {
                 r#type: "button",
-                "aria-label": format!("Account menu for {}", profile.name),
                 aria_haspopup: "menu",
                 aria_expanded: aria_bool(open()),
                 aria_controls: menu_id.clone(),

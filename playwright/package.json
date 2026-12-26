@@ -1,0 +1,15 @@
+{
+  "name": "adoreka-kit-playwright",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "test": "playwright test",
+    "test:a11y": "playwright test tests/a11y-full-sweep.spec.ts",
+    "test:parity": "playwright test tests/upstream-parity.spec.ts",
+    "test:pillars": "playwright test tests/pillars-e2e.spec.ts"
+  },
+  "devDependencies": {
+    "@axe-core/playwright": "^4.10.2",
+    "@playwright/test": "^1.52.0"
+  }
+}

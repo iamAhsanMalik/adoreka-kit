@@ -61,6 +61,7 @@ pub fn Root(props: RootProps) -> Element {
     rsx! {
         div {
             role: "list",
+            tabindex: "0",
             "data-slot": "virtual-list",
             style: "overflow-y: auto; height: {props.viewport_height}px;",
             ..props.attributes,
