@@ -34,6 +34,10 @@ pub fn route_from_hash(hash: Option<&str>) -> &'static str {
         "ui/enterprise" | "ui-enterprise" => "ui-enterprise",
         "ui/api" | "ui-api" => "ui-api",
         "data-grid" | "grid" => "data-grid",
+        "data-grid/compound" | "data-grid-compound" | "grid/compound" => "data-grid-compound",
+        "data-grid/filters" | "data-grid-filters" | "grid/filters" => "data-grid-filters",
+        "data-grid/layout" | "data-grid-layout" | "grid/layout" => "data-grid-layout",
+        "data-grid/remote" | "data-grid-remote" | "grid/remote" => "data-grid-remote",
         "data-grid/virtual" | "data-grid-virtual" | "grid/virtual" => "data-grid-virtual",
         "data-grid/api" | "data-grid-api" | "grid/api" => "data-grid-api",
         "showcase" => "showcase",
@@ -68,6 +72,10 @@ pub fn hash_for_page(page: &str) -> &'static str {
         "ui-enterprise" => "/ui/enterprise",
         "ui-api" => "/ui/api",
         "data-grid" => "/data-grid",
+        "data-grid-compound" => "/data-grid/compound",
+        "data-grid-filters" => "/data-grid/filters",
+        "data-grid-layout" => "/data-grid/layout",
+        "data-grid-remote" => "/data-grid/remote",
         "data-grid-virtual" => "/data-grid/virtual",
         "data-grid-api" => "/data-grid/api",
         "showcase" => "/showcase",
@@ -79,6 +87,44 @@ pub fn hash_for_page(page: &str) -> &'static str {
 
 /// Returns dynamic `(page_title, meta_description)` for SEO and browser tab clarity.
 pub fn seo_for_page(page: &str) -> (&'static str, &'static str) {
+    if page.starts_with("charts-") {
+        return charts_seo(page);
+    }
+    if page.starts_with("data-grid") {
+        return grid_seo(page);
+    }
+    if page.starts_with("ui-") {
+        return ui_seo(page);
+    }
+    match page {
+        "showcase" => (
+            "Executive SaaS Analytics Showcase — Adoreka Kit",
+            "Live pure-Rust SaaS executive analytics deck built with adoreka-kit and dx-docs-kit.",
+        ),
+        "harness" => (
+            "E2E Parity Harness — Adoreka Kit",
+            "Playwright and WCAG 2.2 AA accessibility harness mounting all upstream benchmark primitives.",
+        ),
+        "feature-flags" => (
+            "Cargo Feature Flags — Adoreka Kit",
+            "Fine-grained headless-first Cargo feature flags for lean compile times and small WASM bundles.",
+        ),
+        "architecture" => (
+            "Engineering Standards & Roadmap — Adoreka Kit",
+            "Zero unsafe, zero document::eval, strict Clippy, cargo-deny, and vertical-slice architecture.",
+        ),
+        "getting-started" => (
+            "Getting Started — Adoreka Kit for Dioxus 0.8",
+            "Install adoreka-kit and compose pure-Rust Charts, 3D WorldMap, UI, and Data Grid in Dioxus 0.8.",
+        ),
+        _ => (
+            "Adoreka Kit — Pure-Rust UI, Charts, 3D WorldMap & Data Grid for Dioxus 0.8",
+            "All-in-one, headless-first, feature-gated UI, Charts, 177-country 3D WorldMap, and Data Grid toolkit for Dioxus 0.8.",
+        ),
+    }
+}
+
+fn charts_seo(page: &str) -> (&'static str, &'static str) {
     match page {
         "charts-area" => (
             "Area & Stacked Charts — Adoreka Kit for Dioxus 0.8",
@@ -132,14 +178,15 @@ pub fn seo_for_page(page: &str) -> (&'static str, &'static str) {
             "SyncGroup & Hooks — Adoreka Kit for Dioxus 0.8",
             "Synchronize hover and keyboard focus across sibling charts using chart::SyncGroup and typed hooks.",
         ),
-        "charts-accessibility" => (
+        _ => (
             "Accessibility & ARIA — Adoreka Kit for Dioxus 0.8",
             "WCAG 2.2 AA compliance, keyboard navigation shortcuts, screen-reader tables, and live regions.",
         ),
-        "ui-overview" => (
-            "Core UI Controls — Adoreka Kit for Dioxus 0.8",
-            "Headless-first Dioxus 0.8 UI primitives with opt-in layered @layer adoreka.* design tokens.",
-        ),
+    }
+}
+
+fn ui_seo(page: &str) -> (&'static str, &'static str) {
+    match page {
         "ui-forms" => (
             "Forms, Pickers & Filters — Adoreka Kit for Dioxus 0.8",
             "Accessible form wrappers, strength meters, roving choice cards, tag inputs, and filter toolbars for Dioxus 0.8.",
@@ -152,9 +199,30 @@ pub fn seo_for_page(page: &str) -> (&'static str, &'static str) {
             "105-Primitive UI API & A11y — Adoreka Kit for Dioxus 0.8",
             "Complete family index for all 105 adoreka-headless primitives, CSS tokens, and WAI-ARIA guarantees.",
         ),
-        "data-grid" => (
-            "Interactive Data Grid — Adoreka Kit for Dioxus 0.8",
-            "Headless-first virtualized Data Grid with sorting, filtering, inline editing, totals, and CSV export for Dioxus 0.8.",
+        _ => (
+            "Core UI Controls — Adoreka Kit for Dioxus 0.8",
+            "Headless-first Dioxus 0.8 UI primitives with opt-in layered @layer adoreka.* design tokens.",
+        ),
+    }
+}
+
+fn grid_seo(page: &str) -> (&'static str, &'static str) {
+    match page {
+        "data-grid-compound" => (
+            "Compound Data Grid Parts — Adoreka Kit for Dioxus 0.8",
+            "Compose all 19 compound RSX Data Grid parts with full ownership of markup and styling.",
+        ),
+        "data-grid-filters" => (
+            "Data Grid Filters & Multi-Sort — Adoreka Kit for Dioxus 0.8",
+            "Per-column FilterOp predicates, removable FilterChips, Combine::All/Any, and Shift+Click multi-sort.",
+        ),
+        "data-grid-layout" => (
+            "Data Grid Pinning & Grouping — Adoreka Kit for Dioxus 0.8",
+            "Column visibility, sticky pinning, custom widths, localStorage persist_key, and collapsible GroupHeader rows.",
+        ),
+        "data-grid-remote" => (
+            "Remote Data Grid Query — Adoreka Kit for Dioxus 0.8",
+            "Server-side pagination using on_query, remote_page, Spinner overlay, and live GridQuery inspection.",
         ),
         "data-grid-virtual" => (
             "10K Virtualization & use_data_grid — Adoreka Kit for Dioxus 0.8",
@@ -164,29 +232,9 @@ pub fn seo_for_page(page: &str) -> (&'static str, &'static str) {
             "Data Grid API & ARIA Reference — Adoreka Kit for Dioxus 0.8",
             "Complete API reference for all 19 compound RSX parts, props, CSS tokens, and WAI-ARIA shortcuts.",
         ),
-        "showcase" => (
-            "Executive SaaS Analytics Showcase — Adoreka Kit",
-            "Live pure-Rust SaaS executive analytics deck built with adoreka-kit and dx-docs-kit.",
-        ),
-        "harness" => (
-            "E2E Parity Harness — Adoreka Kit",
-            "Playwright and WCAG 2.2 AA accessibility harness mounting all upstream benchmark primitives.",
-        ),
-        "feature-flags" => (
-            "Cargo Feature Flags — Adoreka Kit",
-            "Fine-grained headless-first Cargo feature flags for lean compile times and small WASM bundles.",
-        ),
-        "architecture" => (
-            "Engineering Standards & Roadmap — Adoreka Kit",
-            "Zero unsafe, zero document::eval, strict Clippy, cargo-deny, and vertical-slice architecture.",
-        ),
-        "getting-started" => (
-            "Getting Started — Adoreka Kit for Dioxus 0.8",
-            "Install adoreka-kit and compose pure-Rust Charts, 3D WorldMap, UI, and Data Grid in Dioxus 0.8.",
-        ),
         _ => (
-            "Adoreka Kit — Pure-Rust UI, Charts, 3D WorldMap & Data Grid for Dioxus 0.8",
-            "All-in-one, headless-first, feature-gated UI, Charts, 177-country 3D WorldMap, and Data Grid toolkit for Dioxus 0.8.",
+            "Interactive Data Grid — Adoreka Kit for Dioxus 0.8",
+            "Headless-first virtualized Data Grid with sorting, filtering, inline editing, totals, and CSV export for Dioxus 0.8.",
         ),
     }
 }

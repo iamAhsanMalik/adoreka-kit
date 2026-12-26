@@ -127,6 +127,22 @@ const TOC_GRID: &[TocEntry] = &[
     TocEntry { id: "grid-live", label: "Interactive Stage" },
     TocEntry { id: "grid-highlights", label: "Highlights" },
 ];
+const TOC_GRID_COMPOUND: &[TocEntry] = &[
+    TocEntry { id: "grid-compound-overview", label: "Overview" },
+    TocEntry { id: "grid-compound-live", label: "Compound Stage" },
+];
+const TOC_GRID_FILTERS: &[TocEntry] = &[
+    TocEntry { id: "grid-filters-overview", label: "Overview" },
+    TocEntry { id: "grid-filters-live", label: "Filters & Multi-Sort" },
+];
+const TOC_GRID_LAYOUT: &[TocEntry] = &[
+    TocEntry { id: "grid-layout-overview", label: "Overview" },
+    TocEntry { id: "grid-layout-live", label: "Layout & Grouping" },
+];
+const TOC_GRID_REMOTE: &[TocEntry] = &[
+    TocEntry { id: "grid-remote-overview", label: "Overview" },
+    TocEntry { id: "grid-remote-live", label: "Remote Query Stage" },
+];
 const TOC_GRID_VIRTUAL: &[TocEntry] = &[
     TocEntry { id: "grid-scale-overview", label: "Scale & Hooks" },
     TocEntry { id: "grid-virtual", label: "10K Virtualization" },
@@ -169,6 +185,10 @@ pub fn toc_for(page: &str) -> &'static [TocEntry] {
         "ui-enterprise" => TOC_UI_ENTERPRISE,
         "ui-api" => TOC_UI_API,
         "data-grid" => TOC_GRID,
+        "data-grid-compound" => TOC_GRID_COMPOUND,
+        "data-grid-filters" => TOC_GRID_FILTERS,
+        "data-grid-layout" => TOC_GRID_LAYOUT,
+        "data-grid-remote" => TOC_GRID_REMOTE,
         "data-grid-virtual" => TOC_GRID_VIRTUAL,
         "data-grid-api" => TOC_GRID_API,
         "showcase" => TOC_SHOWCASE,

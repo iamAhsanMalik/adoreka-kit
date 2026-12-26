@@ -133,23 +133,26 @@ pub fn GroupHeader(props: GroupHeaderProps) -> Element {
     rsx! {
         tr {
             role: "row",
-            tabindex: "0",
             "data-slot": "data-grid-group-header",
             "data-collapsed": data_flag(collapsed),
-            "aria-expanded": if collapsed { "false" } else { "true" },
-            onclick: move |_| ctx.toggle_group(&gkey_click),
-            onkeydown: move |e: KeyboardEvent| {
-                let activate = matches!(e.key(), Key::Named(NamedKey::Enter))
-                    || matches!(e.key(), Key::Character(ref ch) if ch == " ");
-                if activate {
-                    e.prevent_default();
-                    ctx.toggle_group(&gkey_key);
-                }
-            },
             ..props.attributes,
             td {
                 colspan: "{props.col_span.max(1)}",
-                {props.children}
+                button {
+                    r#type: "button",
+                    "aria-expanded": if collapsed { "false" } else { "true" },
+                    style: "all: unset; display: flex; align-items: center; gap: 0.375rem; width: 100%; min-height: 2rem; cursor: pointer; font: inherit;",
+                    onclick: move |_| ctx.toggle_group(&gkey_click),
+                    onkeydown: move |e: KeyboardEvent| {
+                        let activate = matches!(e.key(), Key::Named(NamedKey::Enter))
+                            || matches!(e.key(), Key::Character(ref ch) if ch == " ");
+                        if activate {
+                            e.prevent_default();
+                            ctx.toggle_group(&gkey_key);
+                        }
+                    },
+                    {props.children}
+                }
             }
         }
     }
