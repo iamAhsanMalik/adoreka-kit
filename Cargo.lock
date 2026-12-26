@@ -25,6 +25,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "adoreka-grid"
+version = "0.1.0"
+dependencies = [
+ "adoreka-grid-core",
+ "dioxus",
+ "dioxus-ssr",
+ "js-sys",
+ "wasm-bindgen",
+ "web-sys",
+]
+
+[[package]]
 name = "adoreka-grid-core"
 version = "0.1.0"
 dependencies = [
@@ -37,6 +49,7 @@ name = "adoreka-kit"
 version = "0.1.0"
 dependencies = [
  "adoreka-charts",
+ "adoreka-grid",
 ]
 
 [[package]]

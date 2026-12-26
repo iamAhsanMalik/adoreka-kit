@@ -1,0 +1,49 @@
+[package]
+name = "adoreka-grid"
+description = "Headless-first virtualized Data Grid for Dioxus 0.8 with 19 compound RSX parts, roving-tabindex ARIA, use_data_grid hook, CSV export, and opt-in layered CSS."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+documentation = "https://docs.rs/adoreka-grid"
+readme = "../../../README.md"
+authors.workspace = true
+keywords = ["dioxus", "data-grid", "table", "headless", "wasm"]
+categories = ["gui", "wasm", "web-programming"]
+include = ["src/**", "assets/**", "tests/**", "Cargo.toml"]
+
+[lints]
+workspace = true
+
+[features]
+default = []
+serde = ["adoreka-grid-core/serde"]
+styled = []
+
+[dependencies]
+adoreka-grid-core = { workspace = true, default-features = false }
+dioxus = { workspace = true, features = ["html", "hooks", "signals", "macro"] }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+js-sys = "0.3"
+wasm-bindgen = "0.2"
+web-sys = { version = "0.3", features = [
+    "Blob",
+    "BlobPropertyBag",
+    "Document",
+    "Element",
+    "HtmlAnchorElement",
+    "HtmlElement",
+    "Storage",
+    "Url",
+    "Window",
+] }
+
+[dev-dependencies]
+dioxus-ssr.workspace = true
+
+[package.metadata.docs.rs]
+all-features = true
+rustdoc-args = ["--cfg", "docsrs"]
