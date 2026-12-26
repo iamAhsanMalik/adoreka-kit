@@ -70,6 +70,9 @@ pub const TOP_NAV: &[TopNavItem] = &[
             "charts-radial",
             "charts-financial",
             "charts-world-map",
+            "charts-studio",
+            "charts-enterprise-lab",
+            "charts-perf-lab",
             "charts-theming",
             "charts-api-chart",
             "charts-api-world-map",
@@ -103,7 +106,9 @@ pub const SNAPSHOT_STATS: &[SnapshotStat] = &[
 /// Sidebar groups for a given package id.
 pub fn nav_groups_for(pkg: &str) -> &'static [&'static str] {
     match pkg {
-        "charts" => &["Cartesian", "Radial & Finance", "Geospatial", "Guides & API"],
+        "charts" => {
+            &["Cartesian", "Radial & Finance", "Geospatial", "Interactive Labs", "Guides & API"]
+        }
         "ui" => &["Interactive Demos", "Reference"],
         "data-grid" => &["Data Grid", "Guides & API"],
         "showcase" => &["Reference Apps"],
@@ -198,6 +203,24 @@ pub fn nav_items_for(pkg: &str) -> &'static [NavEntry] {
                 label: "3D WorldMap",
                 group: "Geospatial",
                 badge: Some("5"),
+            },
+            NavEntry {
+                id: "charts-studio",
+                label: "Data Studio",
+                group: "Interactive Labs",
+                badge: Some("CSV"),
+            },
+            NavEntry {
+                id: "charts-enterprise-lab",
+                label: "Scales & Export Lab",
+                group: "Interactive Labs",
+                badge: Some("Lab"),
+            },
+            NavEntry {
+                id: "charts-perf-lab",
+                label: "Performance Lab",
+                group: "Interactive Labs",
+                badge: Some("LTTB"),
             },
             NavEntry {
                 id: "charts-theming",
