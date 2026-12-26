@@ -1,0 +1,153 @@
+//! Accessible split-pane resizable panel primitives (`role="separator"`).
+
+use dioxus::prelude::keyboard_types::{Key, NamedKey};
+use dioxus::prelude::*;
+
+use crate::core::data_flag;
+
+/// Split layout orientation emitted as `data-orientation`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum Orientation {
+    /// Side-by-side panes resized horizontally.
+    #[default]
+    Horizontal,
+    /// Stacked panes resized vertically.
+    Vertical,
+}
+
+impl Orientation {
+    /// Returns the `data-orientation` / `aria-orientation` token.
+    pub const fn as_str(&self) -> &'static str {
+        match self {
+            Self::Horizontal => "horizontal",
+            Self::Vertical => "vertical",
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+struct ResizableCtx {
+    orientation: Orientation,
+    size_pct: Signal<f64>,
+    min_pct: f64,
+    max_pct: f64,
+}
+
+/// Props for [`Group`].
+#[derive(Props, Clone, PartialEq)]
+pub struct GroupProps {
+    /// Split direction.
+    #[props(default)]
+    pub orientation: Orientation,
+    /// Initial primary panel percentage (`0..=100`).
+    #[props(default = 50.0)]
+    pub default_size: f64,
+    /// Minimum primary panel percentage.
+    #[props(default = 15.0)]
+    pub min_size: f64,
+    /// Maximum primary panel percentage.
+    #[props(default = 85.0)]
+    pub max_size: f64,
+    /// Additional HTML attributes.
+    #[props(extends = GlobalAttributes)]
+    pub attributes: Vec<Attribute>,
+    /// Child [`Panel`] and [`Handle`] elements.
+    pub children: Element,
+}
+
+/// Top-level resizable split container.
+#[component]
+pub fn Group(props: GroupProps) -> Element {
+    let min_pct = props.min_size.clamp(0.0, 100.0);
+    let max_pct = props.max_size.clamp(min_pct, 100.0);
+    let size_pct = use_signal(|| props.default_size.clamp(min_pct, max_pct));
+    use_context_provider(|| ResizableCtx {
+        orientation: props.orientation,
+        size_pct,
+        min_pct,
+        max_pct,
+    });
+    rsx! {
+        div {
+            "data-slot": "resizable-group",
+            "data-orientation": props.orientation.as_str(),
+            ..props.attributes,
+            {props.children}
+        }
+    }
+}
+
+/// Props for [`Panel`].
+#[derive(Props, Clone, PartialEq)]
+pub struct PanelProps {
+    /// Marks this panel as the primary resized pane when `true`.
+    #[props(default = false)]
+    pub primary: bool,
+    /// Additional HTML attributes.
+    #[props(extends = GlobalAttributes)]
+    pub attributes: Vec<Attribute>,
+    /// Panel contents.
+    pub children: Element,
+}
+
+/// Individual pane sized by the enclosing [`Group`] percentage.
+#[component]
+pub fn Panel(props: PanelProps) -> Element {
+    let ctx = use_context::<ResizableCtx>();
+    let pct = if props.primary { *ctx.size_pct.read() } else { 100.0 - *ctx.size_pct.read() };
+    rsx! {
+        div {
+            "data-slot": "resizable-panel",
+            "data-primary": data_flag(props.primary),
+            style: "flex-basis: {pct:.1}%;",
+            ..props.attributes,
+            {props.children}
+        }
+    }
+}
+
+/// Props for [`Handle`].
+#[derive(Props, Clone, PartialEq)]
+pub struct HandleProps {
+    /// Accessible separator label.
+    #[props(default = "Resize panels".to_string())]
+    pub aria_label: String,
+    /// Step size per arrow key press.
+    #[props(default = 5.0)]
+    pub step: f64,
+    /// Additional HTML attributes.
+    #[props(extends = GlobalAttributes)]
+    pub attributes: Vec<Attribute>,
+}
+
+/// Keyboard-adjustable split handle (`role="separator"`, `aria-value*`).
+#[component]
+pub fn Handle(props: HandleProps) -> Element {
+    let mut ctx = use_context::<ResizableCtx>();
+    let cur = (*ctx.size_pct.read()).round() as i32;
+    let min = ctx.min_pct.round() as i32;
+    let max = ctx.max_pct.round() as i32;
+    rsx! {
+        button {
+            r#type: "button",
+            role: "separator",
+            aria_label: "{props.aria_label}",
+            aria_orientation: ctx.orientation.as_str(),
+            aria_valuemin: "{min}",
+            aria_valuemax: "{max}",
+            aria_valuenow: "{cur}",
+            "data-slot": "resizable-handle",
+            onkeydown: move |evt: KeyboardEvent| {
+                let delta = match evt.key() {
+                    Key::Named(NamedKey::ArrowRight | NamedKey::ArrowDown) => props.step,
+                    Key::Named(NamedKey::ArrowLeft | NamedKey::ArrowUp) => -props.step,
+                    _ => return,
+                };
+                evt.prevent_default();
+                let cur = *ctx.size_pct.read();
+                ctx.size_pct.set((cur + delta).clamp(ctx.min_pct, ctx.max_pct));
+            },
+            ..props.attributes,
+        }
+    }
+}
