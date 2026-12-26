@@ -110,14 +110,14 @@ pub struct ListProps {
     pub children: Element,
 }
 
-/// Tag list container exposing `role="listbox"`.
+/// Tag list container exposing `role="grid"` so items may safely host remove buttons.
 #[component]
 pub fn List(props: ListProps) -> Element {
     let ctx = use_context::<TagGroupCtx>();
     let lid = ctx.label_id.read().clone();
     rsx! {
         div {
-            role: "listbox",
+            role: "grid",
             aria_labelledby: "{lid}",
             aria_multiselectable: aria_bool(ctx.multiple),
             "data-slot": "tag-group-list",
@@ -158,46 +158,50 @@ pub fn Item<T: Clone + PartialEq + 'static>(props: ItemProps<T>) -> Element {
 
     rsx! {
         div {
-            role: "option",
+            role: "row",
             aria_selected: aria_bool(is_selected),
-            tabindex: "{tab_index}",
-            "data-slot": "tag-group-item",
-            "data-state": if is_selected { "selected" } else { "unselected" },
-            onfocus: move |_| gctx.focused_index.set(props.index),
-            onclick: move |_| {
-                let mut next = sctx.selected.read().clone();
-                if sctx.multiple {
-                    if let Some(pos) = next.iter().position(|v| v == &val_click) {
-                        next.remove(pos);
+            "data-slot": "tag-group-row",
+            div {
+                role: "gridcell",
+                tabindex: "{tab_index}",
+                "data-slot": "tag-group-item",
+                "data-state": if is_selected { "selected" } else { "unselected" },
+                onfocus: move |_| gctx.focused_index.set(props.index),
+                onclick: move |_| {
+                    let mut next = sctx.selected.read().clone();
+                    if sctx.multiple {
+                        if let Some(pos) = next.iter().position(|v| v == &val_click) {
+                            next.remove(pos);
+                        } else {
+                            next.push(val_click.clone());
+                        }
                     } else {
-                        next.push(val_click.clone());
+                        next = vec![val_click.clone()];
                     }
-                } else {
-                    next = vec![val_click.clone()];
-                }
-                sctx.selected.set(next.clone());
-                sctx.on_change.call(next);
-            },
-            onkeydown: move |evt: KeyboardEvent| {
-                let count = *gctx.item_count.read();
-                match evt.key() {
-                    Key::Named(NamedKey::ArrowRight | NamedKey::ArrowDown) => {
-                        evt.prevent_default();
-                        gctx.focused_index.set(roving_next_index(props.index, count, 1, true));
+                    sctx.selected.set(next.clone());
+                    sctx.on_change.call(next);
+                },
+                onkeydown: move |evt: KeyboardEvent| {
+                    let count = *gctx.item_count.read();
+                    match evt.key() {
+                        Key::Named(NamedKey::ArrowRight | NamedKey::ArrowDown) => {
+                            evt.prevent_default();
+                            gctx.focused_index.set(roving_next_index(props.index, count, 1, true));
+                        }
+                        Key::Named(NamedKey::ArrowLeft | NamedKey::ArrowUp) => {
+                            evt.prevent_default();
+                            gctx.focused_index.set(roving_next_index(props.index, count, -1, true));
+                        }
+                        Key::Named(NamedKey::Backspace | NamedKey::Delete) => {
+                            evt.prevent_default();
+                            sctx.on_remove.call(val_key.clone());
+                        }
+                        _ => {}
                     }
-                    Key::Named(NamedKey::ArrowLeft | NamedKey::ArrowUp) => {
-                        evt.prevent_default();
-                        gctx.focused_index.set(roving_next_index(props.index, count, -1, true));
-                    }
-                    Key::Named(NamedKey::Backspace | NamedKey::Delete) => {
-                        evt.prevent_default();
-                        sctx.on_remove.call(val_key.clone());
-                    }
-                    _ => {}
-                }
-            },
-            ..props.attributes,
-            {props.children}
+                },
+                ..props.attributes,
+                {props.children}
+            }
         }
     }
 }

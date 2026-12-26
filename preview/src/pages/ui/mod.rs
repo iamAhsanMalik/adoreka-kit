@@ -3,11 +3,13 @@
 pub mod actions;
 mod api;
 pub mod catalog;
+pub mod datetime;
 pub mod doc_shell;
 mod enterprise;
 mod forms;
 mod overview;
 pub mod registry;
+pub mod selection;
 pub mod styled;
 
 use dioxus::prelude::*;

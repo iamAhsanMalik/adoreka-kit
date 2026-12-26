@@ -230,5 +230,5 @@ pub struct SeparatorProps {
 /// Visual/semantic separator between command groups.
 #[component]
 pub fn Separator(props: SeparatorProps) -> Element {
-    rsx! { div { role: "separator", "data-slot": "command-separator", ..props.attributes } }
+    rsx! { div { role: "presentation", aria_hidden: "true", "data-slot": "command-separator", ..props.attributes } }
 }
