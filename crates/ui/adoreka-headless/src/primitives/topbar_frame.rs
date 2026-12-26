@@ -126,7 +126,6 @@ pub fn TopbarFrame(props: TopbarFrameProps) -> Element {
                     button {
                         r#type: "button",
                         "data-slot": "topbar-frame-search",
-                        "aria-label": props.search_placeholder.clone(),
                         onclick: move |_| on_open.call(()),
                         span { "data-slot": "topbar-frame-search-label", {props.search_placeholder.clone()} }
                         kbd { "data-slot": "topbar-frame-shortcut", {props.search_shortcut} }

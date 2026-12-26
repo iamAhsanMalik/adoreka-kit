@@ -96,7 +96,7 @@ pub fn ThemeToggle(
 
     let next_mode = current.next();
     let label = mode_label(current);
-    let accessible = format!("Switch color theme to {}", mode_label(next_mode));
+    let accessible = format!("{label} — switch color theme to {}", mode_label(next_mode));
 
     rsx! {
         button {

@@ -3,6 +3,8 @@
 use super::actions::ACTIONS_ENTRIES;
 use super::datetime::DATETIME_ENTRIES;
 use super::doc_shell::UiComponentEntry;
+use super::feedback::FEEDBACK_ENTRIES;
+use super::layout::LAYOUT_ENTRIES;
 use super::navigation::NAVIGATION_ENTRIES;
 use super::overlays::OVERLAYS_ENTRIES;
 use super::selection::SELECTION_ENTRIES;
@@ -16,6 +18,8 @@ pub const UI_CATEGORY_SLICES: &[&[UiComponentEntry]] = &[
     DATETIME_ENTRIES,
     OVERLAYS_ENTRIES,
     NAVIGATION_ENTRIES,
+    LAYOUT_ENTRIES,
+    FEEDBACK_ENTRIES,
 ];
 
 /// Ordered list of catalog/sidebar component groups.
@@ -26,6 +30,8 @@ pub const UI_COMPONENT_GROUPS: &[&str] = &[
     "Date, Time & Color",
     "Overlays & Dialogs",
     "Navigation & Menus",
+    "Layout & Shell",
+    "Feedback & Status",
 ];
 
 /// Looks up a component documentation entry by internal page id (e.g. `"ui-button"`).
