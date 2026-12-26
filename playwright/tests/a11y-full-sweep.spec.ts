@@ -63,6 +63,21 @@ const UI_COMPONENT_BATCHES: Record<string, string[]> = {
     "#/ui/toggle",
     "#/ui/toggle-group",
   ],
+  "selection & datetime": [
+    "#/ui/search-field",
+    "#/ui/combobox",
+    "#/ui/command",
+    "#/ui/file-dropzone",
+    "#/ui/filter-toolbar",
+    "#/ui/listbox",
+    "#/ui/select",
+    "#/ui/tag-group",
+    "#/ui/tag-input",
+    "#/ui/calendar",
+    "#/ui/color-picker",
+    "#/ui/date-picker",
+    "#/ui/time-field",
+  ],
 };
 
 // External dx-docs-kit shell markup tracked separately upstream in docs-kit:
