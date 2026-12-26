@@ -65,6 +65,7 @@ pub fn demo_custom_metadata() -> HashMap<String, Vec<(String, String)>> {
 }
 
 /// Default pinned callout countries for the Search & Compare scenario.
+#[allow(dead_code)]
 pub fn default_pinned_callouts() -> Vec<PinnedCountryCallout> {
     vec![
         PinnedCountryCallout {

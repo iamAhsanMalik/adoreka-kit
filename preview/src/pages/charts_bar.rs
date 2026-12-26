@@ -1,4 +1,4 @@
-//! Modular Charts Page 3: Bar, Stacked, Horizontal, Diverging & Waterfall (1 live stage).
+//! Modular Charts Page 3: Bar, Stacked, Horizontal, Diverging & Waterfall with full options.
 
 use adoreka_kit::prelude::*;
 use dioxus::prelude::*;
@@ -11,9 +11,26 @@ use crate::docs_components::ChartReferenceSections;
 #[component]
 pub fn ChartsBarPage() -> Element {
     let mut mode = use_signal(|| "grouped");
+    let mut renderer = use_signal(|| RendererMode::Auto);
+    let mut log_scale = use_signal(|| false);
+    let mut show_ref = use_signal(|| false);
+    let mut h_metric = use_signal(|| "arr");
+    let mut h_asc = use_signal(|| false);
+    let mut neg_stack = use_signal(|| false);
+    let mut scenario = use_signal(|| "actual");
+    let mut subtotal_on = use_signal(|| true);
+    let mut readout = use_signal(|| "Click any bar to inspect".to_owned());
     let mut styled = use_signal(|| true);
 
     let cur = *mode.read();
+    let cur_renderer = *renderer.read();
+    let use_log = *log_scale.read();
+    let ref_on = *show_ref.read();
+    let metric = *h_metric.read();
+    let sort_asc = *h_asc.read();
+    let with_neg = *neg_stack.read();
+    let cur_scen = *scenario.read();
+    let with_subtotal = *subtotal_on.read();
     let is_styled = *styled.read();
     let kind = match cur {
         "stacked" => ChartKind::StackedBar,
@@ -24,14 +41,26 @@ pub fn ChartsBarPage() -> Element {
     };
     let (styled_code, headless_code) = chart_snippets(kind);
 
-    let series = bar_series(kind);
-    let totals = if kind == ChartKind::Waterfall { vec![0, 5] } else { Vec::new() };
-    let title = match kind {
-        ChartKind::DivergingBar => "Net Expansion vs. Churn ($k)",
-        ChartKind::Waterfall => "Quarterly P&L Bridge ($k)",
-        ChartKind::HorizontalBar => "Ranked Regional Sales",
-        ChartKind::StackedBar => "Stacked Revenue by Channel",
-        _ => "Regional Sales by Channel",
+    let series = bar_series(kind, metric, sort_asc, with_neg, cur_scen, with_subtotal);
+    let totals = if kind == ChartKind::Waterfall {
+        if with_subtotal { vec![0, 3, 6] } else { vec![0, 5] }
+    } else {
+        Vec::new()
+    };
+    let y_scale = if use_log && kind == ChartKind::Bar {
+        YScaleKind::Log { base: 10.0 }
+    } else {
+        YScaleKind::Linear
+    };
+    let reference_lines = if ref_on && kind == ChartKind::Bar {
+        vec![ReferenceLine::new(350.0).with_label("Target $350k")]
+    } else {
+        Vec::new()
+    };
+    let reference_bands = if ref_on && kind == ChartKind::Bar {
+        vec![ReferenceBand::new(200.0, 420.0).with_label("Healthy Band")]
+    } else {
+        Vec::new()
     };
 
     rsx! {
@@ -39,7 +68,7 @@ pub fn ChartsBarPage() -> Element {
             DocHeader {
                 eyebrow: "Charts · Cartesian (5 variants)",
                 title: "Bar, Diverging & Waterfall",
-                description: "Grouped, stacked, horizontal leaderboard, zero-baseline diverging, and cumulative P&L waterfall bridge charts.",
+                description: "Grouped (with Log10 scale & reference bands), stacked (with negative churn), horizontal leaderboards, diverging scenarios, and P&L waterfall bridges with subtotals.",
             }
         }
 
@@ -59,16 +88,52 @@ pub fn ChartsBarPage() -> Element {
                         DemoControlButton { active: cur == "diverging", on_click: move |()| mode.set("diverging"), label: "Diverging" }
                         DemoControlButton { active: cur == "waterfall", on_click: move |()| mode.set("waterfall"), label: "Waterfall" }
                     }
+                    DemoControlGroup {
+                        label: Some("Renderer"),
+                        DemoControlButton { active: cur_renderer == RendererMode::Auto, on_click: move |()| renderer.set(RendererMode::Auto), label: "Auto" }
+                        DemoControlButton { active: cur_renderer == RendererMode::Svg, on_click: move |()| renderer.set(RendererMode::Svg), label: "SVG" }
+                        DemoControlButton { active: cur_renderer == RendererMode::Canvas, on_click: move |()| renderer.set(RendererMode::Canvas), label: "Canvas2D" }
+                    }
                 }),
+                div { class: "ak-wm-pill-row", role: "group", "aria-label": "Bar variant options",
+                    if kind == ChartKind::Bar {
+                        button { r#type: "button", class: "ak-wm-pill", "aria-pressed": if use_log { "true" } else { "false" }, onclick: move |_| log_scale.set(!use_log), "Log10 Scale" }
+                        button { r#type: "button", class: "ak-wm-pill", "aria-pressed": if ref_on { "true" } else { "false" }, onclick: move |_| show_ref.set(!ref_on), "Reference Line + Band" }
+                    } else if kind == ChartKind::StackedBar {
+                        button { r#type: "button", class: "ak-wm-pill", "aria-pressed": if with_neg { "true" } else { "false" }, onclick: move |_| neg_stack.set(!with_neg), "+ Refunds & Churn" }
+                    } else if kind == ChartKind::HorizontalBar {
+                        button { r#type: "button", class: "ak-wm-pill", "aria-pressed": if metric == "arr" { "true" } else { "false" }, onclick: move |_| h_metric.set("arr"), "ARR" }
+                        button { r#type: "button", class: "ak-wm-pill", "aria-pressed": if metric == "customers" { "true" } else { "false" }, onclick: move |_| h_metric.set("customers"), "Customers" }
+                        button { r#type: "button", class: "ak-wm-pill", "aria-pressed": if metric == "orders" { "true" } else { "false" }, onclick: move |_| h_metric.set("orders"), "Orders" }
+                        button { r#type: "button", class: "ak-wm-pill", onclick: move |_| h_asc.set(!sort_asc), if sort_asc { "Sort: Low→High" } else { "Sort: High→Low" } }
+                    } else if kind == ChartKind::DivergingBar {
+                        button { r#type: "button", class: "ak-wm-pill", "aria-pressed": if cur_scen == "actual" { "true" } else { "false" }, onclick: move |_| scenario.set("actual"), "Actual" }
+                        button { r#type: "button", class: "ak-wm-pill", "aria-pressed": if cur_scen == "forecast" { "true" } else { "false" }, onclick: move |_| scenario.set("forecast"), "Forecast" }
+                        button { r#type: "button", class: "ak-wm-pill", "aria-pressed": if cur_scen == "stress" { "true" } else { "false" }, onclick: move |_| scenario.set("stress"), "Stress Test" }
+                    } else if kind == ChartKind::Waterfall {
+                        button { r#type: "button", class: "ak-wm-pill", "aria-pressed": if with_subtotal { "true" } else { "false" }, onclick: move |_| subtotal_on.set(!with_subtotal), "Gross Profit Subtotal" }
+                    }
+                    span { style: "font-size: 0.75rem; color: var(--kit-fg-secondary); margin-inline-start: auto;", "{readout.read()}" }
+                }
                 div {
                     class: if is_styled { "adoreka-styled" } else { "" },
                     style: "width: 100%;",
                     chart::Root {
                         kind,
+                        renderer: cur_renderer,
+                        y_scale,
+                        reference_lines,
+                        reference_bands,
                         series,
                         waterfall_totals: totals,
+                        on_select: move |ev: ChartSelectEvent| {
+                            readout.set(ev.label.map_or_else(
+                                || "Selection cleared".to_owned(),
+                                |lbl| format!("Selected: {lbl}"),
+                            ));
+                        },
                         chart::Header {
-                            chart::Title { "{title}" }
+                            chart::Title { "{kind:?} Stage" }
                             chart::Legend {}
                         }
                         chart::Canvas {}
@@ -82,39 +147,97 @@ pub fn ChartsBarPage() -> Element {
     }
 }
 
-fn bar_series(kind: ChartKind) -> Vec<ChartSeries> {
+fn bar_series(
+    kind: ChartKind,
+    metric: &str,
+    sort_asc: bool,
+    with_neg: bool,
+    scenario: &str,
+    with_subtotal: bool,
+) -> Vec<ChartSeries> {
     match kind {
-        ChartKind::DivergingBar => vec![
-            ChartSeries::new(
-                "Expansion",
-                vec![
-                    DataPoint::new("Q1", 84.0),
-                    DataPoint::new("Q2", 112.0),
-                    DataPoint::new("Q3", 96.0),
-                    DataPoint::new("Q4", 138.0),
-                ],
-            ),
-            ChartSeries::new(
-                "Churn",
-                vec![
-                    DataPoint::new("Q1", -28.0),
-                    DataPoint::new("Q2", -19.0),
-                    DataPoint::new("Q3", -34.0),
-                    DataPoint::new("Q4", -22.0),
-                ],
-            ),
-        ],
-        ChartKind::Waterfall => vec![ChartSeries::new(
-            "Bridge",
+        ChartKind::HorizontalBar => {
+            let mut rows: Vec<(&str, f64)> = match metric {
+                "customers" => vec![("KL", 480.0), ("SG", 610.0), ("Penang", 290.0), ("JB", 340.0)],
+                "orders" => {
+                    vec![("KL", 2140.0), ("SG", 2680.0), ("Penang", 1420.0), ("JB", 1790.0)]
+                }
+                _ => vec![("KL", 420.0), ("SG", 510.0), ("Penang", 290.0), ("JB", 340.0)],
+            };
+            rows.sort_by(|a, b| if sort_asc { a.1.total_cmp(&b.1) } else { b.1.total_cmp(&a.1) });
+            vec![ChartSeries::new(
+                metric.to_uppercase(),
+                rows.into_iter().map(|(k, v)| DataPoint::new(k, v)).collect(),
+            )]
+        }
+        ChartKind::DivergingBar => {
+            let (exp, churn) = match scenario {
+                "forecast" => ([112.0, 134.0, 148.0, 166.0], [-18.0, -16.0, -21.0, -19.0]),
+                "stress" => ([54.0, 62.0, 48.0, 72.0], [-68.0, -74.0, -82.0, -59.0]),
+                _ => ([84.0, 112.0, 96.0, 138.0], [-28.0, -19.0, -34.0, -22.0]),
+            };
             vec![
+                ChartSeries::new(
+                    "Expansion",
+                    ["Q1", "Q2", "Q3", "Q4"]
+                        .iter()
+                        .zip(exp)
+                        .map(|(l, v)| DataPoint::new(*l, v))
+                        .collect(),
+                ),
+                ChartSeries::new(
+                    "Churn",
+                    ["Q1", "Q2", "Q3", "Q4"]
+                        .iter()
+                        .zip(churn)
+                        .map(|(l, v)| DataPoint::new(*l, v))
+                        .collect(),
+                ),
+            ]
+        }
+        ChartKind::Waterfall => {
+            let mut pts = vec![
                 DataPoint::new("Start", 420.0),
                 DataPoint::new("New ARR", 145.0),
                 DataPoint::new("Expansion", 68.0),
-                DataPoint::new("Churn", -54.0),
-                DataPoint::new("Refunds", -21.0),
-                DataPoint::new("Ending", 558.0),
-            ],
-        )],
+            ];
+            if with_subtotal {
+                pts.push(DataPoint::new("Gross Profit", 633.0));
+            }
+            pts.push(DataPoint::new("Churn", -54.0));
+            pts.push(DataPoint::new("Refunds", -21.0));
+            pts.push(DataPoint::new("Ending", 558.0));
+            vec![ChartSeries::new("Bridge", pts)]
+        }
+        ChartKind::StackedBar if with_neg => vec![
+            ChartSeries::new(
+                "Online",
+                vec![
+                    DataPoint::new("KL", 420.0),
+                    DataPoint::new("SG", 510.0),
+                    DataPoint::new("Penang", 290.0),
+                    DataPoint::new("JB", 340.0),
+                ],
+            ),
+            ChartSeries::new(
+                "Retail POS",
+                vec![
+                    DataPoint::new("KL", 280.0),
+                    DataPoint::new("SG", 310.0),
+                    DataPoint::new("Penang", 190.0),
+                    DataPoint::new("JB", 220.0),
+                ],
+            ),
+            ChartSeries::new(
+                "Refunds & Churn",
+                vec![
+                    DataPoint::new("KL", -64.0),
+                    DataPoint::new("SG", -42.0),
+                    DataPoint::new("Penang", -58.0),
+                    DataPoint::new("JB", -39.0),
+                ],
+            ),
+        ],
         _ => vec![
             ChartSeries::new(
                 "Online",
