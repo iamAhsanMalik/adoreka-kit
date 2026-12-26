@@ -43,7 +43,8 @@ pub fn route_from_hash(hash: Option<&str>) -> &'static str {
         "showcase" => "showcase",
         "harness" => "harness",
         // Covers "docs", "getting-started", "overview", and unknown routes.
-        _ => "getting-started",
+        _ => crate::pages::ui::registry::find_by_hash(normalized)
+            .map_or("getting-started", |entry| entry.id),
     }
 }
 
@@ -81,7 +82,7 @@ pub fn hash_for_page(page: &str) -> &'static str {
         "showcase" => "/showcase",
         "harness" => "/harness",
         // Covers "getting-started" and any fallback docs route.
-        _ => "/docs",
+        _ => crate::pages::ui::registry::find_by_id(page).map_or("/docs", |entry| entry.hash),
     }
 }
 
@@ -186,6 +187,9 @@ fn charts_seo(page: &str) -> (&'static str, &'static str) {
 }
 
 fn ui_seo(page: &str) -> (&'static str, &'static str) {
+    if let Some(entry) = crate::pages::ui::registry::find_by_id(page) {
+        return (entry.spec.title, entry.spec.description);
+    }
     match page {
         "ui-forms" => (
             "Forms, Pickers & Filters — Adoreka Kit for Dioxus 0.8",

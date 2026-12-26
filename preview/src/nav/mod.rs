@@ -1,6 +1,12 @@
 //! Multi-package navigation definitions, right-rail snapshot stats, and sponsor card.
 
+mod ui;
+
+use std::sync::OnceLock;
+
 use dx_docs_kit::prelude::*;
+
+static TOP_NAV_CACHE: OnceLock<Vec<TopNavItem>> = OnceLock::new();
 
 /// Right-rail GitHub Sponsors card displayed across docs pages.
 pub const SPONSOR_PROMO: RailPromo = RailPromo {
@@ -51,57 +57,68 @@ pub const PACKAGES: &[PackageSection] = &[
 ];
 
 /// Top-bar navigation links shared between Landing and Docs modes.
-pub const TOP_NAV: &[TopNavItem] = &[
-    TopNavItem { id: "landing", label: "Home", href: None, active_ids: &["landing"] },
-    TopNavItem {
-        id: "getting-started",
-        label: "Docs",
-        href: None,
-        active_ids: &["getting-started", "feature-flags", "architecture"],
-    },
-    TopNavItem {
-        id: "charts-area",
-        label: "Charts",
-        href: None,
-        active_ids: &[
-            "charts-area",
-            "charts-line",
-            "charts-bar",
-            "charts-radial",
-            "charts-financial",
-            "charts-world-map",
-            "charts-studio",
-            "charts-enterprise-lab",
-            "charts-perf-lab",
-            "charts-theming",
-            "charts-api-chart",
-            "charts-api-world-map",
-            "charts-api-sync",
-            "charts-accessibility",
-        ],
-    },
-    TopNavItem {
-        id: "ui-overview",
-        label: "UI",
-        href: None,
-        active_ids: &["ui-overview", "ui-forms", "ui-enterprise", "ui-api"],
-    },
-    TopNavItem {
-        id: "data-grid",
-        label: "Data Grid",
-        href: None,
-        active_ids: &[
-            "data-grid",
-            "data-grid-compound",
-            "data-grid-filters",
-            "data-grid-layout",
-            "data-grid-remote",
-            "data-grid-virtual",
-            "data-grid-api",
-        ],
-    },
-    TopNavItem { id: "showcase", label: "Showcase", href: None, active_ids: &["showcase"] },
-];
+pub fn top_nav() -> &'static [TopNavItem] {
+    TOP_NAV_CACHE
+        .get_or_init(|| {
+            vec![
+                TopNavItem { id: "landing", label: "Home", href: None, active_ids: &["landing"] },
+                TopNavItem {
+                    id: "getting-started",
+                    label: "Docs",
+                    href: None,
+                    active_ids: &["getting-started", "feature-flags", "architecture"],
+                },
+                TopNavItem {
+                    id: "charts-area",
+                    label: "Charts",
+                    href: None,
+                    active_ids: &[
+                        "charts-area",
+                        "charts-line",
+                        "charts-bar",
+                        "charts-radial",
+                        "charts-financial",
+                        "charts-world-map",
+                        "charts-studio",
+                        "charts-enterprise-lab",
+                        "charts-perf-lab",
+                        "charts-theming",
+                        "charts-api-chart",
+                        "charts-api-world-map",
+                        "charts-api-sync",
+                        "charts-accessibility",
+                    ],
+                },
+                TopNavItem {
+                    id: "ui-overview",
+                    label: "UI",
+                    href: None,
+                    active_ids: ui::ui_active_ids(),
+                },
+                TopNavItem {
+                    id: "data-grid",
+                    label: "Data Grid",
+                    href: None,
+                    active_ids: &[
+                        "data-grid",
+                        "data-grid-compound",
+                        "data-grid-filters",
+                        "data-grid-layout",
+                        "data-grid-remote",
+                        "data-grid-virtual",
+                        "data-grid-api",
+                    ],
+                },
+                TopNavItem {
+                    id: "showcase",
+                    label: "Showcase",
+                    href: None,
+                    active_ids: &["showcase"],
+                },
+            ]
+        })
+        .as_slice()
+}
 
 /// Right-rail library snapshot stats.
 pub const SNAPSHOT_STATS: &[SnapshotStat] = &[
@@ -117,39 +134,12 @@ pub fn nav_groups_for(pkg: &str) -> &'static [&'static str] {
         "charts" => {
             &["Cartesian", "Radial & Finance", "Geospatial", "Interactive Labs", "Guides & API"]
         }
-        "ui" => &["Interactive Demos", "Reference"],
+        "ui" => ui::ui_nav_groups(),
         "data-grid" => &["Data Grid", "Guides & API"],
         "showcase" => &["Reference Apps"],
         _ => &["Getting Started", "Ecosystem"],
     }
 }
-
-const UI_NAV: &[NavEntry] = &[
-    NavEntry {
-        id: "ui-overview",
-        label: "Core Controls",
-        group: "Interactive Demos",
-        badge: Some("Live"),
-    },
-    NavEntry {
-        id: "ui-forms",
-        label: "Forms & Filters",
-        group: "Interactive Demos",
-        badge: Some("Live"),
-    },
-    NavEntry {
-        id: "ui-enterprise",
-        label: "Enterprise & Shell",
-        group: "Interactive Demos",
-        badge: Some("28"),
-    },
-    NavEntry {
-        id: "ui-api",
-        label: "105-Primitive API & A11y",
-        group: "Reference",
-        badge: Some("105"),
-    },
-];
 
 const DATA_GRID_NAV: &[NavEntry] = &[
     NavEntry {
@@ -285,7 +275,7 @@ pub fn nav_items_for(pkg: &str) -> &'static [NavEntry] {
                 badge: Some("AA"),
             },
         ],
-        "ui" => UI_NAV,
+        "ui" => ui::ui_nav_items(),
         "data-grid" => DATA_GRID_NAV,
         "showcase" => &[NavEntry {
             id: "showcase",

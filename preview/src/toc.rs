@@ -122,6 +122,14 @@ const TOC_UI_API: &[TocEntry] = &[
     TocEntry { id: "ui-tokens", label: "CSS Tokens" },
     TocEntry { id: "ui-keys", label: "Keyboard & ARIA" },
 ];
+const TOC_UI_COMPONENT: &[TocEntry] = &[
+    TocEntry { id: "overview", label: "Overview" },
+    TocEntry { id: "playground", label: "Interactive Playground" },
+    TocEntry { id: "anatomy", label: "Anatomy & Parts" },
+    TocEntry { id: "props", label: "Props & Variants" },
+    TocEntry { id: "styling", label: "Styling & Data Attrs" },
+    TocEntry { id: "accessibility", label: "Accessibility & Keys" },
+];
 const TOC_GRID: &[TocEntry] = &[
     TocEntry { id: "grid-overview", label: "Data Grid" },
     TocEntry { id: "grid-live", label: "Interactive Stage" },
@@ -192,6 +200,7 @@ pub fn toc_for(page: &str) -> &'static [TocEntry] {
         "data-grid-virtual" => TOC_GRID_VIRTUAL,
         "data-grid-api" => TOC_GRID_API,
         "showcase" => TOC_SHOWCASE,
+        _ if crate::pages::ui::registry::find_by_id(page).is_some() => TOC_UI_COMPONENT,
         _ => TOC_OVERVIEW,
     }
 }
