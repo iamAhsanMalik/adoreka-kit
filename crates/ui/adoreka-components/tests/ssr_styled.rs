@@ -3,21 +3,22 @@
 use adoreka_components::{
     AdorekaStyles, AdorekaTheme, Badge, BadgeSize, BadgeVariant, Button, ButtonSize, ButtonVariant,
     CORE_CSS, Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle, CardVariant,
-    ENTERPRISE_CSS, IconButton, Input, InputSize, TOKENS_CSS, Textarea, UiDensity,
+    DATA_CSS, ENTERPRISE_CSS, IconButton, Input, InputSize, NAVIGATION_CSS, TOKENS_CSS, Textarea,
+    UiDensity,
 };
 use adoreka_headless::ThemeMode;
 use dioxus::prelude::*;
 
 #[test]
 fn layered_stylesheets_enforce_zero_important_and_layer_order() {
-    for sheet in [TOKENS_CSS, CORE_CSS, ENTERPRISE_CSS] {
+    for sheet in [TOKENS_CSS, CORE_CSS, NAVIGATION_CSS, DATA_CSS, ENTERPRISE_CSS] {
         assert!(sheet.contains("@layer adoreka.tokens, adoreka.components;"));
         assert!(!sheet.to_ascii_lowercase().contains("!important"));
         assert!(!sheet.contains("@layer dx-kit"));
     }
     assert!(TOKENS_CSS.contains("--kit-canvas"));
     assert!(TOKENS_CSS.contains("--kit-ease: cubic-bezier(0.16, 1, 0.3, 1)"));
-    assert!(CORE_CSS.contains("prefers-reduced-motion"));
+    assert!(NAVIGATION_CSS.contains("prefers-reduced-motion"));
     assert!(ENTERPRISE_CSS.contains("prefers-reduced-motion"));
 }
 
