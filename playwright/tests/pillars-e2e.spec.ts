@@ -51,7 +51,7 @@ test.describe("Adoreka Kit interactive pillars E2E", () => {
     await page.keyboard.press("Escape");
     await expect(page.getByRole("alertdialog")).toBeHidden();
 
-    await page.getByRole("button", { name: "Command Palette" }).click();
+    await page.locator("main").getByRole("button", { name: "Command Palette", exact: true }).click();
     await expect(page.getByRole("dialog", { name: "Command palette" })).toBeVisible();
     await page.keyboard.press("Escape");
     await expect(page.getByRole("dialog", { name: "Command palette" })).toBeHidden();

@@ -7,6 +7,8 @@ pub mod datetime;
 pub mod doc_shell;
 mod enterprise;
 mod forms;
+pub mod navigation;
+pub mod overlays;
 mod overview;
 pub mod registry;
 pub mod selection;

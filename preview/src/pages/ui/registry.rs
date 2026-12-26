@@ -3,16 +3,30 @@
 use super::actions::ACTIONS_ENTRIES;
 use super::datetime::DATETIME_ENTRIES;
 use super::doc_shell::UiComponentEntry;
+use super::navigation::NAVIGATION_ENTRIES;
+use super::overlays::OVERLAYS_ENTRIES;
 use super::selection::SELECTION_ENTRIES;
 use super::styled::STYLED_ENTRIES;
 
 /// All category slice lists exposed to navigation, routing, catalog, and coverage tests.
-pub const UI_CATEGORY_SLICES: &[&[UiComponentEntry]] =
-    &[STYLED_ENTRIES, ACTIONS_ENTRIES, SELECTION_ENTRIES, DATETIME_ENTRIES];
+pub const UI_CATEGORY_SLICES: &[&[UiComponentEntry]] = &[
+    STYLED_ENTRIES,
+    ACTIONS_ENTRIES,
+    SELECTION_ENTRIES,
+    DATETIME_ENTRIES,
+    OVERLAYS_ENTRIES,
+    NAVIGATION_ENTRIES,
+];
 
 /// Ordered list of catalog/sidebar component groups.
-pub const UI_COMPONENT_GROUPS: &[&str] =
-    &["Styled Primitives", "Actions & Forms", "Selection & Search", "Date, Time & Color"];
+pub const UI_COMPONENT_GROUPS: &[&str] = &[
+    "Styled Primitives",
+    "Actions & Forms",
+    "Selection & Search",
+    "Date, Time & Color",
+    "Overlays & Dialogs",
+    "Navigation & Menus",
+];
 
 /// Looks up a component documentation entry by internal page id (e.g. `"ui-button"`).
 pub fn find_by_id(id: &str) -> Option<&'static UiComponentEntry> {
