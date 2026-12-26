@@ -22,8 +22,7 @@ struct AccordionCtx {
 #[derive(Clone, Copy)]
 struct AccordionItemCtx {
     index: usize,
-    is_open: bool,
-    is_disabled: bool,
+    disabled: ReadSignal<bool>,
     trigger_id: Signal<String>,
     content_id: Signal<String>,
 }
@@ -121,8 +120,7 @@ pub fn Item(props: ItemProps) -> Element {
     let is_disabled = (ctx.disabled)() || (props.disabled)();
     use_context_provider(|| AccordionItemCtx {
         index: props.index,
-        is_open,
-        is_disabled,
+        disabled: props.disabled,
         trigger_id,
         content_id,
     });
@@ -177,6 +175,8 @@ pub struct TriggerProps {
 pub fn Trigger(props: TriggerProps) -> Element {
     let mut root = use_context::<AccordionCtx>();
     let item = use_context::<AccordionItemCtx>();
+    let is_open = root.open_items.read().contains(&item.index);
+    let is_disabled = (root.disabled)() || (item.disabled)();
     let tid = item.trigger_id.read().clone();
     let cid = item.content_id.read().clone();
 
@@ -184,13 +184,13 @@ pub fn Trigger(props: TriggerProps) -> Element {
         button {
             id: "{tid}",
             r#type: "button",
-            disabled: item.is_disabled,
-            aria_expanded: if item.is_open { "true" } else { "false" },
+            disabled: is_disabled,
+            aria_expanded: if is_open { "true" } else { "false" },
             aria_controls: "{cid}",
             "data-slot": "accordion-trigger",
-            "data-state": if item.is_open { "open" } else { "closed" },
-            "data-open": data_flag(item.is_open),
-            "data-closed": data_flag(!item.is_open),
+            "data-state": if is_open { "open" } else { "closed" },
+            "data-open": data_flag(is_open),
+            "data-closed": data_flag(!is_open),
             onfocus: move |_| root.focused_index.set(item.index),
             onclick: move |_| {
                 let mut open = root.open_items.write();
@@ -246,8 +246,9 @@ pub struct ContentProps {
 /// Region (`role="region"`) controlled by the parent item's [`Trigger`].
 #[component]
 pub fn Content(props: ContentProps) -> Element {
+    let root = use_context::<AccordionCtx>();
     let item = use_context::<AccordionItemCtx>();
-    if !item.is_open {
+    if !root.open_items.read().contains(&item.index) {
         return rsx! {};
     }
     let tid = item.trigger_id.read().clone();

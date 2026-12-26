@@ -110,11 +110,24 @@
   }
 
   /* Controls & Feedback */
+  [data-slot="notification-trigger"],
+  [data-slot="user-menu-trigger"],
+  [data-slot="scope-switcher-trigger"],
+  [data-slot="language-switcher-trigger"],
+  [data-slot="table-pagination-controls"] button {
+    min-height: 1.75rem;
+    min-width: 1.75rem;
+    padding: 0.25rem 0.625rem;
+  }
+
   [data-slot="copy-button"],
   [data-slot="split-button-primary"],
   [data-slot="split-button-trigger"],
   [data-slot="theme-toggle"],
   [data-slot="theme-toggle-option"] {
+    min-width: 2rem;
+    min-height: 2rem;
+    padding: 0.25rem 0.625rem;
     border: 1px solid var(--kit-border);
     border-radius: var(--kit-radius);
     background-color: var(--kit-surface);
@@ -223,9 +236,12 @@
     background-color: var(--kit-surface-subtle);
   }
   [data-slot="filter-toolbar"] { display: flex; flex-direction: column; gap: 0.625rem; }
-  [data-slot="filter-pill-group"] { display: flex; flex-wrap: wrap; gap: 0.375rem; }
+  [data-slot="filter-toolbar-input"] { min-height: 2rem; padding: 0.25rem 0.625rem; border: 1px solid var(--kit-border-strong); border-radius: var(--kit-radius); background-color: var(--kit-surface); color: var(--kit-fg); }
+  [data-slot="filter-pill-group"] { display: flex; flex-wrap: wrap; gap: 0.5rem; }
   [data-slot="filter-pill"] {
-    padding: 0.25rem 0.625rem;
+    min-height: 1.75rem;
+    min-width: 1.75rem;
+    padding: 0.25rem 0.75rem;
     border: 1px solid var(--kit-border);
     border-radius: var(--kit-radius-full);
     background-color: var(--kit-surface);

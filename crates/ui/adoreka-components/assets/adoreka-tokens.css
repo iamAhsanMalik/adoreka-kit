@@ -122,7 +122,76 @@
     --kit-scrim: rgba(0, 0, 0, 0.68);
   }
 
-  [data-density="compact"] {
+    /* Scope our canonical tokens on AdorekaTheme so host shells cannot break contrast. */
+    [data-slot="adoreka-theme"][data-theme="light"] {
+      --kit-canvas: #f7f7f8;
+      --kit-surface: #ffffff;
+      --kit-surface-elevated: #ffffff;
+      --kit-surface-subtle: #f7f7f8;
+      --kit-surface-hover: #f1f1f4;
+      --kit-surface-selected: #ececef;
+      --kit-fg: #111113;
+      --kit-fg-secondary: #4b4b55;
+      --kit-fg-muted: #595965;
+      --kit-accent: #18181b;
+      --kit-accent-hover: #27272c;
+      --kit-on-accent: #fafafb;
+      --kit-border: #e4e4e8;
+      --kit-border-strong: #c9c9d2;
+      --kit-focus: #18181b;
+      --kit-success: #145339;
+      --kit-success-soft: #ecfdf3;
+      --kit-success-border: #b7e4ca;
+      --kit-warning: #7c470c;
+      --kit-warning-soft: #fef7ec;
+      --kit-warning-border: #f5d5a3;
+      --kit-danger: #991b1b;
+      --kit-danger-soft: #fef2f2;
+      --kit-danger-border: #f5c2c2;
+      --kit-on-danger: #ffffff;
+      --kit-info: #1e4268;
+      --kit-info-soft: #eff6ff;
+      --kit-info-border: #bfdbfe;
+      --kit-ai: #4c2fa3;
+      --kit-ai-soft: #f5f3ff;
+      --kit-ai-border: #ddd6fe;
+    }
+
+    [data-slot="adoreka-theme"][data-theme="dark"] {
+      --kit-canvas: #0f1013;
+      --kit-surface: #17171c;
+      --kit-surface-elevated: #1e1e25;
+      --kit-surface-subtle: #18181f;
+      --kit-surface-hover: #212128;
+      --kit-surface-selected: #26262f;
+      --kit-fg: #e2e2e7;
+      --kit-fg-secondary: #a1a1ae;
+      --kit-fg-muted: #8c8c9a;
+      --kit-accent: #e2e2e7;
+      --kit-accent-hover: #f2f2f5;
+      --kit-on-accent: #111114;
+      --kit-border: #26262e;
+      --kit-border-strong: #3c3c48;
+      --kit-focus: #e2e2e7;
+      --kit-success: #6bbf92;
+      --kit-success-soft: #13251b;
+      --kit-success-border: #234733;
+      --kit-warning: #d9a75a;
+      --kit-warning-soft: #281e12;
+      --kit-warning-border: #4a361e;
+      --kit-danger: #f08a8a;
+      --kit-danger-soft: #2b1618;
+      --kit-danger-border: #52262A;
+      --kit-on-danger: #111114;
+      --kit-info: #7da7d9;
+      --kit-info-soft: #151e2b;
+      --kit-info-border: #25364c;
+      --kit-ai: #b6a6eb;
+      --kit-ai-soft: #1c1929;
+      --kit-ai-border: #312b4a;
+    }
+
+    [data-density="compact"] {
     --kit-h-control: 34px;
     --kit-h-control-xs: 24px;
     --kit-h-control-sm: 28px;

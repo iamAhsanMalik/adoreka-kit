@@ -121,7 +121,7 @@ pub fn NotificationPopover(
     let trigger_label = if unread == 0 {
         "Notifications".to_owned()
     } else {
-        format!("Notifications ({unread} unread)")
+        format!("{unread} unread notifications")
     };
 
     rsx! {

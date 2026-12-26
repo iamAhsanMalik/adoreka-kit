@@ -3,7 +3,7 @@
 use dioxus::prelude::keyboard_types::{Key, NamedKey};
 use dioxus::prelude::*;
 
-use crate::core::{aria_bool, data_flag, use_unique_id};
+use crate::core::{aria_bool, data_flag, use_global_escape_listener, use_unique_id};
 
 /// Single searchable action inside [`CommandPaletteFrame`].
 #[derive(Debug, Clone, PartialEq)]
@@ -115,6 +115,17 @@ pub fn CommandPaletteFrame(
     let mut query = use_signal(String::new);
     let mut active_idx = use_signal(|| 0usize);
     let listbox_id = use_unique_id()();
+    let mut open_sig = use_signal(|| open);
+    if *open_sig.peek() != open {
+        open_sig.set(open);
+    }
+    use_global_escape_listener(move || {
+        if open_sig()
+            && let Some(handler) = on_close
+        {
+            handler.call(());
+        }
+    });
 
     if !open {
         return rsx! {};

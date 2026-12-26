@@ -5,7 +5,7 @@ mod item;
 use dioxus::prelude::keyboard_types::{Key, NamedKey};
 use dioxus::prelude::*;
 
-use crate::core::{aria_bool, use_unique_id};
+use crate::core::{aria_bool, use_global_escape_listener, use_unique_id};
 
 pub use item::{LightboxItem, LightboxMediaKind};
 
@@ -30,6 +30,17 @@ pub fn MediaLightbox(
     attributes: Vec<Attribute>,
 ) -> Element {
     let title_id = use_unique_id()();
+    let mut open_sig = use_signal(|| open);
+    if *open_sig.peek() != open {
+        open_sig.set(open);
+    }
+    use_global_escape_listener(move || {
+        if open_sig()
+            && let Some(handler) = on_close
+        {
+            handler.call(());
+        }
+    });
     if !open || items.is_empty() {
         return rsx! {};
     }
