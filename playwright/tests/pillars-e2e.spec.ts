@@ -5,13 +5,13 @@ test.describe("Adoreka Kit interactive pillars E2E", () => {
     await page.goto("/#/ui", { waitUntil: "domcontentloaded" });
     await expect(page.locator('style[data-adoreka-layer="tokens"]')).toHaveCount(1);
 
-    await page.getByRole("button", { name: "Primary" }).click();
+    await page.getByRole("button", { name: "Primary", exact: true }).click();
     await expect(page.getByText("Clicks: 1")).toBeVisible();
 
-    await page.getByRole("button", { name: "Headless" }).first().click();
+    await page.locator("main").getByRole("button", { name: "Headless", exact: true }).first().click();
     await expect(page.locator('style[data-adoreka-layer="tokens"]')).toHaveCount(0);
 
-    await page.getByRole("button", { name: "Styled" }).first().click();
+    await page.locator("main").getByRole("button", { name: "Styled", exact: true }).first().click();
     await expect(page.locator('style[data-adoreka-layer="tokens"]')).toHaveCount(1);
   });
 
