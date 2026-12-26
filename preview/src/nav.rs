@@ -38,7 +38,7 @@ pub const PACKAGES: &[PackageSection] = &[
         id: "data-grid",
         label: "Grid",
         description: Some("Virtualized 100K-row pure-Rust data grid"),
-        badge: Some("Soon"),
+        badge: Some("v0.1"),
         icon: Some(NavIcon::Table),
     },
     PackageSection {
@@ -78,7 +78,12 @@ pub const TOP_NAV: &[TopNavItem] = &[
         ],
     },
     TopNavItem { id: "ui-overview", label: "UI", href: None, active_ids: &["ui-overview"] },
-    TopNavItem { id: "data-grid", label: "Data Grid", href: None, active_ids: &["data-grid"] },
+    TopNavItem {
+        id: "data-grid",
+        label: "Data Grid",
+        href: None,
+        active_ids: &["data-grid", "data-grid-virtual", "data-grid-api"],
+    },
     TopNavItem { id: "showcase", label: "Showcase", href: None, active_ids: &["showcase"] },
 ];
 
@@ -95,11 +100,32 @@ pub fn nav_groups_for(pkg: &str) -> &'static [&'static str] {
     match pkg {
         "charts" => &["Cartesian", "Radial & Finance", "Geospatial", "Guides & API"],
         "ui" => &["UI Pillar"],
-        "data-grid" => &["Data Grid Pillar"],
+        "data-grid" => &["Data Grid", "Guides & API"],
         "showcase" => &["Reference Apps"],
         _ => &["Getting Started", "Ecosystem"],
     }
 }
+
+const DATA_GRID_NAV: &[NavEntry] = &[
+    NavEntry {
+        id: "data-grid",
+        label: "Interactive Grid",
+        group: "Data Grid",
+        badge: Some("Live"),
+    },
+    NavEntry {
+        id: "data-grid-virtual",
+        label: "Virtualization & Hook",
+        group: "Data Grid",
+        badge: Some("10K"),
+    },
+    NavEntry {
+        id: "data-grid-api",
+        label: "API & ARIA Reference",
+        group: "Guides & API",
+        badge: Some("19"),
+    },
+];
 
 /// Sidebar navigation entries for a given package id.
 pub fn nav_items_for(pkg: &str) -> &'static [NavEntry] {
@@ -178,12 +204,7 @@ pub fn nav_items_for(pkg: &str) -> &'static [NavEntry] {
             group: "UI Pillar",
             badge: Some("Soon"),
         }],
-        "data-grid" => &[NavEntry {
-            id: "data-grid",
-            label: "Data Grid Spec",
-            group: "Data Grid Pillar",
-            badge: Some("Soon"),
-        }],
+        "data-grid" => DATA_GRID_NAV,
         "showcase" => &[NavEntry {
             id: "showcase",
             label: "SaaS Analytics Deck",
@@ -230,7 +251,7 @@ pub fn package_for_page(page: &str) -> &'static str {
         "charts"
     } else if page.starts_with("ui-") {
         "ui"
-    } else if page == "data-grid" {
+    } else if page.starts_with("data-grid") {
         "data-grid"
     } else if page == "showcase" {
         "showcase"

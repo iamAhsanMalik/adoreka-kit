@@ -2,6 +2,7 @@
 
 mod charts_data;
 mod docs_components;
+mod grid_data;
 mod i18n;
 mod nav;
 mod pages;
@@ -17,6 +18,7 @@ use dx_docs_kit::prelude::*;
 
 const CHARTS_CSS: Asset = asset!("/assets/adoreka-charts.css");
 const FAVICON: Asset = asset!("/assets/favicon.svg");
+const GRID_CSS: Asset = asset!("/assets/adoreka-grid.css");
 const LANDING_CSS: Asset = asset!("/assets/landing.css");
 static FAVICON_HREF: OnceLock<String> = OnceLock::new();
 
@@ -98,6 +100,7 @@ fn App() -> Element {
 
     rsx! {
         document::Stylesheet { href: CHARTS_CSS }
+        document::Stylesheet { href: GRID_CSS }
         document::Stylesheet { href: LANDING_CSS }
         DocsShell {
             brand_name: "Adoreka Kit",
@@ -155,6 +158,8 @@ fn App() -> Element {
                 "charts-accessibility" => rsx! { pages::charts_accessibility::ChartsAccessibilityPage {} },
                 "ui-overview" => rsx! { pages::ui_overview::UiOverviewPage {} },
                 "data-grid" => rsx! { pages::data_grid::DataGridPage {} },
+                "data-grid-virtual" => rsx! { pages::data_grid::DataGridVirtualPage {} },
+                "data-grid-api" => rsx! { pages::data_grid::DataGridApiPage {} },
                 "showcase" => rsx! { pages::showcase::ShowcasePage {} },
                 _ => rsx! { pages::overview::OverviewPage {} },
             }

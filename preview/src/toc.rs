@@ -87,7 +87,24 @@ const TOC_A11Y: &[TocEntry] = &[
     TocEntry { id: "aria-roles", label: "ARIA & Screen Reader Roles" },
 ];
 const TOC_UI: &[TocEntry] = &[TocEntry { id: "ui-pillar", label: "UI Pillar & Sync" }];
-const TOC_GRID: &[TocEntry] = &[TocEntry { id: "grid-pillar", label: "Data Grid Roadmap" }];
+const TOC_GRID: &[TocEntry] = &[
+    TocEntry { id: "grid-overview", label: "Data Grid" },
+    TocEntry { id: "grid-live", label: "Interactive Stage" },
+    TocEntry { id: "grid-highlights", label: "Highlights" },
+];
+const TOC_GRID_VIRTUAL: &[TocEntry] = &[
+    TocEntry { id: "grid-scale-overview", label: "Scale & Hooks" },
+    TocEntry { id: "grid-virtual", label: "10K Virtualization" },
+    TocEntry { id: "grid-hook", label: "use_data_grid Cards" },
+];
+const TOC_GRID_API: &[TocEntry] = &[
+    TocEntry { id: "grid-api-overview", label: "Reference" },
+    TocEntry { id: "grid-anatomy", label: "Anatomy & Parts" },
+    TocEntry { id: "grid-props", label: "Props Reference" },
+    TocEntry { id: "grid-attrs", label: "Data Attributes" },
+    TocEntry { id: "grid-tokens", label: "CSS Variables" },
+    TocEntry { id: "grid-keys", label: "Keyboard Shortcuts" },
+];
 const TOC_SHOWCASE: &[TocEntry] = &[
     TocEntry { id: "showcase-overview", label: "SaaS Analytics Deck" },
     TocEntry { id: "showcase-live", label: "Live Multi-Widget View" },
@@ -111,6 +128,8 @@ pub fn toc_for(page: &str) -> &'static [TocEntry] {
         "charts-accessibility" => TOC_A11Y,
         "ui-overview" => TOC_UI,
         "data-grid" => TOC_GRID,
+        "data-grid-virtual" => TOC_GRID_VIRTUAL,
+        "data-grid-api" => TOC_GRID_API,
         "showcase" => TOC_SHOWCASE,
         _ => TOC_OVERVIEW,
     }

@@ -26,6 +26,8 @@ pub fn route_from_hash(hash: Option<&str>) -> &'static str {
         "charts/accessibility" | "charts-accessibility" | "accessibility" => "charts-accessibility",
         "ui" | "ui-overview" => "ui-overview",
         "data-grid" | "grid" => "data-grid",
+        "data-grid/virtual" | "data-grid-virtual" | "grid/virtual" => "data-grid-virtual",
+        "data-grid/api" | "data-grid-api" | "grid/api" => "data-grid-api",
         "showcase" => "showcase",
         // Covers "docs", "getting-started", "overview", and unknown routes.
         _ => "getting-started",
@@ -51,6 +53,8 @@ pub fn hash_for_page(page: &str) -> &'static str {
         "charts-accessibility" => "/charts/accessibility",
         "ui-overview" => "/ui",
         "data-grid" => "/data-grid",
+        "data-grid-virtual" => "/data-grid/virtual",
+        "data-grid-api" => "/data-grid/api",
         "showcase" => "/showcase",
         // Covers "getting-started" and any fallback docs route.
         _ => "/docs",
@@ -109,8 +113,16 @@ pub fn seo_for_page(page: &str) -> (&'static str, &'static str) {
             "Headless-first Dioxus 0.8 UI primitives with opt-in layered Adoreka design tokens.",
         ),
         "data-grid" => (
-            "Virtualized Data Grid Pillar — Adoreka Kit for Dioxus 0.8",
-            "Pure-Rust virtualized 100K-row Data Grid engine for Dioxus 0.8.",
+            "Interactive Data Grid — Adoreka Kit for Dioxus 0.8",
+            "Headless-first virtualized Data Grid with sorting, filtering, inline editing, totals, and CSV export for Dioxus 0.8.",
+        ),
+        "data-grid-virtual" => (
+            "10K Virtualization & use_data_grid — Adoreka Kit for Dioxus 0.8",
+            "Fixed-height viewport virtualization and custom card galleries powered by use_data_grid for Dioxus 0.8.",
+        ),
+        "data-grid-api" => (
+            "Data Grid API & ARIA Reference — Adoreka Kit for Dioxus 0.8",
+            "Complete API reference for all 19 compound RSX parts, props, CSS tokens, and WAI-ARIA shortcuts.",
         ),
         "showcase" => (
             "Executive SaaS Analytics Showcase — Adoreka Kit",
