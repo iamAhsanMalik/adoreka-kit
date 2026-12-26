@@ -8,6 +8,7 @@ mod nav;
 mod pages;
 mod routing;
 mod toc;
+mod ui_data;
 mod versions;
 
 use std::sync::OnceLock;
@@ -156,7 +157,10 @@ fn App() -> Element {
                 "charts-api-world-map" => rsx! { pages::charts_api_world_map::ChartsApiWorldMapPage {} },
                 "charts-api-sync" => rsx! { pages::charts_api_sync::ChartsApiSyncPage {} },
                 "charts-accessibility" => rsx! { pages::charts_accessibility::ChartsAccessibilityPage {} },
-                "ui-overview" => rsx! { pages::ui_overview::UiOverviewPage {} },
+                "ui-overview" => rsx! { pages::ui::UiOverviewPage {} },
+                "ui-forms" => rsx! { pages::ui::UiFormsPage {} },
+                "ui-enterprise" => rsx! { pages::ui::UiEnterprisePage {} },
+                "ui-api" => rsx! { pages::ui::UiApiPage {} },
                 "data-grid" => rsx! { pages::data_grid::DataGridPage {} },
                 "data-grid-virtual" => rsx! { pages::data_grid::DataGridVirtualPage {} },
                 "data-grid-api" => rsx! { pages::data_grid::DataGridApiPage {} },

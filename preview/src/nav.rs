@@ -30,8 +30,8 @@ pub const PACKAGES: &[PackageSection] = &[
     PackageSection {
         id: "ui",
         label: "UI",
-        description: Some("Headless & styled Dioxus 0.8 UI primitives"),
-        badge: Some("Soon"),
+        description: Some("105 headless & styled Dioxus 0.8 UI primitives"),
+        badge: Some("105"),
         icon: Some(NavIcon::Layers),
     },
     PackageSection {
@@ -77,7 +77,12 @@ pub const TOP_NAV: &[TopNavItem] = &[
             "charts-accessibility",
         ],
     },
-    TopNavItem { id: "ui-overview", label: "UI", href: None, active_ids: &["ui-overview"] },
+    TopNavItem {
+        id: "ui-overview",
+        label: "UI",
+        href: None,
+        active_ids: &["ui-overview", "ui-forms", "ui-enterprise", "ui-api"],
+    },
     TopNavItem {
         id: "data-grid",
         label: "Data Grid",
@@ -99,12 +104,39 @@ pub const SNAPSHOT_STATS: &[SnapshotStat] = &[
 pub fn nav_groups_for(pkg: &str) -> &'static [&'static str] {
     match pkg {
         "charts" => &["Cartesian", "Radial & Finance", "Geospatial", "Guides & API"],
-        "ui" => &["UI Pillar"],
+        "ui" => &["Interactive Demos", "Reference"],
         "data-grid" => &["Data Grid", "Guides & API"],
         "showcase" => &["Reference Apps"],
         _ => &["Getting Started", "Ecosystem"],
     }
 }
+
+const UI_NAV: &[NavEntry] = &[
+    NavEntry {
+        id: "ui-overview",
+        label: "Core Controls",
+        group: "Interactive Demos",
+        badge: Some("Live"),
+    },
+    NavEntry {
+        id: "ui-forms",
+        label: "Forms & Filters",
+        group: "Interactive Demos",
+        badge: Some("Live"),
+    },
+    NavEntry {
+        id: "ui-enterprise",
+        label: "Enterprise & Shell",
+        group: "Interactive Demos",
+        badge: Some("28"),
+    },
+    NavEntry {
+        id: "ui-api",
+        label: "105-Primitive API & A11y",
+        group: "Reference",
+        badge: Some("105"),
+    },
+];
 
 const DATA_GRID_NAV: &[NavEntry] = &[
     NavEntry {
@@ -198,12 +230,7 @@ pub fn nav_items_for(pkg: &str) -> &'static [NavEntry] {
                 badge: Some("AA"),
             },
         ],
-        "ui" => &[NavEntry {
-            id: "ui-overview",
-            label: "UI Architecture & Sync",
-            group: "UI Pillar",
-            badge: Some("Soon"),
-        }],
+        "ui" => UI_NAV,
         "data-grid" => DATA_GRID_NAV,
         "showcase" => &[NavEntry {
             id: "showcase",
