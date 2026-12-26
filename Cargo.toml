@@ -4,6 +4,7 @@ members = [
     ".",
     "preview",
     "xtask",
+    "crates/charts/*",
 ]
 
 [workspace.package]
@@ -34,10 +35,21 @@ module_name_repetitions = "allow"
 must_use_candidate = "allow"
 missing_errors_doc = "allow"
 missing_panics_doc = "allow"
+# Pure-Rust SVG/geometry coordinate math & Dioxus component prop structs:
+cast_precision_loss = "allow"
+cast_possible_truncation = "allow"
+cast_sign_loss = "allow"
+many_single_char_names = "allow"
+similar_names = "allow"
+struct_excessive_bools = "allow"
+fn_params_excessive_bools = "allow"
 
 [workspace.dependencies]
 dioxus = { version = "=0.8.0-alpha.4", default-features = false }
-adoreka-charts = { version = "0.1.0", default-features = false }
+dioxus-ssr = "=0.8.0-alpha.4"
+serde = { version = "1.0", features = ["derive", "rc"] }
+adoreka-charts-core = { path = "crates/charts/adoreka-charts-core", version = "0.1.0", default-features = false }
+adoreka-charts = { path = "crates/charts/adoreka-charts", version = "0.1.0", default-features = false }
 dx-docs-kit = { version = "0.1.0", git = "https://github.com/iamAhsanMalik/docs-kit", rev = "22e634dea401d5d89f1bdea2339ebcea3b801e76" }
 
 [package]
@@ -101,6 +113,9 @@ codegen-units = 1
 strip = false
 panic = "abort"
 incremental = false
+
+[profile.release.package.adoreka-charts-core]
+opt-level = 3
 
 [profile.dev]
 debug = 0
