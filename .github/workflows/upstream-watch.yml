@@ -1,0 +1,43 @@
+name: Upstream Watch (DioxusLabs/components)
+
+on:
+  schedule:
+    - cron: '0 9 * * 1'
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  watch:
+    name: Track DioxusLabs/components Commits
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      ISSUE_TITLE: 'chore(ui): weekly upstream DioxusLabs/components watch'
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Check upstream commits and update tracking issue
+        run: |
+          set -euo pipefail
+          SINCE="$(date -u -d '7 days ago' '+%Y-%m-%dT%H:%M:%SZ')"
+          COMMITS="$(gh api "repos/DioxusLabs/components/commits?since=${SINCE}&per_page=30" --jq '.[] | "- [`" + (.sha[0:7]) + "`](" + .html_url + ") " + (.commit.message | split("\n")[0])' || true)"
+
+          if [ -z "${COMMITS}" ]; then
+            echo "No new DioxusLabs/components commits since ${SINCE}."
+            exit 0
+          fi
+
+          BODY="$(printf 'New upstream commits detected on `DioxusLabs/components` since `%s`:\n\n%s\n\nReview changes manually to keep `adoreka-headless` API and WAI-ARIA parity aligned (no automatic subtree merges).' "${SINCE}" "${COMMITS}")"
+
+          EXISTING="$(gh issue list --state open --search "${ISSUE_TITLE} in:title" --json number --jq '.[0].number // empty')"
+          if [ -n "${EXISTING}" ]; then
+            gh issue comment "${EXISTING}" --body "${BODY}"
+          else
+            gh issue create --title "${ISSUE_TITLE}" --body "${BODY}"
+          fi

@@ -86,7 +86,25 @@ const TOC_A11Y: &[TocEntry] = &[
     TocEntry { id: "keyboard-nav", label: "Keyboard Shortcuts" },
     TocEntry { id: "aria-roles", label: "ARIA & Screen Reader Roles" },
 ];
-const TOC_UI: &[TocEntry] = &[TocEntry { id: "ui-pillar", label: "UI Pillar & Sync" }];
+const TOC_UI_OVERVIEW: &[TocEntry] = &[
+    TocEntry { id: "ui-overview", label: "Overview" },
+    TocEntry { id: "ui-core-live", label: "Interactive Stage" },
+    TocEntry { id: "ui-core-notes", label: "Headless Contract" },
+];
+const TOC_UI_FORMS: &[TocEntry] = &[
+    TocEntry { id: "ui-forms-overview", label: "Forms & Filters" },
+    TocEntry { id: "ui-forms-live", label: "Interactive Stage" },
+];
+const TOC_UI_ENTERPRISE: &[TocEntry] = &[
+    TocEntry { id: "ui-enterprise-overview", label: "Enterprise & Shell" },
+    TocEntry { id: "ui-enterprise-live", label: "Interactive Stage" },
+];
+const TOC_UI_API: &[TocEntry] = &[
+    TocEntry { id: "ui-api-overview", label: "Overview" },
+    TocEntry { id: "ui-families", label: "105 Primitive Families" },
+    TocEntry { id: "ui-tokens", label: "CSS Tokens" },
+    TocEntry { id: "ui-keys", label: "Keyboard & ARIA" },
+];
 const TOC_GRID: &[TocEntry] = &[
     TocEntry { id: "grid-overview", label: "Data Grid" },
     TocEntry { id: "grid-live", label: "Interactive Stage" },
@@ -126,7 +144,10 @@ pub fn toc_for(page: &str) -> &'static [TocEntry] {
         "charts-api-world-map" => TOC_API_WM,
         "charts-api-sync" => TOC_API_SYNC,
         "charts-accessibility" => TOC_A11Y,
-        "ui-overview" => TOC_UI,
+        "ui-overview" => TOC_UI_OVERVIEW,
+        "ui-forms" => TOC_UI_FORMS,
+        "ui-enterprise" => TOC_UI_ENTERPRISE,
+        "ui-api" => TOC_UI_API,
         "data-grid" => TOC_GRID,
         "data-grid-virtual" => TOC_GRID_VIRTUAL,
         "data-grid-api" => TOC_GRID_API,

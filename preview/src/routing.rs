@@ -25,6 +25,9 @@ pub fn route_from_hash(hash: Option<&str>) -> &'static str {
         "charts/api/sync" | "charts-api-sync" | "api-sync" => "charts-api-sync",
         "charts/accessibility" | "charts-accessibility" | "accessibility" => "charts-accessibility",
         "ui" | "ui-overview" => "ui-overview",
+        "ui/forms" | "ui-forms" => "ui-forms",
+        "ui/enterprise" | "ui-enterprise" => "ui-enterprise",
+        "ui/api" | "ui-api" => "ui-api",
         "data-grid" | "grid" => "data-grid",
         "data-grid/virtual" | "data-grid-virtual" | "grid/virtual" => "data-grid-virtual",
         "data-grid/api" | "data-grid-api" | "grid/api" => "data-grid-api",
@@ -52,6 +55,9 @@ pub fn hash_for_page(page: &str) -> &'static str {
         "charts-api-sync" => "/charts/api/sync",
         "charts-accessibility" => "/charts/accessibility",
         "ui-overview" => "/ui",
+        "ui-forms" => "/ui/forms",
+        "ui-enterprise" => "/ui/enterprise",
+        "ui-api" => "/ui/api",
         "data-grid" => "/data-grid",
         "data-grid-virtual" => "/data-grid/virtual",
         "data-grid-api" => "/data-grid/api",
@@ -109,8 +115,20 @@ pub fn seo_for_page(page: &str) -> (&'static str, &'static str) {
             "WCAG 2.2 AA compliance, keyboard navigation shortcuts, screen-reader tables, and live regions.",
         ),
         "ui-overview" => (
-            "Headless & Styled UI Pillar — Adoreka Kit for Dioxus 0.8",
-            "Headless-first Dioxus 0.8 UI primitives with opt-in layered Adoreka design tokens.",
+            "Core UI Controls — Adoreka Kit for Dioxus 0.8",
+            "Headless-first Dioxus 0.8 UI primitives with opt-in layered @layer adoreka.* design tokens.",
+        ),
+        "ui-forms" => (
+            "Forms, Pickers & Filters — Adoreka Kit for Dioxus 0.8",
+            "Accessible form wrappers, strength meters, roving choice cards, tag inputs, and filter toolbars for Dioxus 0.8.",
+        ),
+        "ui-enterprise" => (
+            "Enterprise & App Shell — Adoreka Kit for Dioxus 0.8",
+            "Stat cards, timelines, pricing cards, code blocks, menus, confirm dialogs, and command palettes for Dioxus 0.8.",
+        ),
+        "ui-api" => (
+            "105-Primitive UI API & A11y — Adoreka Kit for Dioxus 0.8",
+            "Complete family index for all 105 adoreka-headless primitives, CSS tokens, and WAI-ARIA guarantees.",
         ),
         "data-grid" => (
             "Interactive Data Grid — Adoreka Kit for Dioxus 0.8",

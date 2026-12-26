@@ -17,4 +17,4 @@ pub mod landing_hero;
 pub mod landing_slides;
 pub mod overview;
 pub mod showcase;
-pub mod ui_overview;
+pub mod ui;
