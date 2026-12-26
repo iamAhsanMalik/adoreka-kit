@@ -140,6 +140,21 @@
   [data-slot="user-menu-sign-out"],
   [data-slot="scope-switcher-option"],
   [data-slot="language-switcher-option"] { display: flex; flex-direction: column; align-items: flex-start; gap: 0.125rem; padding: 0.5rem 0.625rem; border: none; border-radius: var(--kit-radius-sm); background: transparent; color: var(--kit-fg); font-size: 0.8125rem; cursor: pointer; text-align: start; }
+  [data-slot="notification-item"] > button {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+    gap: 0.125rem;
+    width: 100%;
+    padding: 0;
+    border: none;
+    background: transparent;
+    color: var(--kit-fg);
+    font-family: inherit;
+    font-size: inherit;
+    text-align: start;
+    cursor: pointer;
+  }
   [data-slot="notification-item"]:hover,
   [data-slot="user-menu-item"]:hover,
   [data-slot="scope-switcher-option"]:hover,
