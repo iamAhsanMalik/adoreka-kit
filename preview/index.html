@@ -1,0 +1,138 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <title>{app_title}</title>
+    <meta content="text/html;charset=utf-8" http-equiv="Content-Type" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <meta charset="UTF-8" />
+    <meta
+      name="description"
+      content="Adoreka Kit is a pure-Rust, headless-first, feature-gated UI, Charts, 177-country 3D WorldMap, and Data Grid toolkit for Dioxus 0.8 with zero unsafe code."
+    />
+    <meta
+      name="keywords"
+      content="Dioxus, Rust, Dioxus 0.8, Rust UI, Rust Charts, Dioxus Charts, 3D WorldMap, Data Grid, WebAssembly, WASM, headless UI, adoreka-kit, adoreka-charts"
+    />
+    <meta name="robots" content="index, follow, max-snippet:-1, max-image-preview:large" />
+    <meta name="theme-color" content="#09090b" />
+    <link rel="canonical" href="https://iamahsanmalik.github.io/adoreka-kit/" />
+    <link rel="alternate" type="text/plain" title="LLMs Index" href="https://iamahsanmalik.github.io/adoreka-kit/llms.txt" />
+
+    <!-- OpenGraph -->
+    <meta property="og:type" content="website" />
+    <meta property="og:site_name" content="Adoreka Kit" />
+    <meta property="og:title" content="Adoreka Kit — Pure-Rust UI, Charts, 3D WorldMap &amp; Data Grid for Dioxus 0.8" />
+    <meta
+      property="og:description"
+      content="One feature-gated Rust crate for Dioxus 0.8: 16+ SVG/Canvas2D charts, 177-country 3D Globe, headless + styled UI primitives, and virtualized Data Grid. Zero unsafe, zero JS wrappers."
+    />
+    <meta property="og:url" content="https://iamahsanmalik.github.io/adoreka-kit/" />
+
+    <!-- Twitter / X -->
+    <meta name="twitter:card" content="summary_large_image" />
+    <meta name="twitter:title" content="Adoreka Kit — Pure-Rust UI, Charts &amp; Data Grid for Dioxus 0.8" />
+    <meta
+      name="twitter:description"
+      content="Headless-first, feature-gated Rust toolkit for Dioxus 0.8: 16+ chart kinds, 177-country 3D WorldMap, UI primitives, and 100K-row Data Grid."
+    />
+
+    <!-- Structured Data (SEO & GEO) -->
+    <script type="application/ld+json">
+      {
+        "@context": "https://schema.org",
+        "@type": "SoftwareSourceCode",
+        "name": "Adoreka Kit",
+        "alternateName": "adoreka-kit",
+        "description": "All-in-one, headless-first, feature-gated UI, Charts, 177-country 3D WorldMap, and Data Grid toolkit for Dioxus 0.8 in pure Rust.",
+        "url": "https://iamahsanmalik.github.io/adoreka-kit/",
+        "codeRepository": "https://github.com/iamAhsanMalik/adoreka-kit",
+        "programmingLanguage": {
+          "@type": "ComputerLanguage",
+          "name": "Rust"
+        },
+        "runtimePlatform": "Dioxus 0.8 (WASM, Desktop, Mobile, SSR)",
+        "license": "https://opensource.org/licenses/MIT",
+        "author": {
+          "@type": "Person",
+          "name": "Muhammad Ahsan",
+          "url": "https://github.com/iamAhsanMalik"
+        },
+        "keywords": ["Dioxus", "Rust", "Charts", "3D WorldMap", "Headless UI", "Data Grid", "WASM"]
+      }
+    </script>
+
+    <style>
+      html, body {
+        margin: 0;
+        padding: 0;
+        background: #09090b;
+        color: #fafafa;
+      }
+      @supports (overscroll-behavior: none) {
+        html, body {
+          overscroll-behavior: none;
+        }
+      }
+      html:not([data-kit-ready="true"]),
+      html:not([data-kit-ready="true"]) body {
+        overflow: hidden;
+        overscroll-behavior: none;
+      }
+      @keyframes dx-boot-spin {
+        to { transform: rotate(360deg); }
+      }
+      #dx-boot-splash {
+        position: fixed;
+        inset: 0;
+        z-index: 9999;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        gap: 12px;
+        background: #09090b;
+        color: #a1a1aa;
+        font-family: "Geist", system-ui, -apple-system, sans-serif;
+        font-size: 13px;
+        transition: opacity 200ms ease-out, visibility 200ms ease-out;
+      }
+      .dx-boot-ring {
+        width: 30px;
+        height: 30px;
+        border-radius: 9999px;
+        border: 2.5px solid rgba(255, 255, 255, 0.14);
+        border-top-color: #38bdf8;
+        animation: dx-boot-spin 650ms linear infinite;
+      }
+      @media (prefers-reduced-motion: reduce) {
+        .dx-boot-ring, #dx-boot-splash {
+          animation: none;
+          transition: none;
+        }
+      }
+    </style>
+  </head>
+  <body>
+    <div id="dx-boot-splash" role="status" aria-live="polite">
+      <div class="dx-boot-ring" aria-hidden="true"></div>
+      <span>Loading Adoreka Kit…</span>
+    </div>
+    <div id="main"></div>
+    <noscript>
+      <main style="max-width: 780px; margin: 48px auto; padding: 0 20px; font-family: system-ui, sans-serif; line-height: 1.6;">
+        <h1>Adoreka Kit — Pure-Rust UI, Charts, 3D WorldMap &amp; Data Grid for Dioxus 0.8</h1>
+        <p>
+          One headless-first, feature-gated Rust umbrella crate uniting 16+ pure-Rust SVG/Canvas2D charts,
+          a 177-country 3D WorldMap, headless + opt-in styled UI primitives, and a virtualized 100K-row Data Grid.
+        </p>
+        <pre><code>cargo add adoreka-kit --features charts-full</code></pre>
+        <ul>
+          <li><a href="https://iamahsanmalik.github.io/adoreka-kit/llms.txt">llms.txt (AI &amp; Search Summary)</a></li>
+          <li><a href="https://iamahsanmalik.github.io/adoreka-kit/llms-full.txt">llms-full.txt (Complete Reference)</a></li>
+          <li><a href="https://github.com/iamAhsanMalik/adoreka-kit">GitHub Repository</a></li>
+          <li><a href="https://github.com/sponsors/iamAhsanMalik">Sponsor Adoreka Kit</a></li>
+        </ul>
+      </main>
+    </noscript>
+  </body>
+</html>

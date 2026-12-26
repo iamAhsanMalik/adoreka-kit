@@ -1,0 +1,241 @@
+//! Rust source file anti-slop scanner (file cap, forbidden APIs, lint suppressions, chart cap).
+
+use std::fs;
+use std::path::{Path, PathBuf};
+
+use crate::{a11y_scan, lexer};
+
+const MAX_LINES: usize = 350;
+const MAX_CHARTS_PER_PAGE: usize = 3;
+
+const FORBIDDEN_ALLOW_ATTRIBUTES: &[&str] = &[
+    "allow(warnings)",
+    "allow(clippy::all)",
+    "allow(clippy::pedantic)",
+    "allow(clippy::unwrap_used)",
+    "allow(clippy::expect_used)",
+    "allow(clippy::panic)",
+    "allow(unsafe_code)",
+    "allow(missing_docs)",
+];
+
+/// Audits a single `.rs` source file for line endings, length cap, forbidden APIs, and clippy attrs.
+pub fn check_rust_file(
+    root: &Path,
+    path: &Path,
+    errors: &mut Vec<String>,
+    notes: &mut Vec<String>,
+) {
+    let rel = display_rel(root, path);
+    let Ok(bytes) = fs::read(path) else {
+        errors.push(format!("Unable to read {rel}"));
+        return;
+    };
+    if bytes.contains(&b'\r') {
+        errors.push(format!(
+            "{rel} contains CRLF (\\r\\n) line endings (conflicts with rustfmt `newline_style = \"Unix\"`)."
+        ));
+    }
+    let Ok(raw) = String::from_utf8(bytes) else {
+        errors.push(format!("{rel} is not valid UTF-8."));
+        return;
+    };
+
+    let raw_lines: Vec<&str> = raw.lines().collect();
+    let code = lexer::strip_comments_and_literals(&raw);
+    let code_lines: Vec<&str> = code.lines().collect();
+
+    check_forbidden_patterns(&rel, &code, errors);
+    check_file_line_cap(&rel, &raw_lines, errors, notes);
+    check_clippy_attributes(&rel, &raw_lines, &code_lines, errors);
+    a11y_scan::check_rust_a11y(root, path, &raw, &code, errors);
+}
+
+/// Ensures every page module under `preview/src/pages/` mounts at most 3 live charts/maps.
+pub fn check_docs_hub_page_cap(root: &Path, errors: &mut Vec<String>) {
+    let mut pages = Vec::new();
+    collect_rs_recursive(&root.join("preview").join("src").join("pages"), &mut pages);
+    pages.sort();
+
+    for path in pages {
+        let Ok(raw) = fs::read_to_string(&path) else {
+            continue;
+        };
+        let code = lexer::strip_comments_and_literals(&raw);
+        let count = count_component_mounts(&code, "chart::Root")
+            + count_component_mounts(&code, "world_map::Root");
+        if count > MAX_CHARTS_PER_PAGE {
+            errors.push(format!(
+                "{} mounts {count} live charts/maps (max {MAX_CHARTS_PER_PAGE} per AGENTS.md).",
+                display_rel(root, &path)
+            ));
+        }
+    }
+}
+
+/// Recursively collects `.rs` files under `dir`.
+pub fn collect_rs_recursive(dir: &Path, out: &mut Vec<PathBuf>) {
+    let Ok(entries) = fs::read_dir(dir) else {
+        return;
+    };
+    for entry in entries.flatten() {
+        let path = entry.path();
+        if path.is_dir() {
+            if entry.file_name() == "target" {
+                continue;
+            }
+            collect_rs_recursive(&path, out);
+        } else if path.extension().and_then(|e| e.to_str()) == Some("rs") {
+            out.push(path);
+        }
+    }
+}
+
+fn check_forbidden_patterns(rel: &str, code: &str, errors: &mut Vec<String>) {
+    if code.contains("document::eval") || code.contains("dioxus_document::eval") {
+        errors.push(format!("Forbidden document::eval found in {rel}"));
+    }
+    if code.contains("Box::leak")
+        || code.contains("Vec::leak")
+        || contains_method_call(code, ".leak")
+    {
+        errors.push(format!("Forbidden .leak()/Box::leak/Vec::leak found in {rel}"));
+    }
+    if contains_keyword(code, "unsafe") {
+        errors.push(format!("Forbidden `unsafe` keyword found in {rel}"));
+    }
+}
+
+fn check_file_line_cap(
+    rel: &str,
+    lines: &[&str],
+    errors: &mut Vec<String>,
+    notes: &mut Vec<String>,
+) {
+    if lines.len() <= MAX_LINES {
+        return;
+    }
+    let has_justification = lines.iter().take(10).any(|line| {
+        line.trim()
+            .strip_prefix("//")
+            .and_then(|rest| rest.trim().strip_prefix("ALLOW_LARGE_FILE:"))
+            .is_some_and(|reason| !reason.trim().is_empty())
+    });
+
+    if has_justification {
+        notes.push(format!("{rel} has {} lines (justified via ALLOW_LARGE_FILE).", lines.len()));
+    } else {
+        errors.push(format!(
+            "{rel} has {} lines (limit {MAX_LINES}). Split into composite submodules or add `// ALLOW_LARGE_FILE: <reason>` in the top 10 lines.",
+            lines.len()
+        ));
+    }
+}
+
+fn check_clippy_attributes(
+    rel: &str,
+    raw_lines: &[&str],
+    code_lines: &[&str],
+    errors: &mut Vec<String>,
+) {
+    for (idx, code_line) in code_lines.iter().enumerate() {
+        let compact: String = code_line.chars().filter(|c| !c.is_whitespace()).collect();
+        if compact.is_empty() {
+            continue;
+        }
+
+        for forbidden in FORBIDDEN_ALLOW_ATTRIBUTES {
+            if compact.contains(&format!("#[{forbidden}"))
+                || compact.contains(&format!("#![{forbidden}"))
+            {
+                errors.push(format!(
+                    "{rel}:{} uses forbidden blanket lint suppression `{forbidden}`.",
+                    idx + 1
+                ));
+            }
+        }
+
+        let is_clippy_suppress = compact.contains("#[allow(clippy::")
+            || compact.contains("#![allow(clippy::")
+            || compact.contains("#[expect(clippy::")
+            || compact.contains("#![expect(clippy::");
+        if is_clippy_suppress {
+            let prev = idx.checked_sub(1).and_then(|i| raw_lines.get(i)).map_or("", |s| s.trim());
+            if !prev.starts_with("//") {
+                errors.push(format!(
+                    "{rel}:{} has #[allow/expect(clippy::...)] without a `//` rationale comment directly above it.",
+                    idx + 1
+                ));
+            }
+        }
+    }
+}
+
+fn count_component_mounts(code: &str, component: &str) -> usize {
+    let mut count = 0;
+    let mut rest = code;
+    while let Some(pos) = rest.find(component) {
+        let after = &rest[pos + component.len()..];
+        if after.trim_start().starts_with('{') {
+            count += 1;
+        }
+        rest = after;
+    }
+    count
+}
+
+fn contains_method_call(code: &str, method: &str) -> bool {
+    let mut rest = code;
+    while let Some(pos) = rest.find(method) {
+        let after = &rest[pos + method.len()..];
+        if after.trim_start().starts_with('(') {
+            return true;
+        }
+        rest = after;
+    }
+    false
+}
+
+fn contains_keyword(code: &str, keyword: &str) -> bool {
+    let bytes = code.as_bytes();
+    let klen = keyword.len();
+    let mut offset = 0;
+    while let Some(pos) = code[offset..].find(keyword) {
+        let start = offset + pos;
+        let end = start + klen;
+        let left_ok = start == 0 || !is_ident_byte(bytes[start - 1]);
+        let right_ok = end == bytes.len() || !is_ident_byte(bytes[end]);
+        if left_ok && right_ok {
+            return true;
+        }
+        offset = end;
+    }
+    false
+}
+
+const fn is_ident_byte(b: u8) -> bool {
+    b.is_ascii_alphanumeric() || b == b'_'
+}
+
+fn display_rel(root: &Path, path: &Path) -> String {
+    path.strip_prefix(root).unwrap_or(path).to_string_lossy().replace('\\', "/")
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{contains_keyword, count_component_mounts};
+
+    #[test]
+    fn unsafe_keyword_ignores_forbid_unsafe_code_ident() {
+        assert!(!contains_keyword("#![forbid(unsafe_code)]", "unsafe"));
+        assert!(contains_keyword("unsafe { ptr::null() }", "unsafe"));
+        assert!(contains_keyword("unsafe fn foo() {}", "unsafe"));
+    }
+
+    #[test]
+    fn counts_chart_mounts_accurately() {
+        let code = "chart::Root { a: 1 } world_map::Root\n{ b: 2 } chart::Root::default()";
+        assert_eq!(count_component_mounts(code, "chart::Root"), 1);
+        assert_eq!(count_component_mounts(code, "world_map::Root"), 1);
+    }
+}

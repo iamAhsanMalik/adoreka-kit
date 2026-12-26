@@ -1,0 +1,101 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  rust-quality:
+    name: Full Pre-PR Quality Gate (Linux)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@1.98.1
+        with:
+          components: rustfmt, clippy
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
+      - name: Run full cross-platform pre-PR gate (guardrails, fmt, feature matrix, WASM, clippy, tests, docs, package)
+        run: cargo xtask pre-pr --skip-deny
+
+  cross-platform:
+    name: Cross-Platform Guardrails & Tests (${{ matrix.os }})
+    runs-on: ${{ matrix.os }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest, windows-latest]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@1.98.1
+        with:
+          components: rustfmt
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
+      - name: Run pure-Rust guardrails (cargo xtask check)
+        run: cargo xtask check
+
+      - name: Verify POSIX wrapper script (Unix)
+        if: runner.os != 'Windows'
+        run: ./scripts/check_architecture.sh
+
+      - name: Verify PowerShell wrapper syntax & git hook (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $null = [System.Management.Automation.Language.Parser]::ParseFile("scripts/pre-pr.ps1", [ref]$null, [ref]$errors)
+          if ($errors.Count -gt 0) { throw "PowerShell parse errors in scripts/pre-pr.ps1" }
+          & "C:\Program Files\Git\bin\sh.exe" scripts/check_architecture.sh
+
+      - name: Check formatting & run workspace tests
+        run: |
+          cargo fmt --all -- --check
+          cargo test --workspace --all-features
+
+  pr-title:
+    name: Conventional Commit PR Title
+    if: github.event_name == 'pull_request'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@1.98.1
+      - name: Verify Conventional Commit PR title
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        run: cargo xtask check-pr-title
+
+  msrv:
+    name: MSRV Check (1.96.1)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@1.96.1
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Verify MSRV compilation
+        run: |
+          cargo check -p adoreka-kit --no-default-features
+          cargo check -p adoreka-kit --all-features
+
+  supply-chain:
+    name: Supply Chain (cargo-deny)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2
+        with:
+          arguments: --workspace --all-features
+          command: check
+          command-arguments: advisories licenses bans sources

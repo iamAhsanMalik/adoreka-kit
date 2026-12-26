@@ -1,0 +1,8 @@
+#!/usr/bin/env sh
+set -eu
+
+# Install once with: git config core.hooksPath .githooks
+REPO_ROOT=$(git rev-parse --show-toplevel)
+cd "$REPO_ROOT"
+
+exec cargo xtask pre-pr

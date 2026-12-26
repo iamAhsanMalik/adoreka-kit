@@ -1,0 +1,12 @@
+style_edition = "2024"
+edition = "2024"
+max_width = 100
+newline_style = "Unix"
+use_small_heuristics = "Max"
+merge_derives = false
+use_field_init_shorthand = true
+use_try_shorthand = true
+reorder_imports = true
+reorder_modules = true
+# Enforced identically on stable Rust locally (`cargo xtask pre-pr`) and in CI
+# across Windows, macOS, and Linux (`cargo fmt --all -- --check`).

@@ -1,0 +1,16 @@
+/target
+/preview/target
+/dist
+**/*.rs.bk
+*.pdb
+.DS_Store
+node_modules/
+playwright-report/
+test-results/
+# Local-only AI skills, personal agent configs, and environment files (never push to public repo)
+.agents/
+.agent/
+.claude/settings.local.json
+.env
+.env.*
+*.local
