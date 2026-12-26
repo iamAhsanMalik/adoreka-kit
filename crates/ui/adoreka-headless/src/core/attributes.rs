@@ -1,0 +1,109 @@
+//! Attribute merging, boolean `data-*` flags, and overlay placement enums.
+
+use dioxus::prelude::Attribute;
+use dioxus_vdom::AttributeValue::Text;
+
+/// Converts a boolean state into a Base UI presence attribute (`""` when true, omitted when false).
+#[inline]
+pub const fn data_flag(active: bool) -> Option<&'static str> {
+    if active { Some("") } else { None }
+}
+
+/// Side on which floating content appears relative to its trigger.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ContentSide {
+    /// Positioned above the trigger.
+    Top,
+    /// Positioned to the right of the trigger.
+    Right,
+    /// Positioned below the trigger.
+    #[default]
+    Bottom,
+    /// Positioned to the left of the trigger.
+    Left,
+}
+
+impl ContentSide {
+    /// Returns the `data-side` attribute token.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Top => "top",
+            Self::Right => "right",
+            Self::Bottom => "bottom",
+            Self::Left => "left",
+        }
+    }
+}
+
+/// Alignment of floating content along the trigger axis.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum ContentAlign {
+    /// Aligned to the start edge of the trigger.
+    Start,
+    /// Centered relative to the trigger.
+    #[default]
+    Center,
+    /// Aligned to the end edge of the trigger.
+    End,
+}
+
+impl ContentAlign {
+    /// Returns the `data-align` attribute token.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Start => "start",
+            Self::Center => "center",
+            Self::End => "end",
+        }
+    }
+}
+
+/// Merges multiple attribute vectors deterministically.
+///
+/// Later lists win for matching `(name, namespace)` pairs; `class` values are concatenated
+/// with a single space and preserve volatility if any source entry was volatile.
+pub fn merge_attributes(mut lists: Vec<Vec<Attribute>>) -> Vec<Attribute> {
+    let mut merged = Vec::new();
+    for list in &mut lists {
+        list.sort_by_key(|a| a.name);
+    }
+    let mut iters: Vec<_> = lists.into_iter().map(|l| l.into_iter().peekable()).collect();
+
+    while let Some(min_name) = iters.iter_mut().filter_map(|it| it.peek().map(|a| a.name)).min() {
+        let mut by_namespace: Vec<Attribute> = Vec::new();
+        for iter in &mut iters {
+            while let Some(attr) = iter.next_if(|a| a.name == min_name) {
+                insert_or_merge_attr(&mut by_namespace, attr);
+            }
+        }
+        merged.extend(by_namespace);
+    }
+
+    merged
+}
+
+fn insert_or_merge_attr(by_namespace: &mut Vec<Attribute>, attr: Attribute) {
+    if let Some(existing) = by_namespace.iter_mut().find(|a| a.namespace == attr.namespace) {
+        if attr.name == "class" {
+            let was_volatile = existing.volatile;
+            *existing = match (&existing.value, &attr.value) {
+                (Text(a), Text(b)) => Attribute {
+                    name: attr.name,
+                    namespace: attr.namespace,
+                    volatile: was_volatile || attr.volatile,
+                    value: Text(join_class(a, b)),
+                },
+                _ => attr,
+            };
+        } else {
+            *existing = attr;
+        }
+    } else {
+        by_namespace.push(attr);
+    }
+}
+
+fn join_class(a: &str, b: &str) -> String {
+    let (a, b) = (a.trim(), b.trim());
+    if !a.is_empty() && !b.is_empty() { format!("{a} {b}") } else { format!("{a}{b}") }
+}

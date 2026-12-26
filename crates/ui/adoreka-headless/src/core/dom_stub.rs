@@ -1,0 +1,55 @@
+//! Zero-cost non-WASM no-op stubs matching `dom_web.rs` signatures (zero `document::eval`).
+
+use super::ImageLoadStatus;
+
+pub(crate) struct EventListenerGuard;
+impl Drop for EventListenerGuard {
+    fn drop(&mut self) {}
+}
+
+pub(crate) struct ListenerGroup;
+impl Drop for ListenerGroup {
+    fn drop(&mut self) {}
+}
+
+pub(crate) struct FocusTrapGuard;
+impl FocusTrapGuard {
+    pub(crate) fn activate(_container_id: &str) -> Option<Self> {
+        None
+    }
+}
+impl Drop for FocusTrapGuard {
+    fn drop(&mut self) {}
+}
+
+pub(crate) fn add_document_keydown_listener(
+    _target_key: &'static str,
+    _on_match: impl FnMut() + 'static,
+) -> Option<EventListenerGuard> {
+    None
+}
+
+pub(crate) fn add_window_shortcut_listener(
+    _target_key: &'static str,
+    _require_ctrl_or_meta: bool,
+    _on_match: impl FnMut() + 'static,
+) -> Option<EventListenerGuard> {
+    None
+}
+
+pub(crate) fn add_outside_dismiss_listener(
+    _root_id: String,
+    _on_dismiss: impl FnMut() + 'static,
+) -> Option<ListenerGroup> {
+    None
+}
+
+pub(crate) fn add_outside_scroll_lock(_root_id: String) -> Option<ListenerGroup> {
+    None
+}
+
+pub(crate) fn sync_checkbox_input(_id: &str, _checked: bool, _indeterminate: bool) {}
+
+pub(crate) fn check_image_complete(_id: &str, _expected_src: &str) -> ImageLoadStatus {
+    ImageLoadStatus::Unsupported
+}

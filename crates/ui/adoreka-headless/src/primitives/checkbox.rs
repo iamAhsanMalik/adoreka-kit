@@ -1,0 +1,168 @@
+//! Accessible checkbox primitives (`Checked`, `Unchecked`, `Indeterminate`).
+
+use std::rc::Rc;
+
+use dioxus::prelude::*;
+
+use crate::core::{data_flag, dom, use_controlled, use_unique_id};
+
+/// Tri-state checkbox value.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum CheckboxState {
+    /// Selected (`aria-checked="true"`).
+    Checked,
+    /// Deselected (`aria-checked="false"`).
+    #[default]
+    Unchecked,
+    /// Partially selected (`aria-checked="mixed"`).
+    Indeterminate,
+}
+
+impl CheckboxState {
+    /// Returns the ARIA `aria-checked` string value.
+    pub const fn as_aria(self) -> &'static str {
+        match self {
+            Self::Checked => "true",
+            Self::Unchecked => "false",
+            Self::Indeterminate => "mixed",
+        }
+    }
+
+    /// Returns the `data-state` attribute token.
+    pub const fn as_state(self) -> &'static str {
+        match self {
+            Self::Checked => "checked",
+            Self::Unchecked => "unchecked",
+            Self::Indeterminate => "indeterminate",
+        }
+    }
+}
+
+#[derive(Clone, Copy)]
+struct CheckboxCtx {
+    state: Memo<CheckboxState>,
+}
+
+/// Props for [`Root`].
+#[derive(Props, Clone, PartialEq)]
+pub struct RootProps {
+    /// Controlled checked state.
+    pub checked: ReadSignal<Option<CheckboxState>>,
+    /// Default unchecked/checked state when uncontrolled.
+    #[props(default)]
+    pub default_checked: CheckboxState,
+    /// Disables user interaction.
+    #[props(default)]
+    pub disabled: ReadSignal<bool>,
+    /// Marks the checkbox required in a form.
+    #[props(default)]
+    pub required: ReadSignal<bool>,
+    /// Optional hidden `<input>` form field name.
+    #[props(default)]
+    pub name: ReadSignal<String>,
+    /// Optional form field value.
+    #[props(default = ReadSignal::new(Signal::new(String::from("on"))))]
+    pub value: ReadSignal<String>,
+    /// Callback invoked when checked state changes.
+    #[props(default)]
+    pub on_checked_change: Callback<CheckboxState>,
+    /// Additional HTML attributes.
+    #[props(extends = GlobalAttributes)]
+    pub attributes: Vec<Attribute>,
+    /// Child [`Indicator`] element.
+    pub children: Element,
+}
+
+/// Tri-state checkbox button synced with a hidden native `<input type="checkbox">`.
+#[component]
+pub fn Root(props: RootProps) -> Element {
+    let (state, set_state) =
+        use_controlled(props.checked, props.default_checked, props.on_checked_change);
+    let input_id = use_unique_id();
+    let mut btn_ref: Signal<Option<Rc<MountedData>>> = use_signal(|| None);
+
+    use_context_provider(|| CheckboxCtx { state });
+
+    use_effect(move || {
+        let cur = state();
+        dom::sync_checkbox_input(
+            &input_id.cloned(),
+            cur == CheckboxState::Checked,
+            cur == CheckboxState::Indeterminate,
+        );
+    });
+
+    let cur = state();
+    let is_disabled = (props.disabled)();
+
+    rsx! {
+        button {
+            r#type: "button",
+            role: "checkbox",
+            "data-slot": "checkbox",
+            "data-state": cur.as_state(),
+            "data-checked": data_flag(cur == CheckboxState::Checked),
+            "data-unchecked": data_flag(cur == CheckboxState::Unchecked),
+            "data-indeterminate": data_flag(cur == CheckboxState::Indeterminate),
+            "data-disabled": data_flag(is_disabled),
+            aria_checked: cur.as_aria(),
+            aria_required: if (props.required)() { "true" } else { "false" },
+            disabled: is_disabled,
+            onmounted: move |evt| btn_ref.set(Some(evt.data())),
+            onclick: move |_| {
+                let next = match state() {
+                    CheckboxState::Checked => CheckboxState::Unchecked,
+                    CheckboxState::Unchecked | CheckboxState::Indeterminate => CheckboxState::Checked,
+                };
+                set_state.call(next);
+                if let Some(node) = btn_ref() {
+                    spawn(async move {
+                        let _ = node.set_focus(true).await;
+                    });
+                }
+            },
+            ..props.attributes,
+            {props.children}
+        }
+        input {
+            id: "{input_id}",
+            r#type: "checkbox",
+            tabindex: "-1",
+            aria_hidden: "true",
+            hidden: true,
+            name: props.name,
+            value: props.value,
+            disabled: is_disabled,
+            checked: cur == CheckboxState::Checked,
+        }
+    }
+}
+
+/// Props for [`Indicator`].
+#[derive(Props, Clone, PartialEq)]
+pub struct IndicatorProps {
+    /// Additional HTML attributes.
+    #[props(extends = GlobalAttributes)]
+    pub attributes: Vec<Attribute>,
+    /// Checkmark or indeterminate glyph.
+    pub children: Element,
+}
+
+/// Renders its children while the parent [`Root`] is `Checked` or `Indeterminate`.
+#[component]
+pub fn Indicator(props: IndicatorProps) -> Element {
+    let ctx = use_context::<CheckboxCtx>();
+    let cur = (ctx.state)();
+    if cur == CheckboxState::Unchecked {
+        return rsx! {};
+    }
+    rsx! {
+        span {
+            "data-slot": "checkbox-indicator",
+            "data-state": cur.as_state(),
+            aria_hidden: "true",
+            ..props.attributes,
+            {props.children}
+        }
+    }
+}

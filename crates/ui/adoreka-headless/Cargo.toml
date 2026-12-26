@@ -1,0 +1,63 @@
+[package]
+name = "adoreka-headless"
+description = "Headless-first WAI-ARIA UI primitives for Dioxus 0.8 with roving tabindex, focus traps, controlled hooks, and zero document::eval."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+documentation = "https://docs.rs/adoreka-headless"
+readme = "../../../README.md"
+authors.workspace = true
+keywords = ["dioxus", "ui", "headless", "accessibility", "wasm"]
+categories = ["gui", "wasm", "web-programming"]
+include = ["src/**", "tests/**", "Cargo.toml"]
+
+[lints]
+workspace = true
+
+[features]
+default = []
+
+[dependencies]
+adoreka-attributes = { workspace = true }
+dioxus = { workspace = true, features = ["html", "hooks", "signals", "macro"] }
+dioxus-vdom = { workspace = true }
+
+[target.'cfg(target_arch = "wasm32")'.dependencies]
+js-sys = "0.3"
+wasm-bindgen = "0.2"
+web-sys = { version = "0.3", features = [
+    "AddEventListenerOptions",
+    "Blob",
+    "BlobPropertyBag",
+    "CssStyleDeclaration",
+    "DataTransfer",
+    "Document",
+    "DomRect",
+    "DragEvent",
+    "Element",
+    "Event",
+    "EventTarget",
+    "HtmlAnchorElement",
+    "HtmlElement",
+    "HtmlImageElement",
+    "HtmlInputElement",
+    "HtmlTextAreaElement",
+    "KeyboardEvent",
+    "Navigator",
+    "Node",
+    "NodeList",
+    "Storage",
+    "Url",
+    "VisualViewport",
+    "Window",
+] }
+
+[dev-dependencies]
+dioxus-ssr.workspace = true
+
+[package.metadata.docs.rs]
+all-features = true
+rustdoc-args = ["--cfg", "docsrs"]

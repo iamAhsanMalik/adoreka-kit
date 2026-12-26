@@ -1,0 +1,32 @@
+[package]
+name = "adoreka-attributes"
+description = "Proc macro for creating dynamic attribute lists for Dioxus 0.8 elements."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+documentation = "https://docs.rs/adoreka-attributes"
+readme = "../../../README.md"
+authors.workspace = true
+keywords = ["dioxus", "attributes", "proc-macro", "ui", "headless"]
+categories = ["gui", "wasm", "development-tools::procedural-macro-helpers"]
+include = ["src/**", "tests/**", "Cargo.toml"]
+
+[lints]
+workspace = true
+
+[lib]
+proc-macro = true
+
+[dependencies]
+dioxus-rsx = { workspace = true }
+proc-macro2 = "1.0"
+quote = "1.0"
+syn = { version = "2.0", features = ["full", "extra-traits"] }
+
+[dev-dependencies]
+dioxus = { workspace = true, features = ["html", "hooks", "signals", "macro"] }
+dioxus-ssr.workspace = true
+dioxus-vdom.workspace = true

@@ -3,6 +3,19 @@
 version = 4
 
 [[package]]
+name = "adoreka-attributes"
+version = "0.1.0"
+dependencies = [
+ "dioxus",
+ "dioxus-rsx",
+ "dioxus-ssr",
+ "dioxus-vdom",
+ "proc-macro2",
+ "quote",
+ "syn 2.0.119",
+]
+
+[[package]]
 name = "adoreka-charts"
 version = "0.1.0"
 dependencies = [
@@ -45,11 +58,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "adoreka-headless"
+version = "0.1.0"
+dependencies = [
+ "adoreka-attributes",
+ "dioxus",
+ "dioxus-ssr",
+ "dioxus-vdom",
+ "js-sys",
+ "wasm-bindgen",
+ "web-sys",
+]
+
+[[package]]
 name = "adoreka-kit"
 version = "0.1.0"
 dependencies = [
  "adoreka-charts",
  "adoreka-grid",
+ "adoreka-headless",
 ]
 
 [[package]]

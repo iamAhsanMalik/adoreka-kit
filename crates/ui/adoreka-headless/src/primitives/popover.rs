@@ -1,0 +1,214 @@
+//! Accessible popover primitives with placement attributes, Escape, and outside dismissal.
+
+use dioxus::prelude::*;
+
+use crate::core::{
+    ContentAlign, ContentSide, use_controlled, use_global_escape_listener, use_outside_dismiss,
+    use_unique_id,
+};
+
+#[derive(Clone, Copy)]
+struct PopoverCtx {
+    open: Memo<bool>,
+    set_open: Callback<bool>,
+    root_id: Signal<String>,
+    popup_id: Signal<String>,
+    title_id: Signal<String>,
+    desc_id: Signal<String>,
+}
+
+/// Props for [`Root`].
+#[derive(Props, Clone, PartialEq)]
+pub struct RootProps {
+    /// Controlled open state.
+    pub open: ReadSignal<Option<bool>>,
+    /// Default open state when uncontrolled.
+    #[props(default = false)]
+    pub default_open: bool,
+    /// Callback fired when open state changes.
+    #[props(default)]
+    pub on_open_change: Callback<bool>,
+    /// Additional HTML attributes.
+    #[props(extends = GlobalAttributes)]
+    pub attributes: Vec<Attribute>,
+    /// Child [`Trigger`] and [`Popup`] elements.
+    pub children: Element,
+}
+
+/// Top-level popover container coordinating trigger and floating content.
+#[component]
+pub fn Root(props: RootProps) -> Element {
+    let (open, set_open) = use_controlled(props.open, props.default_open, props.on_open_change);
+    let root_id = use_unique_id();
+    let popup_id = use_unique_id();
+    let title_id = use_unique_id();
+    let desc_id = use_unique_id();
+
+    use_context_provider(|| PopoverCtx { open, set_open, root_id, popup_id, title_id, desc_id });
+
+    let rid = root_id.read().clone();
+    let is_open = open();
+    rsx! {
+        div {
+            id: "{rid}",
+            "data-slot": "popover",
+            "data-state": if is_open { "open" } else { "closed" },
+            ..props.attributes,
+            {props.children}
+        }
+    }
+}
+
+/// Props for [`Trigger`].
+#[derive(Props, Clone, PartialEq)]
+pub struct TriggerProps {
+    /// Additional HTML attributes.
+    #[props(extends = GlobalAttributes)]
+    pub attributes: Vec<Attribute>,
+    /// Trigger label.
+    pub children: Element,
+}
+
+/// Button toggling the popover surface.
+#[component]
+pub fn Trigger(props: TriggerProps) -> Element {
+    let ctx = use_context::<PopoverCtx>();
+    let is_open = (ctx.open)();
+    let pid = ctx.popup_id.read().clone();
+
+    rsx! {
+        button {
+            r#type: "button",
+            aria_haspopup: "dialog",
+            aria_expanded: if is_open { "true" } else { "false" },
+            aria_controls: "{pid}",
+            "data-slot": "popover-trigger",
+            "data-state": if is_open { "open" } else { "closed" },
+            onclick: move |_| ctx.set_open.call(!(ctx.open)()),
+            ..props.attributes,
+            {props.children}
+        }
+    }
+}
+
+/// Props for [`Popup`].
+#[derive(Props, Clone, PartialEq)]
+pub struct PopupProps {
+    /// Preferred side relative to the trigger.
+    #[props(default)]
+    pub side: ContentSide,
+    /// Alignment along the trigger axis.
+    #[props(default)]
+    pub align: ContentAlign,
+    /// Additional HTML attributes.
+    #[props(extends = GlobalAttributes)]
+    pub attributes: Vec<Attribute>,
+    /// Popover contents.
+    pub children: Element,
+}
+
+/// Floating popover dialog surface with Escape and outside-click dismissal.
+#[component]
+pub fn Popup(props: PopupProps) -> Element {
+    let ctx = use_context::<PopoverCtx>();
+    use_global_escape_listener(move || {
+        if (ctx.open)() {
+            ctx.set_open.call(false);
+        }
+    });
+    use_outside_dismiss(ctx.root_id, move || {
+        if (ctx.open)() {
+            ctx.set_open.call(false);
+        }
+    });
+
+    if !(ctx.open)() {
+        return rsx! {};
+    }
+    let pid = ctx.popup_id.read().clone();
+    let tid = ctx.title_id.read().clone();
+    let did = ctx.desc_id.read().clone();
+
+    rsx! {
+        div {
+            id: "{pid}",
+            role: "dialog",
+            aria_labelledby: "{tid}",
+            aria_describedby: "{did}",
+            "data-slot": "popover-popup",
+            "data-state": "open",
+            "data-side": props.side.as_str(),
+            "data-align": props.align.as_str(),
+            ..props.attributes,
+            {props.children}
+        }
+    }
+}
+
+/// Props for [`Title`].
+#[derive(Props, Clone, PartialEq)]
+pub struct TitleProps {
+    /// Additional HTML attributes.
+    #[props(extends = GlobalAttributes)]
+    pub attributes: Vec<Attribute>,
+    /// Heading text.
+    pub children: Element,
+}
+
+/// Accessible popover heading linked via `aria-labelledby`.
+#[component]
+pub fn Title(props: TitleProps) -> Element {
+    let ctx = use_context::<PopoverCtx>();
+    let tid = ctx.title_id.read().clone();
+    rsx! {
+        div { id: "{tid}", "data-slot": "popover-title", ..props.attributes, {props.children} }
+    }
+}
+
+/// Props for [`Description`].
+#[derive(Props, Clone, PartialEq)]
+pub struct DescriptionProps {
+    /// Additional HTML attributes.
+    #[props(extends = GlobalAttributes)]
+    pub attributes: Vec<Attribute>,
+    /// Supporting copy.
+    pub children: Element,
+}
+
+/// Accessible popover description linked via `aria-describedby`.
+#[component]
+pub fn Description(props: DescriptionProps) -> Element {
+    let ctx = use_context::<PopoverCtx>();
+    let did = ctx.desc_id.read().clone();
+    rsx! {
+        p { id: "{did}", "data-slot": "popover-description", ..props.attributes, {props.children} }
+    }
+}
+
+/// Props for [`Close`].
+#[derive(Props, Clone, PartialEq)]
+pub struct CloseProps {
+    /// Additional HTML attributes.
+    #[props(extends = GlobalAttributes)]
+    pub attributes: Vec<Attribute>,
+    /// Close button label.
+    pub children: Element,
+}
+
+/// Button closing the parent popover.
+#[component]
+pub fn Close(props: CloseProps) -> Element {
+    let ctx = use_context::<PopoverCtx>();
+    rsx! {
+        button {
+            r#type: "button",
+            "data-slot": "popover-close",
+            onclick: move |_| ctx.set_open.call(false),
+            ..props.attributes,
+            {props.children}
+        }
+    }
+}
+
+/// Alias matching Radix/shadcn naming (`Popover::Content`).
+pub use Popup as Content;
