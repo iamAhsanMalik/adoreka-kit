@@ -10,3 +10,12 @@ pub const TOKENS_LAYER: &str = "adoreka.tokens";
 
 /// CSS layer name for Adoreka styled component rules.
 pub const COMPONENTS_LAYER: &str = "adoreka.components";
+
+#[cfg(feature = "ui-styled")]
+pub use adoreka_components;
+#[cfg(feature = "ui-styled")]
+pub use adoreka_components::{
+    AdorekaStyles, AdorekaTheme, Badge, BadgeSize, BadgeVariant, Button, ButtonSize, ButtonVariant,
+    CORE_CSS, Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle, CardVariant,
+    ENTERPRISE_CSS, IconButton, Input, InputSize, TOKENS_CSS, Textarea, UiDensity,
+};

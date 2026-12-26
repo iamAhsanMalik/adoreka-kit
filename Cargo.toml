@@ -58,6 +58,7 @@ adoreka-grid-core = { path = "crates/grid/adoreka-grid-core", version = "0.1.0",
 adoreka-grid = { path = "crates/grid/adoreka-grid", version = "0.1.0", default-features = false }
 adoreka-attributes = { path = "crates/ui/adoreka-attributes", version = "0.1.0" }
 adoreka-headless = { path = "crates/ui/adoreka-headless", version = "0.1.0", default-features = false }
+adoreka-components = { path = "crates/ui/adoreka-components", version = "0.1.0", default-features = false }
 dx-docs-kit = { version = "0.1.0", git = "https://github.com/iamAhsanMalik/docs-kit", rev = "22e634dea401d5d89f1bdea2339ebcea3b801e76" }
 
 [package]
@@ -104,7 +105,7 @@ ui = ["dep:adoreka-headless"]
 data-grid = ["dep:adoreka-grid"]
 # Opt-in Adoreka Design System styling (CSS tokens + @layer adoreka.components):
 styled = []
-ui-styled = ["ui", "styled"]
+ui-styled = ["ui", "styled", "dep:adoreka-components"]
 charts-styled = ["charts", "styled"]
 data-grid-styled = ["data-grid", "styled", "adoreka-grid/styled"]
 # Enable all currently available Adoreka Kit pillars (headless + opt-in styled).
@@ -114,6 +115,7 @@ full = ["charts-full", "ui-styled", "charts-styled", "data-grid-styled"]
 adoreka-charts = { workspace = true, optional = true }
 adoreka-grid = { workspace = true, optional = true }
 adoreka-headless = { workspace = true, optional = true }
+adoreka-components = { workspace = true, optional = true }
 
 [profile.release]
 opt-level = "z"

@@ -1,0 +1,142 @@
+//! Styled `Input` and `Textarea` form controls with ARIA state attributes.
+
+use adoreka_headless::{aria_bool, data_flag};
+use dioxus::prelude::*;
+
+/// Height scale emitted via `data-size` on [`Input`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum InputSize {
+    /// Small compact input (`34px` comfortable / `28px` compact).
+    Sm,
+    /// Medium default input (`42px` comfortable / `34px` compact).
+    #[default]
+    Md,
+    /// Large input (`46px` comfortable / `38px` compact).
+    Lg,
+}
+
+impl InputSize {
+    /// Returns the canonical lowercase size token.
+    #[must_use]
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Sm => "sm",
+            Self::Md => "md",
+            Self::Lg => "lg",
+        }
+    }
+}
+
+/// Styled single-line text input forwarding standard HTML and ARIA attributes.
+#[component]
+pub fn Input(
+    /// Optional HTML input id.
+    #[props(default)]
+    id: Option<String>,
+    /// HTML input type (`"text"`, `"email"`, `"search"`, etc.).
+    #[props(default = "text".to_owned())]
+    r#type: String,
+    /// Controlled input value.
+    #[props(default)]
+    value: Option<String>,
+    /// Placeholder text.
+    #[props(default)]
+    placeholder: Option<String>,
+    /// Height scale token.
+    #[props(default)]
+    size: InputSize,
+    /// Disables editing when `true`.
+    #[props(default = false)]
+    disabled: bool,
+    /// Marks the control invalid via `aria-invalid` and `data-invalid`.
+    #[props(default = false)]
+    invalid: bool,
+    /// Marks the control required via `aria-required`.
+    #[props(default = false)]
+    required: bool,
+    /// Optional additional CSS class names.
+    #[props(default)]
+    class: Option<String>,
+    /// Input change handler receiving the updated value string.
+    #[props(default)]
+    oninput: Option<EventHandler<String>>,
+    /// Additional attributes forwarded to the `<input>` element.
+    #[props(extends = GlobalAttributes)]
+    attributes: Vec<Attribute>,
+) -> Element {
+    rsx! {
+        input {
+            id,
+            r#type,
+            value,
+            placeholder,
+            class,
+            disabled,
+            required,
+            aria_invalid: aria_bool(invalid),
+            aria_required: aria_bool(required),
+            "data-slot": "input",
+            "data-size": size.as_str(),
+            "data-invalid": data_flag(invalid),
+            oninput: move |evt| {
+                if let Some(handler) = oninput {
+                    handler.call(evt.value());
+                }
+            },
+            ..attributes,
+        }
+    }
+}
+
+/// Styled multi-line text area forwarding standard HTML and ARIA attributes.
+#[component]
+pub fn Textarea(
+    /// Optional HTML textarea id.
+    #[props(default)]
+    id: Option<String>,
+    /// Controlled text value.
+    #[props(default)]
+    value: Option<String>,
+    /// Placeholder text.
+    #[props(default)]
+    placeholder: Option<String>,
+    /// Disables editing when `true`.
+    #[props(default = false)]
+    disabled: bool,
+    /// Marks the control invalid via `aria-invalid` and `data-invalid`.
+    #[props(default = false)]
+    invalid: bool,
+    /// Marks the control required via `aria-required`.
+    #[props(default = false)]
+    required: bool,
+    /// Optional additional CSS class names.
+    #[props(default)]
+    class: Option<String>,
+    /// Input change handler receiving the updated text value.
+    #[props(default)]
+    oninput: Option<EventHandler<String>>,
+    /// Additional attributes forwarded to the `<textarea>` element.
+    #[props(extends = GlobalAttributes)]
+    attributes: Vec<Attribute>,
+) -> Element {
+    rsx! {
+        textarea {
+            id,
+            value,
+            placeholder,
+            class,
+            disabled,
+            required,
+            aria_invalid: aria_bool(invalid),
+            aria_required: aria_bool(required),
+            "data-slot": "textarea",
+            "data-invalid": data_flag(invalid),
+            oninput: move |evt| {
+                if let Some(handler) = oninput {
+                    handler.call(evt.value());
+                }
+            },
+            ..attributes,
+        }
+    }
+}
