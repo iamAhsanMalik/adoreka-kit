@@ -1,4 +1,4 @@
-//! Searchable, sectioned list primitives (`role="list"`, `role="listitem"`).
+//! Searchable, sectioned list primitives.
 
 use dioxus::prelude::*;
 
@@ -85,10 +85,10 @@ pub struct ContentProps {
     pub children: Element,
 }
 
-/// List body wrapper (`role="list"`).
+/// List body wrapper containing [`Section`] or [`Item`] elements.
 #[component]
 pub fn Content(props: ContentProps) -> Element {
-    rsx! { div { role: "list", "data-slot": "list-content", ..props.attributes, {props.children} } }
+    rsx! { div { "data-slot": "list-content", ..props.attributes, {props.children} } }
 }
 
 /// Props for [`Section`].
@@ -152,7 +152,7 @@ pub struct ItemProps {
     pub children: Element,
 }
 
-/// Filterable list entry (`role="listitem"`).
+/// Filterable list entry.
 #[component]
 pub fn Item(props: ItemProps) -> Element {
     let ctx = use_context::<ListCtx>();
@@ -161,7 +161,7 @@ pub fn Item(props: ItemProps) -> Element {
     {
         return rsx! {};
     }
-    rsx! { div { role: "listitem", "data-slot": "list-item", ..props.attributes, {props.children} } }
+    rsx! { div { "data-slot": "list-item", ..props.attributes, {props.children} } }
 }
 
 /// Props for [`Empty`].
