@@ -59,6 +59,22 @@ const TOC_WORLD_MAP: &[TocEntry] = &[
     TocEntry { id: "worldmap-attrs", label: "Data Attributes" },
     TocEntry { id: "worldmap-methods", label: "Context Methods" },
 ];
+const TOC_STUDIO: &[TocEntry] = &[
+    TocEntry { id: "studio-overview", label: "Data Studio" },
+    TocEntry { id: "studio-presets", label: "Presets & Input" },
+    TocEntry { id: "studio-live", label: "Live Preview" },
+    TocEntry { id: "studio-codegen", label: "Generated Code" },
+];
+const TOC_ENTERPRISE_LAB: &[TocEntry] = &[
+    TocEntry { id: "lab-overview", label: "Overview" },
+    TocEntry { id: "lab-live", label: "Experiments" },
+    TocEntry { id: "lab-export", label: "SVG & CSV Output" },
+];
+const TOC_PERF_LAB: &[TocEntry] = &[
+    TocEntry { id: "perf-overview", label: "Overview" },
+    TocEntry { id: "perf-live", label: "Benchmark Stage" },
+    TocEntry { id: "perf-history", label: "Recorded Snapshots" },
+];
 const TOC_THEMING: &[TocEntry] = &[
     TocEntry { id: "headless-model", label: "Headless Styling Model" },
     TocEntry { id: "css-tokens", label: "CSS Custom Properties" },
@@ -140,6 +156,9 @@ pub fn toc_for(page: &str) -> &'static [TocEntry] {
         "charts-radial" => TOC_RADIAL,
         "charts-financial" => TOC_FINANCIAL,
         "charts-world-map" => TOC_WORLD_MAP,
+        "charts-studio" => TOC_STUDIO,
+        "charts-enterprise-lab" => TOC_ENTERPRISE_LAB,
+        "charts-perf-lab" => TOC_PERF_LAB,
         "charts-theming" => TOC_THEMING,
         "charts-api-chart" => TOC_API_CHART,
         "charts-api-world-map" => TOC_API_WM,

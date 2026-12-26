@@ -19,6 +19,11 @@ pub fn route_from_hash(hash: Option<&str>) -> &'static str {
         "charts/radial" | "charts-radial" => "charts-radial",
         "charts/financial" | "charts-financial" => "charts-financial",
         "charts/world-map" | "charts-world-map" | "world-map" => "charts-world-map",
+        "charts/studio" | "charts-studio" | "studio" => "charts-studio",
+        "charts/scales-export" | "charts-enterprise-lab" | "scales-export" => {
+            "charts-enterprise-lab"
+        }
+        "charts/perf-lab" | "charts-perf-lab" | "perf-lab" => "charts-perf-lab",
         "charts/theming" | "charts-theming" | "theming" => "charts-theming",
         "charts/api" | "charts-api-chart" | "api-chart" => "charts-api-chart",
         "charts/api/world-map" | "charts-api-world-map" | "api-world-map" => "charts-api-world-map",
@@ -50,6 +55,9 @@ pub fn hash_for_page(page: &str) -> &'static str {
         "charts-radial" => "/charts/radial",
         "charts-financial" => "/charts/financial",
         "charts-world-map" => "/charts/world-map",
+        "charts-studio" => "/charts/studio",
+        "charts-enterprise-lab" => "/charts/scales-export",
+        "charts-perf-lab" => "/charts/perf-lab",
         "charts-theming" => "/charts/theming",
         "charts-api-chart" => "/charts/api",
         "charts-api-world-map" => "/charts/api/world-map",
@@ -95,6 +103,18 @@ pub fn seo_for_page(page: &str) -> (&'static str, &'static str) {
         "charts-world-map" => (
             "177-Country 3D WorldMap — Adoreka Kit for Dioxus 0.8",
             "Pure-Rust Natural Earth 1:110m 3D Orthographic Globe and 2D Flat WorldMap for Dioxus 0.8.",
+        ),
+        "charts-studio" => (
+            "Charts Data Studio — Adoreka Kit for Dioxus 0.8",
+            "Client-side CSV, TSV, and JSON studio with auto-schema inference and live Dioxus 0.8 code generation.",
+        ),
+        "charts-enterprise-lab" => (
+            "Scales, Dual Axis & Export Lab — Adoreka Kit for Dioxus 0.8",
+            "Interactive Log10, Time, Fixed Domain, Dual Y-axis, Brush Zoom, and SVG/CSV export verification lab.",
+        ),
+        "charts-perf-lab" => (
+            "Charts Performance Lab — Adoreka Kit for Dioxus 0.8",
+            "Interactive benchmark for columnar NumericSeries, adaptive LTTB downsampling, and SVG/Canvas2D switching.",
         ),
         "charts-theming" => (
             "Theming & CSS Tokens — Adoreka Kit for Dioxus 0.8",
