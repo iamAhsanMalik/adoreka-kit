@@ -1,0 +1,23 @@
+cognitive-complexity-threshold = 15
+type-complexity-threshold = 250
+enum-variant-name-threshold = 3
+
+# Dioxus `#[component]` fns legitimately take many prop args; keep the bar generous.
+too-many-arguments-threshold = 10
+# Prevent monolithic god-functions; split complex components into composite submodules.
+too-many-lines-threshold = 120
+
+disallowed-methods = [
+    { path = "std::result::Result::unwrap", reason = "propagate with `?` or handle explicitly; use unwrap_or_default in UI" },
+    { path = "std::option::Option::unwrap", reason = "handle the None case; use unwrap_or_default in UI" },
+    { path = "std::result::Result::expect", reason = "propagate with `?` or handle explicitly" },
+    { path = "std::option::Option::expect", reason = "handle the None case explicitly" },
+    { path = "std::boxed::Box::leak", reason = "never leak heap memory; use std::sync::OnceLock or static constants" },
+    { path = "std::vec::Vec::leak", reason = "never leak heap memory; use std::sync::OnceLock or static constants" },
+]
+
+# unwrap/expect/dbg/panic are banned in production code (above) but allowed in tests/examples.
+allow-unwrap-in-tests = true
+allow-expect-in-tests = true
+allow-dbg-in-tests = true
+allow-panic-in-tests = true

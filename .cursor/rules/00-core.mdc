@@ -1,0 +1,12 @@
+---
+description: Core Rust, formatting, Clippy, cargo-deny, and commit hygiene rules for adoreka-kit
+alwaysApply: true
+---
+
+Follow `AGENTS.md` at the repository root as the single source of truth.
+
+- **Zero `unsafe`**, zero `.unwrap()` / `.expect()` / `panic!()` in production code, zero `Box::leak` / `Vec::leak`, zero `document::eval`.
+- **Strict formatting:** Follow `rustfmt.toml` (`style_edition = "2024"`, `max_width = 100`, `use_small_heuristics = "Max"`, `group_imports = "StdExternalCrate"`, `imports_granularity = "Module"`).
+- **Strict Clippy:** Respect `clippy.toml` (`cognitive-complexity <= 15`, `too-many-lines <= 120`, `too-many-arguments <= 10`). Every `#[allow(clippy::...)]` requires a `//` rationale directly above it.
+- **Supply chain:** Never add `git` dependencies to the root `adoreka-kit` `[dependencies]` table; never introduce `openssl-sys` or `tauri`.
+- **Pre-PR gate:** Run `./scripts/pre-pr.sh` and use Conventional Commits (`feat(scope): ...`, `fix(scope): ...`, `chore(scope): ...`).

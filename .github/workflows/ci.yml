@@ -1,0 +1,116 @@
+name: CI
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+    branches: [main]
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  rust-quality:
+    name: Format, Clippy, Feature Matrix, Tests & Docs
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@1.98.1
+        with:
+          components: rustfmt, clippy
+          targets: wasm32-unknown-unknown
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+
+      - name: Check formatting (strict rustfmt.toml)
+        run: cargo fmt --all -- --check
+
+      - name: Check root crate (headless-first, fine-grained & opt-in styled feature matrix)
+        run: |
+          cargo check -p adoreka-kit --no-default-features
+          cargo check -p adoreka-kit --no-default-features --features charts-cartesian
+          cargo check -p adoreka-kit --no-default-features --features charts-polar
+          cargo check -p adoreka-kit --no-default-features --features charts-candlestick
+          cargo check -p adoreka-kit --no-default-features --features charts-world-map
+          cargo check -p adoreka-kit --no-default-features --features ui
+          cargo check -p adoreka-kit --no-default-features --features data-grid
+          cargo check -p adoreka-kit --no-default-features --features charts
+          cargo check -p adoreka-kit --features charts-full
+          cargo check -p adoreka-kit --features styled
+          cargo check -p adoreka-kit --features ui-styled
+          cargo check -p adoreka-kit --features charts-styled
+          cargo check -p adoreka-kit --features data-grid-styled
+          cargo check -p adoreka-kit --all-features
+
+      - name: Check WASM target (umbrella + preview)
+        run: |
+          cargo check -p adoreka-kit --target wasm32-unknown-unknown --all-features
+          cargo check -p preview --target wasm32-unknown-unknown
+
+      - name: Clippy (-D warnings, strict clippy.toml)
+        run: cargo clippy --workspace --all-targets --all-features -- -D warnings
+
+      - name: Unit & doc tests
+        run: cargo test --workspace --all-features
+
+      - name: Rustdoc (-D warnings)
+        env:
+          RUSTDOCFLAGS: -Dwarnings
+        run: cargo doc -p adoreka-kit --no-deps --all-features
+
+      - name: Verify publishable crate manifest file list
+        run: cargo package --list -p adoreka-kit --allow-dirty
+
+  msrv:
+    name: MSRV Check (1.96.1)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@1.96.1
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Verify MSRV compilation
+        run: |
+          cargo check -p adoreka-kit --no-default-features
+          cargo check -p adoreka-kit --all-features
+
+  ai-guardrails:
+    name: AI-Agent & Ecosystem Guardrails
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - name: Run architecture, file-cap, and AI-agent guardrail suite
+        run: bash scripts/check_architecture.sh
+
+      - name: Verify Conventional Commit PR title
+        if: github.event_name == 'pull_request'
+        env:
+          PR_TITLE: ${{ github.event.pull_request.title }}
+        run: |
+          python3 - <<'PY'
+          import os, re
+          title = os.environ.get("PR_TITLE", "")
+          pattern = r"^(feat|fix|docs|style|refactor|perf|test|build|ci|chore|revert)(\([a-z0-9._/-]+\))?!?: .+"
+          if not re.match(pattern, title):
+              raise SystemExit(
+                  f"ERROR: PR title must follow Conventional Commits (e.g. 'feat(ui): add dialog'): {title!r}"
+              )
+          print(f"OK: PR title follows Conventional Commits: {title}")
+          PY
+
+  supply-chain:
+    name: Supply Chain (cargo-deny)
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: EmbarkStudios/cargo-deny-action@bb119f768ea239e765aeaef5769558d4f21213aa # v2
+        with:
+          arguments: --workspace --all-features
+          command: check
+          command-arguments: advisories licenses bans sources

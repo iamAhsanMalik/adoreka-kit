@@ -1,0 +1,9 @@
+/target
+/preview/target
+/dist
+**/*.rs.bk
+*.pdb
+.DS_Store
+node_modules/
+playwright-report/
+test-results/

@@ -1,0 +1,59 @@
+[graph]
+targets = [
+    "x86_64-unknown-linux-gnu",
+    "wasm32-unknown-unknown",
+]
+all-features = true
+
+[advisories]
+version = 2
+# Fail on known security vulnerabilities and on crates pulled from a yanked version.
+yanked = "deny"
+# Unmaintained crates fail when this workspace depends on them directly.
+# Vulnerabilities and unsound advisories remain hard failures at any depth.
+unmaintained = "workspace"
+# Add RUSTSEC ids here only with a written justification + expiry date.
+ignore = []
+
+[licenses]
+version = 2
+# Permissive open-source licenses accepted across the dependency tree.
+allow = [
+    "MIT",
+    "MIT-0",
+    "Apache-2.0",
+    "Apache-2.0 WITH LLVM-exception",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "BSL-1.0",
+    "CC0-1.0",
+    "ISC",
+    "Unlicense",
+    "Unicode-3.0",
+    "Unicode-DFS-2016",
+    "Zlib",
+    "MPL-2.0",
+]
+confidence-threshold = 0.9
+exceptions = []
+
+[bans]
+# Surface duplicate crate versions early.
+multiple-versions = "warn"
+# Wildcard ("*") version requirements are forbidden on crates.io dependencies.
+wildcards = "deny"
+# Allow workspace path dependencies without redundant version wildcards.
+allow-wildcard-paths = true
+# Ban system OpenSSL and Tauri browser shells to keep the stack pure Rust / rustls-first.
+deny = [
+    { name = "openssl-sys", wrappers = ["native-tls", "openssl"], reason = "use rustls; do not link system OpenSSL" },
+    { name = "tauri", reason = "keep adoreka-kit pure Rust / Dioxus — no Tauri shell dependency" },
+]
+skip = []
+
+[sources]
+# Only crates.io and explicitly reviewed GitHub orgs (preview / temporary Dioxus 0.8 alpha pin).
+unknown-registry = "deny"
+unknown-git = "deny"
+allow-registry = ["https://github.com/rust-lang/crates.io-index"]
+allow-org = { github = ["iamAhsanMalik", "DioxusLabs"] }

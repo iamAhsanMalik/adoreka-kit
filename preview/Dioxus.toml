@@ -1,0 +1,5 @@
+[application]
+name = "preview"
+
+[web.app]
+title = "Adoreka Kit — Unified UI, Charts & Data Grid for Dioxus 0.8"

@@ -1,0 +1,133 @@
+[workspace]
+resolver = "3"
+members = [
+    ".",
+    "preview",
+]
+
+[workspace.package]
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.96.1"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/iamAhsanMalik/adoreka-kit"
+homepage = "https://iamahsanmalik.github.io/adoreka-kit"
+readme = "README.md"
+authors = ["Muhammad Ahsan <iamAhsanMalik@users.noreply.github.com>"]
+
+[workspace.lints.rust]
+unsafe_code = "forbid"
+missing_docs = "warn"
+rust_2018_idioms = { level = "warn", priority = -1 }
+
+[workspace.lints.clippy]
+all = { level = "warn", priority = -1 }
+pedantic = { level = "warn", priority = -1 }
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+todo = "deny"
+unimplemented = "deny"
+dbg_macro = "deny"
+module_name_repetitions = "allow"
+must_use_candidate = "allow"
+missing_errors_doc = "allow"
+missing_panics_doc = "allow"
+
+[workspace.dependencies]
+dioxus = { version = "=0.8.0-alpha.4", default-features = false }
+adoreka-charts = { version = "0.1.0", default-features = false }
+dx-docs-kit = { version = "0.1.0", git = "https://github.com/iamAhsanMalik/docs-kit", rev = "22e634dea401d5d89f1bdea2339ebcea3b801e76" }
+
+[package]
+name = "adoreka-kit"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+readme.workspace = true
+authors.workspace = true
+description = "All-in-one, headless-first, feature-gated UI, Charts, WorldMap, and Data Grid toolkit for Dioxus 0.8."
+keywords = ["dioxus", "ui", "charts", "data-grid", "wasm"]
+categories = ["gui", "visualization", "wasm", "web-programming"]
+
+[lints]
+workspace = true
+
+[features]
+default = ["charts"]
+# Fine-grained headless chart modules (enable only what your app renders):
+charts-cartesian = ["dep:adoreka-charts", "adoreka-charts/cartesian"]
+charts-polar = ["dep:adoreka-charts", "adoreka-charts/polar"]
+charts-candlestick = ["dep:adoreka-charts", "adoreka-charts/candlestick"]
+charts-canvas = ["dep:adoreka-charts", "adoreka-charts/canvas"]
+charts-world-map = ["dep:adoreka-charts", "adoreka-charts/world-map"]
+charts-serde = ["dep:adoreka-charts", "adoreka-charts/serde"]
+# Headless-first pillar bundles (zero CSS/theme overhead by default):
+# Core charting primitives (cartesian, polar, candlestick, canvas2d).
+charts = ["charts-cartesian", "charts-polar", "charts-candlestick", "charts-canvas"]
+# Charts + 177-country 3D Globe / 2D Flat WorldMap + serde support.
+charts-full = ["charts", "charts-world-map", "charts-serde"]
+# Headless UI primitives (wired to adoreka-headless once published to crates.io).
+ui = []
+# Headless virtualized Data Grid (wired to adoreka-grid once published to crates.io).
+data-grid = []
+# Opt-in Adoreka Design System styling (CSS tokens + @layer adoreka.components):
+styled = []
+ui-styled = ["ui", "styled"]
+charts-styled = ["charts", "styled"]
+data-grid-styled = ["data-grid", "styled"]
+# Enable all currently available Adoreka Kit pillars (headless + opt-in styled).
+full = ["charts-full", "ui-styled", "charts-styled", "data-grid-styled"]
+
+[dependencies]
+adoreka-charts = { workspace = true, optional = true }
+
+[profile.release]
+opt-level = "z"
+debug = false
+lto = "thin"
+codegen-units = 1
+strip = false
+panic = "abort"
+incremental = false
+
+[profile.dev]
+debug = 0
+
+# Temporary pin for unreleased Dioxus 0.8 alpha fixes; remove once dioxus 0.8 stable ships on crates.io.
+[patch.crates-io]
+const-array-vec = { git = "https://github.com/DioxusLabs/dioxus", rev = "d2a18ae3dc7a4cf51ed684e074e38590a46334ee" }
+const-serialize = { git = "https://github.com/DioxusLabs/dioxus", rev = "d2a18ae3dc7a4cf51ed684e074e38590a46334ee" }
+const-serialize-macro = { git = "https://github.com/DioxusLabs/dioxus", rev = "d2a18ae3dc7a4cf51ed684e074e38590a46334ee" }
+dioxus = { git = "https://github.com/DioxusLabs/dioxus", rev = "d2a18ae3dc7a4cf51ed684e074e38590a46334ee" }
+dioxus-asset-resolver = { git = "https://github.com/DioxusLabs/dioxus", rev = "d2a18ae3dc7a4cf51ed684e074e38590a46334ee" }
+dioxus-cli-config = { git = "https://github.com/DioxusLabs/dioxus", rev = "d2a18ae3dc7a4cf51ed684e074e38590a46334ee" }
+dioxus-config-macro = { git = "https://github.com/DioxusLabs/dioxus", rev = "d2a18ae3dc7a4cf51ed684e074e38590a46334ee" }
+dioxus-config-macros = { git = "https://github.com/DioxusLabs/dioxus", rev = "d2a18ae3dc7a4cf51ed684e074e38590a46334ee" }
+dioxus-core = { git = "https://github.com/DioxusLabs/dioxus", rev = "d2a18ae3dc7a4cf51ed684e074e38590a46334ee" }
+dioxus-devtools = { git = "https://github.com/DioxusLabs/dioxus", rev = "d2a18ae3dc7a4cf51ed684e074e38590a46334ee" }
+dioxus-devtools-types = { git = "https://github.com/DioxusLabs/dioxus", rev = "d2a18ae3dc7a4cf51ed684e074e38590a46334ee" }
+dioxus-document = { git = "https://github.com/DioxusLabs/dioxus", rev = "d2a18ae3dc7a4cf51ed684e074e38590a46334ee" }
+dioxus-history = { git = "https://github.com/DioxusLabs/dioxus", rev = "d2a18ae3dc7a4cf51ed684e074e38590a46334ee" }
+dioxus-hooks = { git = "https://github.com/DioxusLabs/dioxus", rev = "d2a18ae3dc7a4cf51ed684e074e38590a46334ee" }
+dioxus-html = { git = "https://github.com/DioxusLabs/dioxus", rev = "d2a18ae3dc7a4cf51ed684e074e38590a46334ee" }
+dioxus-html-internal-macro = { git = "https://github.com/DioxusLabs/dioxus", rev = "d2a18ae3dc7a4cf51ed684e074e38590a46334ee" }
+dioxus-interpreter-js = { git = "https://github.com/DioxusLabs/dioxus", rev = "d2a18ae3dc7a4cf51ed684e074e38590a46334ee" }
+dioxus-logger = { git = "https://github.com/DioxusLabs/dioxus", rev = "d2a18ae3dc7a4cf51ed684e074e38590a46334ee" }
+dioxus-rsx = { git = "https://github.com/DioxusLabs/dioxus", rev = "d2a18ae3dc7a4cf51ed684e074e38590a46334ee" }
+dioxus-signals = { git = "https://github.com/DioxusLabs/dioxus", rev = "d2a18ae3dc7a4cf51ed684e074e38590a46334ee" }
+dioxus-vdom = { git = "https://github.com/DioxusLabs/dioxus", rev = "d2a18ae3dc7a4cf51ed684e074e38590a46334ee" }
+dioxus-vdom-macro = { git = "https://github.com/DioxusLabs/dioxus", rev = "d2a18ae3dc7a4cf51ed684e074e38590a46334ee" }
+dioxus-vdom-template = { git = "https://github.com/DioxusLabs/dioxus", rev = "d2a18ae3dc7a4cf51ed684e074e38590a46334ee" }
+dioxus-web = { git = "https://github.com/DioxusLabs/dioxus", rev = "d2a18ae3dc7a4cf51ed684e074e38590a46334ee" }
+dx-env = { git = "https://github.com/DioxusLabs/dioxus", rev = "d2a18ae3dc7a4cf51ed684e074e38590a46334ee" }
+generational-box = { git = "https://github.com/DioxusLabs/dioxus", rev = "d2a18ae3dc7a4cf51ed684e074e38590a46334ee" }
+lazy-js-bundle = { git = "https://github.com/DioxusLabs/dioxus", rev = "d2a18ae3dc7a4cf51ed684e074e38590a46334ee" }
+manganis = { git = "https://github.com/DioxusLabs/dioxus", rev = "d2a18ae3dc7a4cf51ed684e074e38590a46334ee" }
+manganis-core = { git = "https://github.com/DioxusLabs/dioxus", rev = "d2a18ae3dc7a4cf51ed684e074e38590a46334ee" }
+manganis-macro = { git = "https://github.com/DioxusLabs/dioxus", rev = "d2a18ae3dc7a4cf51ed684e074e38590a46334ee" }
+subsecond = { git = "https://github.com/DioxusLabs/dioxus", rev = "d2a18ae3dc7a4cf51ed684e074e38590a46334ee" }
+subsecond-types = { git = "https://github.com/DioxusLabs/dioxus", rev = "d2a18ae3dc7a4cf51ed684e074e38590a46334ee" }

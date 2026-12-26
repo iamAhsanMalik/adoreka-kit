@@ -1,0 +1,12 @@
+//! Opt-in Adoreka Design System layer contract (enabled via `styled` / `*-styled` features).
+//!
+//! Headless consumers who omit `styled` pay zero bytes for tokens or component stylesheets.
+
+/// Canonical CSS `@layer` cascade order for opt-in Adoreka styling.
+pub const LAYER_ORDER: &str = "adoreka.tokens, adoreka.components";
+
+/// CSS layer name for Adoreka design tokens.
+pub const TOKENS_LAYER: &str = "adoreka.tokens";
+
+/// CSS layer name for Adoreka styled component rules.
+pub const COMPONENTS_LAYER: &str = "adoreka.components";

@@ -1,0 +1,318 @@
+/* Unlayered app CSS for landing page and chart containment (beats @layer dx-kit.reset). */
+
+/* ── Global Chart SVG Containment & Theme-Aware Callout Surface ──────────── */
+.adoreka-styled {
+  min-width: 0;
+  width: 100%;
+  max-width: 100%;
+  --dx-chart-surface: var(--kit-surface-1);
+}
+
+.adoreka-styled [data-chart],
+.adoreka-styled [data-world-map] {
+  min-width: 0;
+  width: 100%;
+  max-width: 100%;
+  margin: 0;
+}
+
+.adoreka-styled [data-chart-canvas] svg,
+.adoreka-styled [data-world-map-canvas] svg {
+  display: block;
+  width: 100%;
+  max-width: 100%;
+  height: auto;
+}
+
+.adoreka-styled [data-tooltip-total] {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+}
+
+/* ── Split Hero Right-Column PreviewWindow Containment ───────────────────── */
+.kit-landing-hero-preview {
+  min-width: 0;
+  width: 100%;
+  max-width: 100%;
+}
+
+.ak-hero-window-wrap {
+  width: 100%;
+  min-width: 0;
+}
+
+.ak-hero-window-wrap .kit-preview-body {
+  padding: 16px;
+}
+
+/* ── Landing Marketing Sections ──────────────────────────────────────────── */
+.ak-landing-section {
+  margin-top: 56px;
+  display: flex;
+  flex-direction: column;
+  gap: 20px;
+}
+
+.ak-section-head {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  max-width: 680px;
+}
+
+.ak-eyebrow {
+  font-family: var(--kit-mono, ui-monospace, monospace);
+  font-size: 0.72rem;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  color: var(--kit-accent-text);
+}
+
+.ak-section-title {
+  margin: 0;
+  font-size: clamp(1.35rem, 2.4vw, 1.85rem);
+  font-weight: 700;
+  letter-spacing: -0.025em;
+  color: var(--kit-fg);
+}
+
+.ak-section-desc {
+  margin: 0;
+  font-size: 0.95rem;
+  line-height: 1.6;
+  color: var(--kit-muted);
+}
+
+/* ── Interactive Pillar Slideshow ────────────────────────────────────────── */
+.ak-slide-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.ak-slide-tab {
+  appearance: none;
+  font-family: inherit;
+  line-height: 1.25;
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 15px;
+  border-radius: 10px;
+  border: 1px solid var(--kit-border);
+  background: var(--kit-surface-2);
+  color: var(--kit-muted);
+  font-size: 0.84rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 140ms ease, background-color 140ms ease, color 140ms ease;
+}
+
+.ak-slide-tab:hover {
+  color: var(--kit-fg);
+  border-color: var(--kit-popover-border, var(--kit-border-strong));
+}
+
+.ak-slide-tab--active {
+  background: var(--kit-accent-soft);
+  border-color: var(--kit-accent-text);
+  color: var(--kit-accent-text);
+}
+
+.ak-slide-panel {
+  display: grid;
+  grid-template-columns: minmax(0, 1.3fr) minmax(0, 0.7fr);
+  gap: 24px;
+  padding: 22px;
+  border-radius: 16px;
+  background: var(--kit-surface-1);
+  border: 1px solid var(--kit-border);
+  align-items: start;
+}
+
+.ak-slide-panel > * {
+  min-width: 0;
+}
+
+.ak-slide-stage {
+  width: 100%;
+  max-width: 100%;
+  min-width: 0;
+}
+
+.ak-slide-stage .kit-preview-body {
+  padding: 16px;
+}
+
+@media (max-width: 960px) {
+  .ak-slide-panel {
+    grid-template-columns: 1fr;
+  }
+}
+
+.ak-slide-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  min-width: 0;
+}
+
+.ak-slide-copy h3 {
+  margin: 0;
+  font-size: 1.12rem;
+  font-weight: 650;
+  color: var(--kit-fg);
+}
+
+.ak-slide-copy p {
+  margin: 0;
+  font-size: 0.9rem;
+  line-height: 1.55;
+  color: var(--kit-muted);
+}
+
+.ak-slide-points {
+  margin: 0;
+  padding: 0;
+  list-style: none;
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  font-size: 0.85rem;
+  color: var(--kit-fg);
+}
+
+.ak-slide-cta {
+  appearance: none;
+  font-family: inherit;
+  line-height: 1.25;
+  align-self: flex-start;
+  margin-top: 4px;
+  padding: 9px 15px;
+  border-radius: 9px;
+  border: 1px solid var(--kit-border);
+  background: var(--kit-surface-2);
+  color: var(--kit-fg);
+  font-size: 0.82rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 140ms ease, color 140ms ease, background-color 140ms ease;
+}
+
+.ak-slide-cta:hover {
+  border-color: var(--kit-accent-text);
+  color: var(--kit-accent-text);
+}
+
+/* ── Comparison Grid ─────────────────────────────────────────────────────── */
+.ak-compare-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: 14px;
+}
+
+.ak-compare-card {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+  padding: 16px;
+  border-radius: 14px;
+  background: var(--kit-surface-1);
+  border: 1px solid var(--kit-border);
+}
+
+.ak-compare-card strong {
+  font-size: 0.92rem;
+  color: var(--kit-fg);
+}
+
+.ak-compare-card span {
+  font-size: 0.82rem;
+  line-height: 1.5;
+  color: var(--kit-muted);
+}
+
+/* ── Sponsors & Backers ──────────────────────────────────────────────────── */
+.ak-sponsor-box {
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+  padding: 26px;
+  border-radius: 18px;
+  background: linear-gradient(
+    135deg,
+    color-mix(in srgb, var(--kit-accent-soft) 65%, var(--kit-surface-1)),
+    var(--kit-surface-1)
+  );
+  border: 1px solid var(--kit-border);
+}
+
+.ak-sponsor-tiers {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(210px, 1fr));
+  gap: 12px;
+}
+
+.ak-sponsor-tier {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+  padding: 14px;
+  border-radius: 12px;
+  background: var(--kit-surface-2);
+  border: 1px solid var(--kit-border);
+}
+
+.ak-sponsor-tier-name {
+  font-size: 0.86rem;
+  font-weight: 650;
+  color: var(--kit-fg);
+}
+
+.ak-sponsor-tier-desc {
+  font-size: 0.78rem;
+  line-height: 1.45;
+  color: var(--kit-muted);
+}
+
+.ak-sponsor-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+}
+
+.ak-sponsor-btn {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  padding: 9px 16px;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  background: var(--kit-accent);
+  color: var(--kit-accent-fg, #ffffff);
+  font-size: 0.84rem;
+  font-weight: 700;
+  text-decoration: none;
+  transition: background-color 140ms ease, border-color 140ms ease, color 140ms ease;
+}
+
+.ak-sponsor-btn:hover {
+  background: var(--kit-accent-hover, var(--kit-accent));
+  color: var(--kit-accent-fg, #ffffff);
+}
+
+.ak-sponsor-btn--ghost {
+  background: var(--kit-surface-2);
+  color: var(--kit-fg);
+  border: 1px solid var(--kit-border);
+}
+
+.ak-sponsor-btn--ghost:hover {
+  background: var(--kit-surface-3, var(--kit-surface-2));
+  border-color: var(--kit-border-strong, var(--kit-border));
+  color: var(--kit-fg);
+}

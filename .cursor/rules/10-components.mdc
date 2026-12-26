@@ -1,0 +1,10 @@
+---
+description: Headless-first, vertical-slice, and composite component segregation rules for Rust/Dioxus files
+globs:
+  - "**/*.rs"
+---
+
+- **Headless-First Separation:** Base features (`ui`, `charts`, `data-grid`) must stay 100% headless (zero CSS/theme assets). Opt-in styling lives strictly behind `styled` / `*-styled`.
+- **Vertical Slices & Composite Segregation:** Place each pillar/component in its own module directory (`src/<pillar>/mod.rs` or `src/<slice>/{mod.rs, context.rs, root.rs, trigger.rs, content.rs, tests.rs}`). Never dump unrelated components into one file.
+- **350-Line Hard Cap:** Every `.rs` file must stay <= 350 lines. If an exception is genuinely unavoidable, add `// ALLOW_LARGE_FILE: <technical reason>` within the top 10 lines; otherwise split into composite submodules.
+- **Docs Hub Performance:** Every `preview/src/pages/*.rs` file may mount at most 3 live `chart::Root` or `world_map::Root` instances.
