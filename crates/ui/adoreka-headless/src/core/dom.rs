@@ -56,3 +56,24 @@ pub(crate) use dom_web::*;
 mod dom_stub;
 #[cfg(not(target_arch = "wasm32"))]
 pub(crate) use dom_stub::*;
+
+/// Writes `text` to the system clipboard via the typed `web-sys` Clipboard API on `wasm32`.
+///
+/// Returns `true` when the browser clipboard API was invoked, or `false` on non-WASM targets
+/// or when no browser `Window` is available. Zero `document::eval`.
+pub fn copy_text_to_clipboard(text: &str) -> bool {
+    #[cfg(target_arch = "wasm32")]
+    {
+        let Some(window) = web_sys::window() else {
+            return false;
+        };
+        let clipboard = window.navigator().clipboard();
+        let _ = clipboard.write_text(text);
+        true
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let _ = text;
+        false
+    }
+}
