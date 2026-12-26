@@ -6,6 +6,7 @@ members = [
     "xtask",
     "crates/charts/*",
     "crates/grid/*",
+    "crates/ui/*",
 ]
 
 [workspace.package]
@@ -48,11 +49,15 @@ fn_params_excessive_bools = "allow"
 [workspace.dependencies]
 dioxus = { version = "=0.8.0-alpha.4", default-features = false }
 dioxus-ssr = "=0.8.0-alpha.4"
+dioxus-rsx = "=0.8.0-alpha.4"
+dioxus-vdom = "=0.8.0-alpha.4"
 serde = { version = "1.0", features = ["derive", "rc"] }
 adoreka-charts-core = { path = "crates/charts/adoreka-charts-core", version = "0.1.0", default-features = false }
 adoreka-charts = { path = "crates/charts/adoreka-charts", version = "0.1.0", default-features = false }
 adoreka-grid-core = { path = "crates/grid/adoreka-grid-core", version = "0.1.0", default-features = false }
 adoreka-grid = { path = "crates/grid/adoreka-grid", version = "0.1.0", default-features = false }
+adoreka-attributes = { path = "crates/ui/adoreka-attributes", version = "0.1.0" }
+adoreka-headless = { path = "crates/ui/adoreka-headless", version = "0.1.0", default-features = false }
 dx-docs-kit = { version = "0.1.0", git = "https://github.com/iamAhsanMalik/docs-kit", rev = "22e634dea401d5d89f1bdea2339ebcea3b801e76" }
 
 [package]
@@ -93,8 +98,8 @@ charts-serde = ["dep:adoreka-charts", "adoreka-charts/serde"]
 charts = ["charts-cartesian", "charts-polar", "charts-candlestick", "charts-canvas"]
 # Charts + 177-country 3D Globe / 2D Flat WorldMap + serde support.
 charts-full = ["charts", "charts-world-map", "charts-serde"]
-# Headless UI primitives (wired to adoreka-headless once published to crates.io).
-ui = []
+# Headless UI primitives (backed by adoreka-headless).
+ui = ["dep:adoreka-headless"]
 # Headless virtualized Data Grid (backed by adoreka-grid).
 data-grid = ["dep:adoreka-grid"]
 # Opt-in Adoreka Design System styling (CSS tokens + @layer adoreka.components):
@@ -108,6 +113,7 @@ full = ["charts-full", "ui-styled", "charts-styled", "data-grid-styled"]
 [dependencies]
 adoreka-charts = { workspace = true, optional = true }
 adoreka-grid = { workspace = true, optional = true }
+adoreka-headless = { workspace = true, optional = true }
 
 [profile.release]
 opt-level = "z"

@@ -29,6 +29,14 @@ This living register documents every Dioxus Blitz (`dioxus-native`) limitation, 
 
 ---
 
+## Active Workarounds (Wave 3 — Headless UI Primitives)
+
+| # | Limitation & Subsystem | Workaround | Affected Crate & File | Upgrade Trigger |
+| --- | --- | --- | --- | --- |
+| 7 | **Browser-Only Focus Traps, Outside-Click Dismissal, Scroll Lock & Global Listeners** — Legacy `dioxus_document::eval` JS bridges fail in strict zero-eval builds and native Blitz / SSR targets lack Web DOM APIs (`window`, `document`, `addEventListener`, `HtmlElement::focus`, `visualViewport`). | Replace every `dioxus_document::eval` call with typed `#[cfg(target_arch = "wasm32")]` `web_sys` RAII guards (`EventListenerGuard`, `ListenerGroup`, `FocusTrapGuard`) that detach listeners and restore focus on `Drop`, paired with zero-cost no-op stubs on non-WASM targets. | `crates/ui/adoreka-headless/src/core/dom_web.rs`, `crates/ui/adoreka-headless/src/core/dom_stub.rs` | Replace non-WASM stubs with native `dioxus-native` / `dioxus-desktop` focus and global shortcut hooks once stabilized without `eval`. |
+
+---
+
 ## Logging Protocol for Future Waves
 
-- **Wave 3 (UI & Platform Additions):** Log every typed `#[cfg(target_arch = "wasm32")] web_sys` path replacing legacy `document::eval` calls (focus traps, scroll lock, media players, clipboard, outside-click dismissal, theme sync).
+- **Wave 3B/3C (Styled UI & Platform Additions):** Log any additional CSS `@supports` fallbacks or typed `wasm32` `web_sys` media/clipboard/print paths added during the remaining primitive migrations.

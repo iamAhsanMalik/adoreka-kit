@@ -1,0 +1,260 @@
+//! Accessible alert dialog primitives (`role="alertdialog"`) requiring explicit confirmation.
+
+use dioxus::prelude::*;
+
+use crate::core::{
+    use_controlled, use_focus_trap, use_global_escape_listener, use_outside_scroll_lock,
+    use_unique_id,
+};
+
+#[derive(Clone, Copy)]
+struct AlertDialogCtx {
+    open: Memo<bool>,
+    set_open: Callback<bool>,
+    popup_id: Signal<String>,
+    title_id: Signal<String>,
+    desc_id: Signal<String>,
+}
+
+/// Props for [`Root`].
+#[derive(Props, Clone, PartialEq)]
+pub struct RootProps {
+    /// Controlled open state.
+    pub open: ReadSignal<Option<bool>>,
+    /// Default open state when uncontrolled.
+    #[props(default = false)]
+    pub default_open: bool,
+    /// Callback fired when open state changes.
+    #[props(default)]
+    pub on_open_change: Callback<bool>,
+    /// Child [`Trigger`], [`Backdrop`], and [`Popup`] elements.
+    pub children: Element,
+}
+
+/// Top-level alert dialog coordinator.
+#[component]
+pub fn Root(props: RootProps) -> Element {
+    let (open, set_open) = use_controlled(props.open, props.default_open, props.on_open_change);
+    let popup_id = use_unique_id();
+    let title_id = use_unique_id();
+    let desc_id = use_unique_id();
+
+    use_context_provider(|| AlertDialogCtx { open, set_open, popup_id, title_id, desc_id });
+    rsx! { {props.children} }
+}
+
+/// Props for [`Trigger`].
+#[derive(Props, Clone, PartialEq)]
+pub struct TriggerProps {
+    /// Additional HTML attributes.
+    #[props(extends = GlobalAttributes)]
+    pub attributes: Vec<Attribute>,
+    /// Trigger label.
+    pub children: Element,
+}
+
+/// Button opening the alert dialog.
+#[component]
+pub fn Trigger(props: TriggerProps) -> Element {
+    let ctx = use_context::<AlertDialogCtx>();
+    let pid = ctx.popup_id.read().clone();
+    rsx! {
+        button {
+            r#type: "button",
+            aria_haspopup: "dialog",
+            aria_expanded: if (ctx.open)() { "true" } else { "false" },
+            aria_controls: "{pid}",
+            "data-slot": "alert-dialog-trigger",
+            onclick: move |_| ctx.set_open.call(true),
+            ..props.attributes,
+            {props.children}
+        }
+    }
+}
+
+/// Props for [`Backdrop`].
+#[derive(Props, Clone, PartialEq)]
+pub struct BackdropProps {
+    /// Additional HTML attributes.
+    #[props(extends = GlobalAttributes)]
+    pub attributes: Vec<Attribute>,
+}
+
+/// Modal backdrop displayed while open (`aria-hidden="true"`).
+#[component]
+pub fn Backdrop(props: BackdropProps) -> Element {
+    let ctx = use_context::<AlertDialogCtx>();
+    if !(ctx.open)() {
+        return rsx! {};
+    }
+    rsx! {
+        div {
+            aria_hidden: "true",
+            "data-slot": "alert-dialog-backdrop",
+            "data-state": "open",
+            ..props.attributes,
+        }
+    }
+}
+
+/// Props for [`Popup`].
+#[derive(Props, Clone, PartialEq)]
+pub struct PopupProps {
+    /// Additional HTML attributes.
+    #[props(extends = GlobalAttributes)]
+    pub attributes: Vec<Attribute>,
+    /// Dialog content including [`Title`], [`Description`], and [`Actions`].
+    pub children: Element,
+}
+
+/// Alert modal surface (`role="alertdialog"`, `aria-modal="true"`) with focus trap and Escape.
+#[component]
+pub fn Popup(props: PopupProps) -> Element {
+    let ctx = use_context::<AlertDialogCtx>();
+    use_focus_trap(ctx.popup_id, ctx.open);
+    use_outside_scroll_lock(ctx.popup_id, ctx.open);
+    use_global_escape_listener(move || {
+        if (ctx.open)() {
+            ctx.set_open.call(false);
+        }
+    });
+
+    if !(ctx.open)() {
+        return rsx! {};
+    }
+    let pid = ctx.popup_id.read().clone();
+    let tid = ctx.title_id.read().clone();
+    let did = ctx.desc_id.read().clone();
+
+    rsx! {
+        div {
+            id: "{pid}",
+            role: "alertdialog",
+            aria_modal: "true",
+            aria_labelledby: "{tid}",
+            aria_describedby: "{did}",
+            tabindex: "-1",
+            "data-slot": "alert-dialog-popup",
+            "data-state": "open",
+            ..props.attributes,
+            {props.children}
+        }
+    }
+}
+
+/// Props for [`Title`].
+#[derive(Props, Clone, PartialEq)]
+pub struct TitleProps {
+    /// Additional HTML attributes.
+    #[props(extends = GlobalAttributes)]
+    pub attributes: Vec<Attribute>,
+    /// Heading label.
+    pub children: Element,
+}
+
+/// Accessible heading linked via `aria-labelledby`.
+#[component]
+pub fn Title(props: TitleProps) -> Element {
+    let ctx = use_context::<AlertDialogCtx>();
+    let tid = ctx.title_id.read().clone();
+    rsx! {
+        h2 { id: "{tid}", "data-slot": "alert-dialog-title", ..props.attributes, {props.children} }
+    }
+}
+
+/// Props for [`Description`].
+#[derive(Props, Clone, PartialEq)]
+pub struct DescriptionProps {
+    /// Additional HTML attributes.
+    #[props(extends = GlobalAttributes)]
+    pub attributes: Vec<Attribute>,
+    /// Warning/confirmation copy.
+    pub children: Element,
+}
+
+/// Accessible description linked via `aria-describedby`.
+#[component]
+pub fn Description(props: DescriptionProps) -> Element {
+    let ctx = use_context::<AlertDialogCtx>();
+    let did = ctx.desc_id.read().clone();
+    rsx! {
+        p { id: "{did}", "data-slot": "alert-dialog-description", ..props.attributes, {props.children} }
+    }
+}
+
+/// Props for [`Actions`].
+#[derive(Props, Clone, PartialEq)]
+pub struct ActionsProps {
+    /// Additional HTML attributes.
+    #[props(extends = GlobalAttributes)]
+    pub attributes: Vec<Attribute>,
+    /// Action buttons ([`Close`], [`Action()`]).
+    pub children: Element,
+}
+
+/// Container wrapping confirmation and cancellation buttons.
+#[component]
+pub fn Actions(props: ActionsProps) -> Element {
+    rsx! {
+        div { "data-slot": "alert-dialog-actions", ..props.attributes, {props.children} }
+    }
+}
+
+/// Props for [`Action()`].
+#[derive(Props, Clone, PartialEq)]
+pub struct ActionProps {
+    /// Callback fired when confirming the action.
+    #[props(default)]
+    pub onclick: EventHandler<MouseEvent>,
+    /// Additional HTML attributes.
+    #[props(extends = GlobalAttributes)]
+    pub attributes: Vec<Attribute>,
+    /// Button label.
+    pub children: Element,
+}
+
+/// Primary confirmation button that invokes `onclick` and closes the dialog.
+#[component]
+pub fn Action(props: ActionProps) -> Element {
+    let ctx = use_context::<AlertDialogCtx>();
+    rsx! {
+        button {
+            r#type: "button",
+            "data-slot": "alert-dialog-action",
+            onclick: move |evt| {
+                props.onclick.call(evt);
+                ctx.set_open.call(false);
+            },
+            ..props.attributes,
+            {props.children}
+        }
+    }
+}
+
+/// Props for [`Close`].
+#[derive(Props, Clone, PartialEq)]
+pub struct CloseProps {
+    /// Additional HTML attributes.
+    #[props(extends = GlobalAttributes)]
+    pub attributes: Vec<Attribute>,
+    /// Cancel button label.
+    pub children: Element,
+}
+
+/// Cancel button closing the alert dialog.
+#[component]
+pub fn Close(props: CloseProps) -> Element {
+    let ctx = use_context::<AlertDialogCtx>();
+    rsx! {
+        button {
+            r#type: "button",
+            "data-slot": "alert-dialog-close",
+            onclick: move |_| ctx.set_open.call(false),
+            ..props.attributes,
+            {props.children}
+        }
+    }
+}
+
+/// Alias matching Radix/shadcn naming (`AlertDialog::Content`).
+pub use Popup as Content;

@@ -1,0 +1,245 @@
+//! Accessible modal dialog primitives with focus trap, Escape stack, and scroll lock.
+
+use dioxus::prelude::*;
+
+use crate::core::{
+    data_flag, use_controlled, use_focus_trap, use_global_escape_listener, use_outside_dismiss,
+    use_outside_scroll_lock, use_unique_id,
+};
+
+#[derive(Clone, Copy)]
+struct DialogCtx {
+    open: Memo<bool>,
+    set_open: Callback<bool>,
+    is_modal: bool,
+    popup_id: Signal<String>,
+    title_id: Signal<String>,
+    desc_id: Signal<String>,
+}
+
+/// Props for [`Root`].
+#[derive(Props, Clone, PartialEq)]
+pub struct RootProps {
+    /// Controlled open state.
+    pub open: ReadSignal<Option<bool>>,
+    /// Default open state when uncontrolled.
+    #[props(default = false)]
+    pub default_open: bool,
+    /// Marks the dialog modal (`aria-modal="true"`, focus trap, outside scroll lock).
+    #[props(default = true)]
+    pub is_modal: bool,
+    /// Callback fired when open state changes.
+    #[props(default)]
+    pub on_open_change: Callback<bool>,
+    /// Child [`Trigger`], [`Backdrop`], and [`Popup`] elements.
+    pub children: Element,
+}
+
+/// Top-level dialog state coordinator.
+#[component]
+pub fn Root(props: RootProps) -> Element {
+    let (open, set_open) = use_controlled(props.open, props.default_open, props.on_open_change);
+    let popup_id = use_unique_id();
+    let title_id = use_unique_id();
+    let desc_id = use_unique_id();
+
+    use_context_provider(|| DialogCtx {
+        open,
+        set_open,
+        is_modal: props.is_modal,
+        popup_id,
+        title_id,
+        desc_id,
+    });
+
+    rsx! { {props.children} }
+}
+
+/// Props for [`Trigger`].
+#[derive(Props, Clone, PartialEq)]
+pub struct TriggerProps {
+    /// Additional HTML attributes.
+    #[props(extends = GlobalAttributes)]
+    pub attributes: Vec<Attribute>,
+    /// Trigger label.
+    pub children: Element,
+}
+
+/// Button opening the parent dialog.
+#[component]
+pub fn Trigger(props: TriggerProps) -> Element {
+    let ctx = use_context::<DialogCtx>();
+    let is_open = (ctx.open)();
+    let pid = ctx.popup_id.read().clone();
+
+    rsx! {
+        button {
+            r#type: "button",
+            aria_haspopup: "dialog",
+            aria_expanded: if is_open { "true" } else { "false" },
+            aria_controls: "{pid}",
+            "data-slot": "dialog-trigger",
+            "data-state": if is_open { "open" } else { "closed" },
+            onclick: move |_| ctx.set_open.call(true),
+            ..props.attributes,
+            {props.children}
+        }
+    }
+}
+
+/// Props for [`Backdrop`].
+#[derive(Props, Clone, PartialEq)]
+pub struct BackdropProps {
+    /// Additional HTML attributes.
+    #[props(extends = GlobalAttributes)]
+    pub attributes: Vec<Attribute>,
+}
+
+/// Overlay backdrop rendered while the dialog is open (`aria-hidden="true"`).
+#[component]
+pub fn Backdrop(props: BackdropProps) -> Element {
+    let ctx = use_context::<DialogCtx>();
+    if !(ctx.open)() {
+        return rsx! {};
+    }
+    rsx! {
+        div {
+            aria_hidden: "true",
+            "data-slot": "dialog-backdrop",
+            "data-state": "open",
+            "data-open": data_flag(true),
+            ..props.attributes,
+        }
+    }
+}
+
+/// Props for [`Popup`].
+#[derive(Props, Clone, PartialEq)]
+pub struct PopupProps {
+    /// Additional HTML attributes.
+    #[props(extends = GlobalAttributes)]
+    pub attributes: Vec<Attribute>,
+    /// Dialog heading, description, body, and close controls.
+    pub children: Element,
+}
+
+/// Modal surface (`role="dialog"`) with focus trap, Escape stack, and outside dismissal.
+#[component]
+pub fn Popup(props: PopupProps) -> Element {
+    let ctx = use_context::<DialogCtx>();
+    let is_open = (ctx.open)();
+
+    use_focus_trap(ctx.popup_id, ctx.open);
+    use_outside_scroll_lock(ctx.popup_id, ctx.open);
+    use_global_escape_listener(move || {
+        if (ctx.open)() {
+            ctx.set_open.call(false);
+        }
+    });
+    use_outside_dismiss(ctx.popup_id, move || {
+        if (ctx.open)() {
+            ctx.set_open.call(false);
+        }
+    });
+
+    if !is_open {
+        return rsx! {};
+    }
+    let pid = ctx.popup_id.read().clone();
+    let tid = ctx.title_id.read().clone();
+    let did = ctx.desc_id.read().clone();
+
+    rsx! {
+        div {
+            id: "{pid}",
+            role: "dialog",
+            aria_modal: if ctx.is_modal { "true" } else { "false" },
+            aria_labelledby: "{tid}",
+            aria_describedby: "{did}",
+            tabindex: "-1",
+            "data-slot": "dialog-popup",
+            "data-state": "open",
+            "data-open": "",
+            ..props.attributes,
+            {props.children}
+        }
+    }
+}
+
+/// Props for [`Title`].
+#[derive(Props, Clone, PartialEq)]
+pub struct TitleProps {
+    /// Additional HTML attributes.
+    #[props(extends = GlobalAttributes)]
+    pub attributes: Vec<Attribute>,
+    /// Heading text.
+    pub children: Element,
+}
+
+/// Accessible dialog heading wired via `aria-labelledby`.
+#[component]
+pub fn Title(props: TitleProps) -> Element {
+    let ctx = use_context::<DialogCtx>();
+    let tid = ctx.title_id.read().clone();
+    rsx! {
+        h2 {
+            id: "{tid}",
+            "data-slot": "dialog-title",
+            ..props.attributes,
+            {props.children}
+        }
+    }
+}
+
+/// Props for [`Description`].
+#[derive(Props, Clone, PartialEq)]
+pub struct DescriptionProps {
+    /// Additional HTML attributes.
+    #[props(extends = GlobalAttributes)]
+    pub attributes: Vec<Attribute>,
+    /// Supporting description copy.
+    pub children: Element,
+}
+
+/// Accessible dialog description wired via `aria-describedby`.
+#[component]
+pub fn Description(props: DescriptionProps) -> Element {
+    let ctx = use_context::<DialogCtx>();
+    let did = ctx.desc_id.read().clone();
+    rsx! {
+        p {
+            id: "{did}",
+            "data-slot": "dialog-description",
+            ..props.attributes,
+            {props.children}
+        }
+    }
+}
+
+/// Props for [`Close`].
+#[derive(Props, Clone, PartialEq)]
+pub struct CloseProps {
+    /// Additional HTML attributes.
+    #[props(extends = GlobalAttributes)]
+    pub attributes: Vec<Attribute>,
+    /// Button label.
+    pub children: Element,
+}
+
+/// Button closing the parent dialog.
+#[component]
+pub fn Close(props: CloseProps) -> Element {
+    let ctx = use_context::<DialogCtx>();
+    rsx! {
+        button {
+            r#type: "button",
+            "data-slot": "dialog-close",
+            onclick: move |_| ctx.set_open.call(false),
+            ..props.attributes,
+            {props.children}
+        }
+    }
+}
+
+/// Alias matching Radix/shadcn naming (`Dialog::Content`).
+pub use Popup as Content;
