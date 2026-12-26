@@ -460,4 +460,62 @@
   .adoreka-styled [data-world-map-tooltip][data-active="false"] {
     display: none;
   }
+
+  /* ── Docs Hub Reference Swatches, Keycaps & Scenario Pills ────────────── */
+  .dx-token-swatch {
+    display: inline-block;
+    width: 12px;
+    height: 12px;
+    border-radius: 3px;
+    margin-inline-end: 6px;
+    vertical-align: -2px;
+    border: 1px solid var(--kit-border, rgba(148, 163, 184, 0.35));
+  }
+
+  .dx-kbd {
+    display: inline-flex;
+    align-items: center;
+    padding: 2px 7px;
+    border-radius: 6px;
+    font-family: var(--kit-mono, ui-monospace, monospace);
+    font-size: 0.72rem;
+    font-weight: 600;
+    color: var(--kit-fg, #fafafa);
+    background: var(--kit-surface-2, #18181b);
+    border: 1px solid var(--kit-border, rgba(255, 255, 255, 0.14));
+  }
+
+  .ak-wm-pill-row {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 6px;
+    margin-bottom: 10px;
+  }
+
+  .ak-wm-pill {
+    appearance: none;
+    display: inline-flex;
+    align-items: center;
+    padding: 4px 10px;
+    border-radius: 999px;
+    font-size: 0.75rem;
+    font-weight: 500;
+    cursor: pointer;
+    color: var(--kit-muted, #a1a1aa);
+    background: var(--kit-surface-2, #18181b);
+    border: 1px solid var(--kit-border, rgba(255, 255, 255, 0.12));
+  }
+
+  .ak-wm-pill:hover,
+  .ak-wm-pill[aria-pressed="true"] {
+    color: var(--kit-fg, #fafafa);
+    border-color: var(--kit-accent-text, #38bdf8);
+    background: var(--kit-accent-soft, rgba(56, 189, 248, 0.14));
+  }
+
+  .ak-wm-pill:focus-visible {
+    outline: 2px solid var(--kit-accent-text, #38bdf8);
+    outline-offset: 2px;
+  }
 }

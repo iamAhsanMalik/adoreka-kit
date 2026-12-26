@@ -19,6 +19,11 @@ pub fn route_from_hash(hash: Option<&str>) -> &'static str {
         "charts/radial" | "charts-radial" => "charts-radial",
         "charts/financial" | "charts-financial" => "charts-financial",
         "charts/world-map" | "charts-world-map" | "world-map" => "charts-world-map",
+        "charts/theming" | "charts-theming" | "theming" => "charts-theming",
+        "charts/api" | "charts-api-chart" | "api-chart" => "charts-api-chart",
+        "charts/api/world-map" | "charts-api-world-map" | "api-world-map" => "charts-api-world-map",
+        "charts/api/sync" | "charts-api-sync" | "api-sync" => "charts-api-sync",
+        "charts/accessibility" | "charts-accessibility" | "accessibility" => "charts-accessibility",
         "ui" | "ui-overview" => "ui-overview",
         "data-grid" | "grid" => "data-grid",
         "showcase" => "showcase",
@@ -39,6 +44,11 @@ pub fn hash_for_page(page: &str) -> &'static str {
         "charts-radial" => "/charts/radial",
         "charts-financial" => "/charts/financial",
         "charts-world-map" => "/charts/world-map",
+        "charts-theming" => "/charts/theming",
+        "charts-api-chart" => "/charts/api",
+        "charts-api-world-map" => "/charts/api/world-map",
+        "charts-api-sync" => "/charts/api/sync",
+        "charts-accessibility" => "/charts/accessibility",
         "ui-overview" => "/ui",
         "data-grid" => "/data-grid",
         "showcase" => "/showcase",
@@ -73,6 +83,26 @@ pub fn seo_for_page(page: &str) -> (&'static str, &'static str) {
         "charts-world-map" => (
             "177-Country 3D WorldMap — Adoreka Kit for Dioxus 0.8",
             "Pure-Rust Natural Earth 1:110m 3D Orthographic Globe and 2D Flat WorldMap for Dioxus 0.8.",
+        ),
+        "charts-theming" => (
+            "Theming & CSS Tokens — Adoreka Kit for Dioxus 0.8",
+            "Layered `@layer adoreka.tokens, adoreka.components` styling, custom properties, and data attributes.",
+        ),
+        "charts-api-chart" => (
+            "chart::* API Reference — Adoreka Kit for Dioxus 0.8",
+            "Complete API reference for all 16 ChartKinds, compound parts, props, and data attributes.",
+        ),
+        "charts-api-world-map" => (
+            "world_map::* API Reference — Adoreka Kit for Dioxus 0.8",
+            "Complete API reference for world_map::Root, Canvas, CountryCard, Legend, Tooltip, and camera hooks.",
+        ),
+        "charts-api-sync" => (
+            "SyncGroup & Hooks — Adoreka Kit for Dioxus 0.8",
+            "Synchronize hover and keyboard focus across sibling charts using chart::SyncGroup and typed hooks.",
+        ),
+        "charts-accessibility" => (
+            "Accessibility & ARIA — Adoreka Kit for Dioxus 0.8",
+            "WCAG 2.2 AA compliance, keyboard navigation shortcuts, screen-reader tables, and live regions.",
         ),
         "ui-overview" => (
             "Headless & Styled UI Pillar — Adoreka Kit for Dioxus 0.8",
