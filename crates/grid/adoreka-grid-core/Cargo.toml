@@ -1,0 +1,32 @@
+[package]
+name = "adoreka-grid-core"
+description = "Headless, framework-agnostic data grid engine (filter, sort, paginate, state, plugins, layout, CSV) for Dioxus 0.8 and Rust."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+repository.workspace = true
+homepage.workspace = true
+documentation = "https://docs.rs/adoreka-grid-core"
+readme = "../../../README.md"
+authors.workspace = true
+keywords = ["dioxus", "data-grid", "grid", "table", "headless"]
+categories = ["data-structures", "gui", "wasm"]
+include = ["src/**", "tests/**", "Cargo.toml"]
+
+[lints]
+workspace = true
+
+[dependencies]
+serde = { workspace = true, optional = true }
+
+[features]
+default = []
+serde = ["dep:serde"]
+
+[dev-dependencies]
+serde_json = "1"
+
+[package.metadata.docs.rs]
+all-features = true
+rustdoc-args = ["--cfg", "docsrs"]

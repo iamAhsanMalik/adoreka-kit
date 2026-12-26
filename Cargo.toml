@@ -5,6 +5,7 @@ members = [
     "preview",
     "xtask",
     "crates/charts/*",
+    "crates/grid/*",
 ]
 
 [workspace.package]
@@ -50,6 +51,7 @@ dioxus-ssr = "=0.8.0-alpha.4"
 serde = { version = "1.0", features = ["derive", "rc"] }
 adoreka-charts-core = { path = "crates/charts/adoreka-charts-core", version = "0.1.0", default-features = false }
 adoreka-charts = { path = "crates/charts/adoreka-charts", version = "0.1.0", default-features = false }
+adoreka-grid-core = { path = "crates/grid/adoreka-grid-core", version = "0.1.0", default-features = false }
 dx-docs-kit = { version = "0.1.0", git = "https://github.com/iamAhsanMalik/docs-kit", rev = "22e634dea401d5d89f1bdea2339ebcea3b801e76" }
 
 [package]
@@ -115,6 +117,9 @@ panic = "abort"
 incremental = false
 
 [profile.release.package.adoreka-charts-core]
+opt-level = 3
+
+[profile.release.package.adoreka-grid-core]
 opt-level = 3
 
 [profile.dev]
