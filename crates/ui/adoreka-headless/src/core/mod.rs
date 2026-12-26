@@ -5,7 +5,7 @@ pub mod dom;
 pub mod hooks;
 pub mod roving;
 
-pub use attributes::{ContentAlign, ContentSide, data_flag, merge_attributes};
+pub use attributes::{ContentAlign, ContentSide, aria_bool, data_flag, merge_attributes};
 pub use dom::{ImageLoadStatus, clamp_point_to_viewport};
 pub use hooks::{
     AnimatedOpen, Controlled, use_animated_open, use_controlled, use_effect_with_cleanup,

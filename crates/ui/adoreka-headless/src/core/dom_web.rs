@@ -310,3 +310,13 @@ pub(crate) fn add_document_drag_drop_listener(
     let end_g = EventListenerGuard::new(target, "dragend", true, None, move |_| on_end())?;
     Some(ListenerGroup { _guards: vec![over, drop_g, end_g] })
 }
+
+/// Focuses the HTML element matching `id` if present.
+pub(crate) fn focus_element_by_id(id: &str) {
+    if let Some(el) = document()
+        .and_then(|d| d.get_element_by_id(id))
+        .and_then(|e| e.dyn_into::<HtmlElement>().ok())
+    {
+        let _ = el.focus();
+    }
+}
