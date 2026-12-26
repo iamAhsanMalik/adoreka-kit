@@ -6,8 +6,14 @@ use dioxus::prelude::*;
 /// Canonical `--kit-*` design tokens stylesheet (`@layer adoreka.tokens`).
 pub const TOKENS_CSS: &str = include_str!("../assets/adoreka-tokens.css");
 
-/// Core interactive component styles (`@layer adoreka.components`).
+/// Core interactive, form, selection, date/color, and overlay styles (`@layer adoreka.components`).
 pub const CORE_CSS: &str = include_str!("../assets/adoreka-ui-core.css");
+
+/// Navigation, menu, layout, and feedback component styles (`@layer adoreka.components`).
+pub const NAVIGATION_CSS: &str = include_str!("../assets/adoreka-ui-navigation.css");
+
+/// Data display, messaging, media, and workspace component styles (`@layer adoreka.components`).
+pub const DATA_CSS: &str = include_str!("../assets/adoreka-ui-data.css");
 
 /// Enterprise and app-shell component styles (`@layer adoreka.components`).
 pub const ENTERPRISE_CSS: &str = include_str!("../assets/adoreka-ui-enterprise.css");
@@ -45,6 +51,8 @@ pub fn AdorekaStyles(
     rsx! {
         style { "data-adoreka-layer": "tokens", {TOKENS_CSS} }
         style { "data-adoreka-layer": "core", {CORE_CSS} }
+        style { "data-adoreka-layer": "navigation", {NAVIGATION_CSS} }
+        style { "data-adoreka-layer": "data", {DATA_CSS} }
         if include_enterprise {
             style { "data-adoreka-layer": "enterprise", {ENTERPRISE_CSS} }
         }
