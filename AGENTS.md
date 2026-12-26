@@ -22,7 +22,7 @@ This file is the **single canonical source of truth** for every human contributo
 1. **Zero `unsafe`:** `#![forbid(unsafe_code)]` is enabled workspace-wide.
 2. **Zero Panics & Zero Leaks in Production Code:** Enforced by `[workspace.lints.clippy]` and `clippy.toml`:
    - `unwrap_used`, `expect_used`, `panic`, `todo`, `unimplemented`, `dbg_macro` are `deny`.
-   - `disallowed-methods` bans `Result::unwrap`, `Option::unwrap`, `Result::expect`, `Option::expect`, `Box::leak`, and `Vec::leak` (allowed in unit tests only).
+   - `disallowed-methods` bans `Box::leak` and `Vec::leak`; `unwrap_used`, `expect_used`, `panic`, `todo`, `unimplemented`, and `dbg_macro` are `deny` in production and allowed in unit/integration tests via `clippy.toml`.
    - Complexity caps: `cognitive-complexity-threshold = 15`, `too-many-lines-threshold = 120`, `type-complexity-threshold = 250`, `too-many-arguments-threshold = 10`.
 3. **Strict Formatting (`rustfmt.toml`):**
    - Edition `2024`, `max_width = 100`, `newline_style = "Unix"`, `use_small_heuristics = "Max"`, `merge_derives = false`, `use_field_init_shorthand = true`, `use_try_shorthand = true`, `reorder_imports = true`, `reorder_modules = true`.
