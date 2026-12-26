@@ -12,3 +12,6 @@ pub use crate::{PillarInfo, VERSION, pillars};
     feature = "charts-serde",
 ))]
 pub use crate::charts::prelude::*;
+
+#[cfg(feature = "data-grid")]
+pub use crate::data_grid::prelude::*;

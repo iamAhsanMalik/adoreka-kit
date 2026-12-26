@@ -20,7 +20,15 @@ This living register documents every Dioxus Blitz (`dioxus-native`) limitation, 
 
 ---
 
+## Active Workarounds (Wave 2 — Data Grid)
+
+| # | Limitation & Subsystem | Workaround | Affected Crate & File | Upgrade Trigger |
+| --- | --- | --- | --- | --- |
+| 5 | **CSS `position: sticky` on Table Cells/Headers** — Blitz / Stylo table layout engines have inconsistent sticky-cell compositing inside scrolling `overflow-x: auto` wrappers. | Default pinned headers and cells to `position: relative` with solid `--grid-bg` / `--grid-surface-subtle` backgrounds, then progressively enable `position: sticky` inside `@supports (position: sticky)`. | `crates/grid/adoreka-grid/assets/adoreka-grid.css` | Remove `@supports` guard once Blitz verifies sticky `th`/`td` positioning inside scrollable table viewports. |
+| 6 | **Browser-Only Storage, DOM Focus & Blob Downloads** — `window.localStorage`, `HtmlElement::focus()`, and `Blob` / `<a download>` CSV exports exist only on `wasm32` browsers; SSR and native Blitz lack Web DOM APIs. | Gate all three paths strictly behind `#[cfg(target_arch = "wasm32")]` using typed `web_sys` APIs (zero `document::eval`), with clean no-op stubs on non-WASM targets so native/SSR builds compile and run cleanly. | `crates/grid/adoreka-grid/src/dom.rs` | Replace stubs with native `dioxus-desktop` / `dioxus-native` file-save dialog and persistence hooks once stabilized. |
+
+---
+
 ## Logging Protocol for Future Waves
 
-- **Wave 2 (Data Grid):** Log any Blitz workaround for `position: sticky` headers/pinned columns, scrollbar virtualization events, or clipboard export.
 - **Wave 3 (UI & Platform Additions):** Log every typed `#[cfg(target_arch = "wasm32")] web_sys` path replacing legacy `document::eval` calls (focus traps, scroll lock, media players, clipboard, outside-click dismissal, theme sync).

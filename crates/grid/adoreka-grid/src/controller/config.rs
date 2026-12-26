@@ -1,0 +1,109 @@
+//! Configuration builder for the [`crate::use_data_grid`] headless controller hook.
+
+use std::rc::Rc;
+
+use adoreka_grid_core::{Aggregate, GridPage, ViewMode};
+
+use crate::column::{SortKeyFn, SortNumFn};
+
+/// Configuration passed to [`crate::use_data_grid`].
+#[derive(Clone)]
+pub struct HeadlessGridConfig<T: Clone + PartialEq + 'static> {
+    /// Backing row slice wrapped in `Rc<[T]>` for O(1) change detection.
+    pub rows: Rc<[T]>,
+    /// Extracts a stable string identifier per row.
+    pub row_id: fn(&T) -> String,
+    /// Optional global search projection function.
+    pub search_text: Option<fn(&T) -> String>,
+    /// String sort/filter projections keyed by column identifier.
+    pub sort_keys: Vec<(&'static str, SortKeyFn<T>)>,
+    /// Numeric sort/filter/aggregate projections keyed by column identifier.
+    pub sort_nums: Vec<(&'static str, SortNumFn<T>)>,
+    /// Requested footer aggregates.
+    pub aggregates: Vec<(&'static str, Aggregate)>,
+    /// Rows per page (clamped ≥ 1).
+    pub page_size: usize,
+    /// Initial list vs. card presentation mode.
+    pub initial_view: ViewMode,
+    /// Optional server-fetched page override for remote grids.
+    pub remote_page: Option<GridPage<T>>,
+}
+
+impl<T: Clone + PartialEq + 'static> PartialEq for HeadlessGridConfig<T> {
+    fn eq(&self, other: &Self) -> bool {
+        Rc::ptr_eq(&self.rows, &other.rows)
+            && self.search_text.is_some() == other.search_text.is_some()
+            && self.sort_keys.len() == other.sort_keys.len()
+            && self.sort_nums.len() == other.sort_nums.len()
+            && self.aggregates == other.aggregates
+            && self.page_size == other.page_size
+            && self.initial_view == other.initial_view
+            && self.remote_page == other.remote_page
+    }
+}
+
+impl<T: Clone + PartialEq + 'static> HeadlessGridConfig<T> {
+    /// Creates a new headless grid configuration with sensible defaults (`page_size = 10`).
+    pub fn new(rows: Rc<[T]>, row_id: fn(&T) -> String) -> Self {
+        Self {
+            rows,
+            row_id,
+            search_text: None,
+            sort_keys: Vec::new(),
+            sort_nums: Vec::new(),
+            aggregates: Vec::new(),
+            page_size: 10,
+            initial_view: ViewMode::List,
+            remote_page: None,
+        }
+    }
+
+    /// Attaches a global search projection function.
+    #[must_use]
+    pub const fn search_text(mut self, f: fn(&T) -> String) -> Self {
+        self.search_text = Some(f);
+        self
+    }
+
+    /// Registers a case-insensitive string sort/filter projection.
+    #[must_use]
+    pub fn sort_key(mut self, key: &'static str, f: fn(&T) -> String) -> Self {
+        self.sort_keys.push((key, f));
+        self
+    }
+
+    /// Registers a numeric sort/filter/aggregate projection.
+    #[must_use]
+    pub fn sort_num(mut self, key: &'static str, f: fn(&T) -> f64) -> Self {
+        self.sort_nums.push((key, f));
+        self
+    }
+
+    /// Registers a footer aggregate computed over the filtered dataset.
+    #[must_use]
+    pub fn aggregate(mut self, key: &'static str, agg: Aggregate) -> Self {
+        self.aggregates.push((key, agg));
+        self
+    }
+
+    /// Sets rows per page (clamped ≥ 1).
+    #[must_use]
+    pub fn page_size(mut self, size: usize) -> Self {
+        self.page_size = size.max(1);
+        self
+    }
+
+    /// Sets the initial list vs. card [`ViewMode`].
+    #[must_use]
+    pub const fn initial_view(mut self, view: ViewMode) -> Self {
+        self.initial_view = view;
+        self
+    }
+
+    /// Supplies a server-fetched [`GridPage`] override.
+    #[must_use]
+    pub fn remote_page(mut self, page: Option<GridPage<T>>) -> Self {
+        self.remote_page = page;
+        self
+    }
+}
