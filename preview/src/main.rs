@@ -1,5 +1,7 @@
 //! Unified `adoreka-kit` documentation hub powered by `dx-docs-kit`.
 
+mod charts_data;
+mod docs_components;
 mod i18n;
 mod nav;
 mod pages;
@@ -146,6 +148,11 @@ fn App() -> Element {
                 "charts-radial" => rsx! { pages::charts_radial::ChartsRadialPage {} },
                 "charts-financial" => rsx! { pages::charts_financial::ChartsFinancialPage {} },
                 "charts-world-map" => rsx! { pages::charts_world_map::ChartsWorldMapPage {} },
+                "charts-theming" => rsx! { pages::charts_theming::ChartsThemingPage {} },
+                "charts-api-chart" => rsx! { pages::charts_api_chart::ChartsApiChartPage {} },
+                "charts-api-world-map" => rsx! { pages::charts_api_world_map::ChartsApiWorldMapPage {} },
+                "charts-api-sync" => rsx! { pages::charts_api_sync::ChartsApiSyncPage {} },
+                "charts-accessibility" => rsx! { pages::charts_accessibility::ChartsAccessibilityPage {} },
                 "ui-overview" => rsx! { pages::ui_overview::UiOverviewPage {} },
                 "data-grid" => rsx! { pages::data_grid::DataGridPage {} },
                 "showcase" => rsx! { pages::showcase::ShowcasePage {} },

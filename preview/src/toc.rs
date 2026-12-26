@@ -12,28 +12,79 @@ const TOC_ARCH: &[TocEntry] = &[
     TocEntry { id: "roadmap", label: "Ecosystem Roadmap" },
 ];
 const TOC_AREA: &[TocEntry] = &[
-    TocEntry { id: "area-overview", label: "Area & Stacked Area" },
+    TocEntry { id: "area-overview", label: "Area & Stacked" },
     TocEntry { id: "area-live", label: "Interactive Stage" },
+    TocEntry { id: "anatomy", label: "Anatomy & Parts" },
+    TocEntry { id: "props-ref", label: "Props Reference" },
+    TocEntry { id: "data-attributes", label: "Data Attributes" },
+    TocEntry { id: "css-variables", label: "CSS Variables" },
 ];
 const TOC_LINE: &[TocEntry] = &[
-    TocEntry { id: "line-overview", label: "Line & Sparkline" },
+    TocEntry { id: "line-overview", label: "Line, Scatter & Sparkline" },
     TocEntry { id: "line-live", label: "Interactive Stage" },
+    TocEntry { id: "anatomy", label: "Anatomy & Parts" },
+    TocEntry { id: "props-ref", label: "Props Reference" },
+    TocEntry { id: "data-attributes", label: "Data Attributes" },
+    TocEntry { id: "css-variables", label: "CSS Variables" },
 ];
 const TOC_BAR: &[TocEntry] = &[
-    TocEntry { id: "bar-overview", label: "Bar & Stacked Bar" },
+    TocEntry { id: "bar-overview", label: "Bar, Diverging & Waterfall" },
     TocEntry { id: "bar-live", label: "Interactive Stage" },
+    TocEntry { id: "anatomy", label: "Anatomy & Parts" },
+    TocEntry { id: "props-ref", label: "Props Reference" },
+    TocEntry { id: "data-attributes", label: "Data Attributes" },
+    TocEntry { id: "css-variables", label: "CSS Variables" },
 ];
 const TOC_RADIAL: &[TocEntry] = &[
-    TocEntry { id: "radial-overview", label: "Donut & Radar" },
+    TocEntry { id: "radial-overview", label: "Donut, Pie, Radial & Radar" },
     TocEntry { id: "radial-live", label: "Interactive Stage" },
+    TocEntry { id: "anatomy", label: "Anatomy & Parts" },
+    TocEntry { id: "props-ref", label: "Props Reference" },
+    TocEntry { id: "data-attributes", label: "Data Attributes" },
+    TocEntry { id: "css-variables", label: "CSS Variables" },
 ];
 const TOC_FINANCIAL: &[TocEntry] = &[
-    TocEntry { id: "financial-overview", label: "Candlestick & Indicators" },
+    TocEntry { id: "financial-overview", label: "Candlestick & OHLC" },
     TocEntry { id: "financial-live", label: "Interactive Stage" },
+    TocEntry { id: "anatomy", label: "Anatomy & Parts" },
+    TocEntry { id: "props-ref", label: "Props Reference" },
+    TocEntry { id: "data-attributes", label: "Data Attributes" },
+    TocEntry { id: "css-variables", label: "CSS Variables" },
 ];
 const TOC_WORLD_MAP: &[TocEntry] = &[
     TocEntry { id: "world-map-overview", label: "3D Globe & 2D Flat Map" },
     TocEntry { id: "world-map-live", label: "Interactive Stage" },
+    TocEntry { id: "worldmap-parts", label: "Anatomy & Parts" },
+    TocEntry { id: "worldmap-props", label: "Props Reference" },
+    TocEntry { id: "worldmap-attrs", label: "Data Attributes" },
+    TocEntry { id: "worldmap-methods", label: "Context Methods" },
+];
+const TOC_THEMING: &[TocEntry] = &[
+    TocEntry { id: "headless-model", label: "Headless Styling Model" },
+    TocEntry { id: "css-tokens", label: "CSS Custom Properties" },
+    TocEntry { id: "data-attrs", label: "Data Attributes" },
+];
+const TOC_API_CHART: &[TocEntry] = &[
+    TocEntry { id: "chart-kinds", label: "All 16 ChartKinds" },
+    TocEntry { id: "chart-parts", label: "Anatomy & Parts" },
+    TocEntry { id: "chart-root-props", label: "chart::Root Props" },
+    TocEntry { id: "chart-data-attrs", label: "Data Attributes" },
+];
+const TOC_API_WM: &[TocEntry] = &[
+    TocEntry { id: "wm-parts", label: "Anatomy & Parts" },
+    TocEntry { id: "wm-root-props", label: "world_map::Root Props" },
+    TocEntry { id: "wm-attrs", label: "Data Attributes" },
+    TocEntry { id: "wm-context", label: "use_world_map() Methods" },
+];
+const TOC_API_SYNC: &[TocEntry] = &[
+    TocEntry { id: "sync-overview", label: "Cross-Chart SyncGroup" },
+    TocEntry { id: "sync-code", label: "Usage Example" },
+    TocEntry { id: "hooks-table", label: "Context Hooks" },
+];
+const TOC_A11Y: &[TocEntry] = &[
+    TocEntry { id: "wcag-summary", label: "WCAG 2.2 AA Compliance" },
+    TocEntry { id: "keyboard-nav", label: "Keyboard Shortcuts" },
+    TocEntry { id: "aria-roles", label: "ARIA & Screen Reader Roles" },
 ];
 const TOC_UI: &[TocEntry] = &[TocEntry { id: "ui-pillar", label: "UI Pillar & Sync" }];
 const TOC_GRID: &[TocEntry] = &[TocEntry { id: "grid-pillar", label: "Data Grid Roadmap" }];
@@ -53,6 +104,11 @@ pub fn toc_for(page: &str) -> &'static [TocEntry] {
         "charts-radial" => TOC_RADIAL,
         "charts-financial" => TOC_FINANCIAL,
         "charts-world-map" => TOC_WORLD_MAP,
+        "charts-theming" => TOC_THEMING,
+        "charts-api-chart" => TOC_API_CHART,
+        "charts-api-world-map" => TOC_API_WM,
+        "charts-api-sync" => TOC_API_SYNC,
+        "charts-accessibility" => TOC_A11Y,
         "ui-overview" => TOC_UI,
         "data-grid" => TOC_GRID,
         "showcase" => TOC_SHOWCASE,

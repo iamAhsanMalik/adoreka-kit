@@ -1,79 +1,70 @@
-//! Modular Charts Page 2: Line & Sparkline (1 live interactive stage).
+//! Modular Charts Page 2: Line, Scatter & Sparkline (1 live stage).
 
 use adoreka_kit::prelude::*;
 use dioxus::prelude::*;
 use dx_docs_kit::prelude::*;
 
-const LINE_STYLED_CODE: &str = r#"div { class: "adoreka-styled",
-    chart::Root {
-        kind: ChartKind::Line,
-        series,
-        reference_lines: vec![ReferenceLine::new(99.5).with_label("SLA 99.5%")],
-        chart::Header {
-            chart::Title { "API Availability" }
-            chart::Legend {}
-        }
-        chart::Canvas {}
-        chart::Tooltip {}
-    }
-}"#;
+use crate::charts_data::snippets::chart_snippets;
+use crate::docs_components::ChartReferenceSections;
 
-const LINE_HEADLESS_CODE: &str = r#"chart::Root {
-    kind: ChartKind::Line,
-    series,
-    reference_lines: vec![ReferenceLine::new(99.5).with_label("SLA 99.5%")],
-    chart::Canvas {}
-    chart::Tooltip {}
-}"#;
-
-/// Line & Sparkline documentation page.
+/// Line, Scatter & Sparkline documentation page.
 #[component]
 pub fn ChartsLinePage() -> Element {
-    let mut sparkline = use_signal(|| false);
+    let mut mode = use_signal(|| "line");
+    let mut gap_on = use_signal(|| false);
     let mut styled = use_signal(|| true);
-    let is_spark = *sparkline.read();
+
+    let cur = *mode.read();
+    let inject_gap = *gap_on.read();
     let is_styled = *styled.read();
 
-    let series = vec![ChartSeries::new(
-        "Uptime %",
-        vec![
-            DataPoint::new("Mon", 99.4),
-            DataPoint::new("Tue", 99.8),
-            DataPoint::new("Wed", 99.7),
-            DataPoint::new("Thu", 99.95),
-            DataPoint::new("Fri", 99.9),
-            DataPoint::new("Sat", 99.98),
-        ],
-    )];
+    let kind = match cur {
+        "scatter" => ChartKind::Scatter,
+        "sparkline" => ChartKind::Sparkline,
+        _ => ChartKind::Line,
+    };
+    let (styled_code, headless_code) = chart_snippets(kind);
+
+    let series = line_series(kind, inject_gap);
+    let ref_lines = if kind == ChartKind::Line {
+        vec![ReferenceLine::new(200.0).with_label("SLA Target $200k")]
+    } else {
+        Vec::new()
+    };
+    let title = match kind {
+        ChartKind::Scatter => "API Latency Distribution (ms)",
+        ChartKind::Sparkline => "Inline KPI Sparkline",
+        _ => "GMV Telemetry & Missing-Data Gap Handling",
+    };
 
     rsx! {
         section { id: "line-overview", class: "dx-doc-section",
             DocHeader {
-                eyebrow: "Charts · Cartesian",
-                title: "Line & Sparkline",
-                description: "High-precision line charts with SLA reference lines and compact sparklines for dense KPI cards.",
+                eyebrow: "Charts · Cartesian (3 variants)",
+                title: "Line, Scatter & Sparkline",
+                description: "Multi-series trend lines with SLA reference lines and NaN gap splitting, scatter distributions, and compact sparklines.",
             }
         }
 
         section { id: "line-live", class: "dx-doc-section",
             PreviewWindow {
-                title: "Line & Sparkline Stage",
-                code: LINE_STYLED_CODE,
-                headless_code: Some(LINE_HEADLESS_CODE),
+                title: "Line, Scatter & Sparkline Stage",
+                code: styled_code,
+                headless_code: Some(headless_code),
                 styled: Some(is_styled),
                 on_styled_change: Some(EventHandler::new(move |next| styled.set(next))),
                 toolbar: Some(rsx! {
                     DemoControlGroup {
                         label: Some("Kind"),
-                        DemoControlButton {
-                            active: !is_spark,
-                            on_click: move |()| sparkline.set(false),
-                            label: "Line",
-                        }
-                        DemoControlButton {
-                            active: is_spark,
-                            on_click: move |()| sparkline.set(true),
-                            label: "Sparkline",
+                        DemoControlButton { active: cur == "line", on_click: move |()| mode.set("line"), label: "Line" }
+                        DemoControlButton { active: cur == "scatter", on_click: move |()| mode.set("scatter"), label: "Scatter" }
+                        DemoControlButton { active: cur == "sparkline", on_click: move |()| mode.set("sparkline"), label: "Sparkline" }
+                    }
+                    if kind == ChartKind::Line {
+                        DemoControlGroup {
+                            label: Some("NaN Gap"),
+                            DemoControlButton { active: !inject_gap, on_click: move |()| gap_on.set(false), label: "Continuous" }
+                            DemoControlButton { active: inject_gap, on_click: move |()| gap_on.set(true), label: "Split Gap" }
                         }
                     }
                 }),
@@ -81,11 +72,13 @@ pub fn ChartsLinePage() -> Element {
                     class: if is_styled { "adoreka-styled" } else { "" },
                     style: "width: 100%;",
                     chart::Root {
-                        kind: if is_spark { ChartKind::Sparkline } else { ChartKind::Line },
+                        kind,
+                        curve: CurveKind::Monotone,
+                        show_dots: kind == ChartKind::Line,
                         series,
-                        reference_lines: vec![ReferenceLine::new(99.5).with_label("SLA 99.5%")],
+                        reference_lines: ref_lines,
                         chart::Header {
-                            chart::Title { "API Availability" }
+                            chart::Title { "{title}" }
                             chart::Legend {}
                         }
                         chart::Canvas {}
@@ -94,5 +87,49 @@ pub fn ChartsLinePage() -> Element {
                 }
             }
         }
+
+        ChartReferenceSections {}
     }
+}
+
+fn line_series(kind: ChartKind, inject_gap: bool) -> Vec<ChartSeries> {
+    if kind == ChartKind::Scatter {
+        return vec![
+            ChartSeries::new(
+                "Edge p95",
+                vec![
+                    DataPoint::new("S1", 28.0),
+                    DataPoint::new("S2", 42.0),
+                    DataPoint::new("S3", 35.0),
+                    DataPoint::new("S4", 68.0),
+                    DataPoint::new("S5", 51.0),
+                    DataPoint::new("S6", 74.0),
+                ],
+            ),
+            ChartSeries::new(
+                "Origin p95",
+                vec![
+                    DataPoint::new("S1", 92.0),
+                    DataPoint::new("S2", 118.0),
+                    DataPoint::new("S3", 104.0),
+                    DataPoint::new("S4", 146.0),
+                    DataPoint::new("S5", 129.0),
+                    DataPoint::new("S6", 158.0),
+                ],
+            ),
+        ];
+    }
+
+    vec![ChartSeries::new(
+        "GMV ($k)",
+        vec![
+            DataPoint::new("Jan", 118.0),
+            DataPoint::new("Feb", 136.0),
+            DataPoint::new("Mar", 162.0),
+            DataPoint::new("Apr", if inject_gap { f64::NAN } else { 154.0 }),
+            DataPoint::new("May", 192.0),
+            DataPoint::new("Jun", 228.0),
+            DataPoint::new("Jul", 256.0),
+        ],
+    )]
 }
