@@ -99,6 +99,16 @@ fn geom_index() -> &'static HashMap<String, usize> {
                 map.entry(alias.to_lowercase()).or_insert(g_idx);
             }
         }
+        // Pass 4: ISO2 codes (plus common "UK" alias for "GB") without overriding names/aliases.
+        for (&m_idx, &g_idx) in &meta_to_geom {
+            let iso2 = COUNTRY_META_TABLE[m_idx].iso2;
+            if iso2.len() == 2 && iso2.is_ascii() {
+                map.entry(iso2.to_ascii_lowercase()).or_insert(g_idx);
+                if iso2.eq_ignore_ascii_case("GB") {
+                    map.entry("uk".to_owned()).or_insert(g_idx);
+                }
+            }
+        }
         map
     })
 }
@@ -147,7 +157,8 @@ pub fn country_meta(name: &str) -> Option<&'static CountryMeta> {
 
 /// O(1) lookup of a [`COUNTRIES`] geometry index by name, canonical name, or alias
 /// (case-insensitive).
-pub(crate) fn country_geom_index(name: &str) -> Option<usize> {
+#[must_use]
+pub fn country_geom_index(name: &str) -> Option<usize> {
     with_lower(name, |lower| geom_index().get(lower).copied())
 }
 

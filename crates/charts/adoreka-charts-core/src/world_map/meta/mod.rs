@@ -10,8 +10,11 @@ mod tests;
 use serde::{Deserialize, Serialize};
 
 pub use crate::world_map::geodesy::nearest_country;
-pub use lookup::{country_center, country_meta, country_names, port_presets, resolve_country_info};
-pub(crate) use lookup::{country_geom_index, country_meta_by_geom_index};
+pub(crate) use lookup::country_meta_by_geom_index;
+pub use lookup::{
+    country_center, country_geom_index, country_meta, country_names, port_presets,
+    resolve_country_info,
+};
 
 /// Major world continent classification used for regional theming and filtering.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]

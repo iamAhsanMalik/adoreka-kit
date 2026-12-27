@@ -10,6 +10,7 @@ pub fn Empty(
     #[props(default)] class: String,
     #[props(default = false)] force: bool,
     #[props(default)] children: Option<Element>,
+    #[props(extends = GlobalAttributes)] attributes: Vec<Attribute>,
 ) -> Element {
     let ctx = use_chart();
     let is_empty = force || ctx.scene.read().hit_buckets.is_empty();
@@ -22,6 +23,7 @@ pub fn Empty(
             "data-chart-empty": "",
             role: "status",
             class: "{class}",
+            ..attributes,
             if let Some(content) = children {
                 {content}
             } else {

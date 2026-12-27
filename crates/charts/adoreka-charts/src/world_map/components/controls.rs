@@ -17,6 +17,7 @@ pub fn Controls(
     /// Optional custom controls overriding the default toolbar buttons.
     #[props(default)]
     children: Option<Element>,
+    #[props(extends = GlobalAttributes)] attributes: Vec<Attribute>,
 ) -> Element {
     let mut ctx = use_world_map();
     if let Some(custom) = children {
@@ -26,6 +27,7 @@ pub fn Controls(
                 role: "toolbar",
                 "aria-label": "World map controls",
                 class: "{class}",
+                ..attributes,
                 {custom}
             }
         };
@@ -40,6 +42,7 @@ pub fn Controls(
             role: "toolbar",
             "aria-label": "World map controls",
             class: "{class}",
+            ..attributes,
             if show_projection {
                 button {
                     r#type: "button",

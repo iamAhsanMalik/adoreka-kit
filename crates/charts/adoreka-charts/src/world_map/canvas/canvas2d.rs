@@ -4,7 +4,6 @@
 //! proportional markers, and progressive country labels onto a HiDPI `<canvas>`, keeping the
 //! lightweight selection/callout overlay in SVG for crisp text & DOM accessibility.
 
-use std::borrow::Cow;
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::{Rc, Weak};
@@ -15,6 +14,7 @@ use wasm_bindgen::JsCast;
 use web_sys::{CanvasRenderingContext2d, HtmlCanvasElement, Path2d};
 
 use super::super::context::{HoveredMapTarget, WorldMapContext};
+use super::canvas2d_theme::{is_light_document_theme, is_light_map_theme, resolve_css_color};
 
 #[derive(Default)]
 struct WorldPathCache {
@@ -50,49 +50,6 @@ thread_local! {
         arr.push(&3.0.into());
         arr
     };
-}
-
-fn is_light_document_theme() -> bool {
-    let Some(doc) = web_sys::window().and_then(|w| w.document()) else {
-        return false;
-    };
-    if let Some(root) = doc.document_element() {
-        if let Some(t) = root.get_attribute("data-theme") {
-            return t == "light";
-        }
-        if root.get_attribute("class").is_some_and(|c| c.split_whitespace().any(|w| w == "dark")) {
-            return false;
-        }
-    }
-    false
-}
-
-fn resolve_css_color<'a>(color: &'a str, light_mode: bool) -> Cow<'a, str> {
-    if let Some(inner) = color.strip_prefix("var(").and_then(|s| s.strip_suffix(')')) {
-        let var_name = inner.split(',').next().map(str::trim).unwrap_or(inner);
-        if let Some(win) = web_sys::window()
-            && let Some(root) = win.document().and_then(|d| d.document_element())
-            && let Ok(Some(style)) = win.get_computed_style(&root)
-            && let Ok(val) = style.get_property_value(var_name)
-        {
-            let trimmed = val.trim();
-            if !trimmed.is_empty() && !trimmed.starts_with("var(") {
-                return Cow::Owned(trimmed.to_owned());
-            }
-        }
-        let fallback = if color.contains("ocean") {
-            if light_mode { "#e0f2fe" } else { "#0b1220" }
-        } else if color.contains("land-stroke") {
-            if light_mode { "#94a3b8" } else { "#475569" }
-        } else if light_mode {
-            "#f1f5f9"
-        } else {
-            "#1e293b"
-        };
-        Cow::Borrowed(fallback)
-    } else {
-        Cow::Borrowed(color)
-    }
 }
 
 fn draw_ocean_and_graticule(
@@ -163,6 +120,7 @@ fn draw_countries(
     hovered: Option<&str>,
 ) {
     let base_stroke = resolve_css_color(theme.land_stroke(), light_mode);
+    let hover_stroke = if is_light_map_theme(theme, light_mode) { "#334155" } else { "#e2e8f0" };
     let mut fill_cache: HashMap<&'static str, String> = HashMap::new();
     for (country, maybe_path) in scene.countries.iter().zip(country_paths) {
         let Some(path) = maybe_path else { continue };
@@ -186,7 +144,7 @@ fn draw_countries(
             ctx.set_stroke_style_str("#38bdf8");
             ctx.set_line_width(1.8);
         } else if is_hovered {
-            ctx.set_stroke_style_str("#e2e8f0");
+            ctx.set_stroke_style_str(hover_stroke);
             ctx.set_line_width(1.2);
         } else {
             ctx.set_stroke_style_str(&base_stroke);
@@ -201,7 +159,7 @@ fn draw_routes_markers_labels(
     ctx: &CanvasRenderingContext2d,
     scene: &ProjectedWorldScene,
     route_paths: &[Option<Path2d>],
-    light_mode: bool,
+    is_light_map: bool,
 ) {
     SEA_DASH_ARRAY.with(|dash| {
         for (route, maybe_path) in scene.routes.iter().zip(route_paths) {
@@ -225,15 +183,25 @@ fn draw_routes_markers_labels(
         }
     });
 
+    let marker_stroke = if is_light_map { "#ffffff" } else { "#0f172a" };
     for marker in &scene.markers {
         ctx.save();
+        if marker.pulse {
+            ctx.begin_path();
+            let _ = ctx.arc(marker.x, marker.y, marker.radius * 1.7, 0.0, std::f64::consts::TAU);
+            ctx.set_stroke_style_str(&marker.color);
+            ctx.set_global_alpha(0.45);
+            ctx.set_line_width(1.6);
+            ctx.stroke();
+            ctx.set_global_alpha(1.0);
+        }
         ctx.begin_path();
         let _ = ctx.arc(marker.x, marker.y, marker.radius, 0.0, std::f64::consts::TAU);
         ctx.set_fill_style_str(&marker.color);
         ctx.set_global_alpha(0.88);
         ctx.fill();
         ctx.set_global_alpha(1.0);
-        ctx.set_stroke_style_str("#0f172a");
+        ctx.set_stroke_style_str(marker_stroke);
         ctx.set_line_width(1.2);
         ctx.stroke();
         ctx.restore();
@@ -244,7 +212,7 @@ fn draw_routes_markers_labels(
         ctx.set_font("600 10px ui-sans-serif, system-ui, sans-serif");
         ctx.set_text_align("center");
         ctx.set_text_baseline("middle");
-        ctx.set_fill_style_str(if light_mode {
+        ctx.set_fill_style_str(if is_light_map {
             "rgba(15,23,42,0.85)"
         } else {
             "rgba(241,245,249,0.85)"
@@ -306,16 +274,33 @@ pub(super) fn draw_world_map_canvas(
             selected_country,
             hovered_country,
         );
-        draw_routes_markers_labels(&ctx, scene, &cache.routes, light_mode);
+        draw_routes_markers_labels(
+            &ctx,
+            scene,
+            &cache.routes,
+            is_light_map_theme(theme, light_mode),
+        );
     });
 }
 
-pub(super) fn use_world_map_canvas_effect(ctx: WorldMapContext, is_canvas: bool) {
+pub(super) fn draw_world_map_canvas_initial(ctx: WorldMapContext) {
+    let cid = ctx.canvas_element_id();
+    let sc = Rc::clone(&ctx.scene.peek());
+    let theme = *ctx.theme.peek();
+    let sel = ctx.selected_country.peek().clone();
+    let hov = match ctx.hovered_target.peek().as_ref() {
+        Some(HoveredMapTarget::Country { name, .. }) => Some(name.clone()),
+        _ => None,
+    };
+    draw_world_map_canvas(&cid, &sc, theme, sel.as_deref(), hov.as_deref());
+}
+
+pub(super) fn use_world_map_canvas_effect(ctx: WorldMapContext) {
     let theme_tick = use_signal(|| 0u32);
     let _guard = use_hook(move || Rc::new(crate::chart::theme_bus::subscribe(theme_tick)));
     use_effect(move || {
         let _ = *theme_tick.read();
-        if !is_canvas {
+        if ctx.active_renderer() != "canvas" {
             return;
         }
         let cid = ctx.canvas_element_id();

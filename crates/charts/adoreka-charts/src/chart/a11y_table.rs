@@ -10,11 +10,9 @@ const MAX_A11Y_ROWS: usize = 64;
 
 #[component]
 pub(crate) fn ChartA11yTable(scene: SceneProp, table_id: String, caption: String) -> Element {
-    if scene.hit_buckets.is_empty() {
+    let Some(first) = scene.hit_buckets.first() else {
         return rsx! {};
-    }
-
-    let first = &scene.hit_buckets[0];
+    };
     let uniform_series = !first.rows.is_empty()
         && scene.hit_buckets.iter().skip(1).all(|b| b.rows.len() == first.rows.len());
     let total_rows = scene.hit_buckets.len();

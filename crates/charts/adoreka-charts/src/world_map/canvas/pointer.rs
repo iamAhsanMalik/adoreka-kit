@@ -167,6 +167,27 @@ pub(super) fn handle_pointer_move(evt: &PointerEvent, mut st: MapPointerState) {
         );
         return;
     }
+    if let Some(r) = hit_test_route_endpoint(vx, vy, &sc.routes) {
+        let lbl = format!(
+            "{} · {} km · {}° {} · {:.0}h ({})",
+            r.label,
+            format_number(r.distance_km),
+            r.bearing_deg.round() as i64,
+            r.compass,
+            r.transit_hours,
+            r.mode.as_str()
+        );
+        st.ctx.set_hovered(
+            Some(HoveredMapTarget::Route {
+                id: r.id.clone(),
+                label: r.label.clone(),
+                distance_km: r.distance_km,
+            }),
+            Some(lbl),
+            Some((pt.x, pt.y)),
+        );
+        return;
+    }
     if let Some((lon, lat)) = unproject_point(vx, vy, sc.projection, cam, sc.width, sc.height)
         && let Some(gidx) = country_index_at_lon_lat(lon, lat)
         && let Some(country) = sc.countries.iter().find(|c| c.index == gidx)

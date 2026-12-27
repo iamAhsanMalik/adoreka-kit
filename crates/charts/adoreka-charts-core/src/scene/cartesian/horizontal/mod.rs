@@ -6,7 +6,7 @@ mod marks;
 use crate::math::{nice_ticks, rect_path};
 
 use super::super::layout::compute_brush_window;
-use super::super::overlays::estimate_axis_pad;
+use super::super::overlays::{emit_axis_titles, estimate_axis_pad};
 use super::super::{
     HitMode, Paint, PlotBox, Scale, SceneConfig, SceneIr, SceneOp, SceneStats, TextAlign, TextKind,
     VisibleSeries, YScaleKind, empty_scene, format_opt,
@@ -261,6 +261,10 @@ pub(crate) fn build_horizontal_bar_scene(
         &mut ops,
         &mut hit_buckets,
     );
+
+    if cfg.show_axes {
+        emit_axis_titles(cfg, pad_l, plot_w, pad_t, h, &mut ops);
+    }
 
     SceneIr {
         width: w,

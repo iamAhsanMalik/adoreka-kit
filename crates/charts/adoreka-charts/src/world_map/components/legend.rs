@@ -14,6 +14,7 @@ pub fn Legend(
     /// Optional custom legend content overriding the default swatches / choropleth scale.
     #[props(default)]
     children: Option<Element>,
+    #[props(extends = GlobalAttributes)] attributes: Vec<Attribute>,
 ) -> Element {
     let ctx = use_world_map();
     if let Some(custom) = children {
@@ -23,6 +24,7 @@ pub fn Legend(
                 role: "group",
                 "aria-label": "Map theme legend",
                 class: "{class}",
+                ..attributes,
                 {custom}
             }
         };
@@ -39,6 +41,7 @@ pub fn Legend(
                 role: "group",
                 "aria-label": "Choropleth {scale_label} scale legend",
                 class: "{class}",
+                ..attributes,
                 span { "data-map-legend-scale-label": "", "Scale ({scale_label}):" }
                 for (idx, val) in scene.choropleth_breaks.iter().enumerate() {
                     {
@@ -76,6 +79,7 @@ pub fn Legend(
             role: "group",
             "aria-label": "Map theme legend",
             class: "{class}",
+            ..attributes,
             for (idx, cont) in continents.iter().enumerate() {
                 span { key: "leg-{cont.slug()}", "data-map-legend-item": "{cont.slug()}",
                     span {

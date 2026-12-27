@@ -129,12 +129,12 @@ impl Scale {
                 if value.is_nan() {
                     return f64::NAN;
                 }
-                let (b, lo, hi) = Self::sanitize_log_params(base, domain_min, domain_max);
+                let (_, lo, hi) = Self::sanitize_log_params(base, domain_min, domain_max);
                 let safe_v = value.max(lo);
-                let log_lo = lo.log(b);
-                let log_hi = hi.log(b);
+                let log_lo = lo.ln();
+                let log_hi = hi.ln();
                 let denom = (log_hi - log_lo).max(1e-12);
-                let t = (safe_v.log(b) - log_lo) / denom;
+                let t = (safe_v.ln() - log_lo) / denom;
                 range_start + t * (range_end - range_start)
             }
             Self::Time { domain_min_ms, domain_max_ms, range_start, range_end } => {
@@ -198,15 +198,15 @@ impl Scale {
                 if !px.is_finite() {
                     return f64::NAN;
                 }
-                let (b, lo, hi) = Self::sanitize_log_params(base, domain_min, domain_max);
+                let (_, lo, hi) = Self::sanitize_log_params(base, domain_min, domain_max);
                 let r_span = range_end - range_start;
                 if r_span.abs() <= 1e-12 {
                     return lo;
                 }
                 let t = (px - range_start) / r_span;
-                let log_lo = lo.log(b);
-                let log_hi = hi.log(b);
-                b.powf(log_lo + t * (log_hi - log_lo))
+                let log_lo = lo.ln();
+                let log_hi = hi.ln();
+                (log_lo + t * (log_hi - log_lo)).exp()
             }
             Self::Time { domain_min_ms, domain_max_ms, range_start, range_end } => {
                 if !px.is_finite() {

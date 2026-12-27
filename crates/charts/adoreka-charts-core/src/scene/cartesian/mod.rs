@@ -20,7 +20,7 @@ pub(crate) use horizontal::build_horizontal_bar_scene;
 use crate::data::YAxisSide;
 
 use super::overlays::{
-    render_reference_bands, render_reference_lines, render_x_reference_bands,
+    emit_axis_titles, render_reference_bands, render_reference_lines, render_x_reference_bands,
     render_x_reference_lines,
 };
 use super::{
@@ -222,48 +222,5 @@ pub(crate) fn build_cartesian_scene<'a>(
             || cfg.y2_domain.sanitize().is_constrained()
             || cfg.x_domain.sanitize().is_constrained(),
         warnings: prepared.warnings,
-    }
-}
-
-fn emit_axis_titles(
-    cfg: &SceneConfig,
-    pad_l: f64,
-    plot_w: f64,
-    pad_t: f64,
-    h: f64,
-    ops: &mut Vec<SceneOp>,
-) {
-    if let Some(ref title) = cfg.x_axis_title
-        && !title.is_empty()
-    {
-        ops.push(SceneOp::Text {
-            x: pad_l + plot_w * 0.5,
-            y: h - 4.0,
-            text: title.clone(),
-            align: TextAlign::Middle,
-            kind: TextKind::Axis,
-        });
-    }
-    if let Some(ref title) = cfg.y_axis_title
-        && !title.is_empty()
-    {
-        ops.push(SceneOp::Text {
-            x: pad_l,
-            y: (pad_t - 8.0).max(11.0),
-            text: title.clone(),
-            align: TextAlign::Start,
-            kind: TextKind::Axis,
-        });
-    }
-    if let Some(ref title) = cfg.y2_axis_title
-        && !title.is_empty()
-    {
-        ops.push(SceneOp::Text {
-            x: pad_l + plot_w,
-            y: (pad_t - 8.0).max(11.0),
-            text: title.clone(),
-            align: TextAlign::End,
-            kind: TextKind::Axis,
-        });
     }
 }

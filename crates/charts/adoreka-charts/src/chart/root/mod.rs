@@ -26,7 +26,11 @@ use crate::chart::context::{
 
 /// Synchronizes hover highlights across multiple sibling `chart::Root` instances.
 #[component]
-pub fn SyncGroup(#[props(default = true)] enabled: ReadSignal<bool>, children: Element) -> Element {
+pub fn SyncGroup(
+    #[props(default = true)] enabled: ReadSignal<bool>,
+    #[props(extends = GlobalAttributes)] attributes: Vec<Attribute>,
+    children: Element,
+) -> Element {
     let mut active_label = use_signal(|| None::<String>);
     use_effect(move || {
         if !*enabled.read() && active_label.peek().is_some() {
@@ -38,6 +42,7 @@ pub fn SyncGroup(#[props(default = true)] enabled: ReadSignal<bool>, children: E
         div {
             "data-chart-sync-group": "",
             "data-sync-enabled": if *enabled.read() { "true" } else { "false" },
+            ..attributes,
             {children}
         }
     }
