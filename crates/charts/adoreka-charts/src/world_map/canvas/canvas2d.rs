@@ -6,6 +6,7 @@
 
 use std::borrow::Cow;
 use std::cell::RefCell;
+use std::collections::HashMap;
 use std::rc::{Rc, Weak};
 
 use adoreka_charts_core::world_map::{MapProjection, MapTheme, ProjectedWorldScene, RouteMode};
@@ -39,8 +40,10 @@ impl WorldPathCache {
     }
 }
 
+const MAX_CACHED_MAPS: usize = 8;
+
 thread_local! {
-    static PATH_CACHE: RefCell<WorldPathCache> = RefCell::new(WorldPathCache::default());
+    static PATH_CACHE: RefCell<HashMap<String, WorldPathCache>> = RefCell::new(HashMap::new());
     static SEA_DASH_ARRAY: js_sys::Array = {
         let arr = js_sys::Array::new();
         arr.push(&4.0.into());
@@ -160,6 +163,7 @@ fn draw_countries(
     hovered: Option<&str>,
 ) {
     let base_stroke = resolve_css_color(theme.land_stroke(), light_mode);
+    let mut fill_cache: HashMap<&'static str, String> = HashMap::new();
     for (country, maybe_path) in scene.countries.iter().zip(country_paths) {
         let Some(path) = maybe_path else { continue };
         let is_selected = selected == Some(country.name);
@@ -170,9 +174,11 @@ fn draw_countries(
             ctx.set_fill_style_str("#6366f1");
         } else {
             ctx.set_global_alpha(1.0);
-            let fill =
-                resolve_css_color(theme.country_fill(country.continent, country.index), light_mode);
-            ctx.set_fill_style_str(&fill);
+            let raw_fill = theme.country_fill(country.continent, country.index);
+            let fill = fill_cache
+                .entry(raw_fill)
+                .or_insert_with(|| resolve_css_color(raw_fill, light_mode).into_owned());
+            ctx.set_fill_style_str(fill);
         }
         ctx.fill_with_path_2d(path);
         ctx.set_global_alpha(1.0);
@@ -195,6 +201,7 @@ fn draw_routes_markers_labels(
     ctx: &CanvasRenderingContext2d,
     scene: &ProjectedWorldScene,
     route_paths: &[Option<Path2d>],
+    light_mode: bool,
 ) {
     SEA_DASH_ARRAY.with(|dash| {
         for (route, maybe_path) in scene.routes.iter().zip(route_paths) {
@@ -237,7 +244,11 @@ fn draw_routes_markers_labels(
         ctx.set_font("600 10px ui-sans-serif, system-ui, sans-serif");
         ctx.set_text_align("center");
         ctx.set_text_baseline("middle");
-        ctx.set_fill_style_str("rgba(241,245,249,0.85)");
+        ctx.set_fill_style_str(if light_mode {
+            "rgba(15,23,42,0.85)"
+        } else {
+            "rgba(241,245,249,0.85)"
+        });
         for lbl in &scene.country_labels {
             let _ = ctx.fill_text(lbl.display_name, lbl.x, lbl.y);
         }
@@ -274,7 +285,16 @@ pub(super) fn draw_world_map_canvas(
 
     let light_mode = is_light_document_theme();
     PATH_CACHE.with(|cell| {
-        let mut cache = cell.borrow_mut();
+        let mut map = cell.borrow_mut();
+        if map.len() >= MAX_CACHED_MAPS && !map.contains_key(canvas_id) {
+            map.retain(|_, entry| entry.scene_ref.as_ref().is_some_and(|w| w.strong_count() > 0));
+            if map.len() >= MAX_CACHED_MAPS
+                && let Some(evict) = map.keys().next().cloned()
+            {
+                map.remove(&evict);
+            }
+        }
+        let cache = map.entry(canvas_id.to_owned()).or_default();
         cache.sync(scene);
         draw_ocean_and_graticule(&ctx, scene, &cache.graticule, theme, light_mode);
         draw_countries(
@@ -286,7 +306,7 @@ pub(super) fn draw_world_map_canvas(
             selected_country,
             hovered_country,
         );
-        draw_routes_markers_labels(&ctx, scene, &cache.routes);
+        draw_routes_markers_labels(&ctx, scene, &cache.routes, light_mode);
     });
 }
 

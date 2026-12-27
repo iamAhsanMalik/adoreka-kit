@@ -106,12 +106,15 @@ pub fn Legend(
     }
     let is_point_legend =
         matches!(kind, ChartKind::Pie | ChartKind::Donut | ChartKind::RadialBar) && meta.len() == 1;
-    let point_items =
-        use_memo(
-            move || {
-                if is_point_legend { collect_point_legend_items(&ctx, kind) } else { Vec::new() }
-            },
-        );
+    let point_items = use_memo(move || {
+        let k = *ctx.kind.read();
+        let m = meta_memo.read();
+        if matches!(k, ChartKind::Pie | ChartKind::Donut | ChartKind::RadialBar) && m.len() == 1 {
+            collect_point_legend_items(&ctx, k)
+        } else {
+            Vec::new()
+        }
+    });
     if is_point_legend {
         let items = point_items.read();
         if !items.is_empty() {

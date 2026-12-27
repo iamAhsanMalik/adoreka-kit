@@ -82,3 +82,17 @@ fn rolling_sma_and_bollinger_match_naive_with_gaps_and_large_series() {
     assert!(large_bb.upper[19_999] > large_bb.middle[19_999]);
     assert!(large_bb.lower[19_999] < large_bb.middle[19_999]);
 }
+
+#[test]
+fn candlestick_build_chart_scene_sanitizes_invalid_dimensions() {
+    use adoreka_charts_core::{ChartKind, SceneConfig, build_chart_scene};
+    use std::collections::BTreeSet;
+
+    let mut cfg = SceneConfig::default();
+    cfg.kind = ChartKind::Candlestick;
+    cfg.width = f64::NAN;
+    cfg.height = -10.0;
+    let scene = build_chart_scene(&[], &[], &BTreeSet::new(), &cfg);
+    assert!(scene.width.is_finite() && scene.width >= 120.0);
+    assert!(scene.height.is_finite() && scene.height >= 60.0);
+}
