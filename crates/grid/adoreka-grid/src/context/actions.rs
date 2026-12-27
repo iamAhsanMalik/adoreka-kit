@@ -172,10 +172,10 @@ impl DataGridContext {
         None
     }
 
-    /// Sets a custom width in pixels for `col` (clamped to `48..=2000`).
+    /// Sets a custom width in pixels for `col` (clamped to `64..=800`).
     pub fn set_column_width(&mut self, col: impl Into<Key>, px: f64) {
         if px.is_finite() {
-            self.col_widths.write().insert(col.into(), px.clamp(48.0, 2000.0));
+            self.col_widths.write().insert(col.into(), px.clamp(64.0, 800.0));
         }
     }
 

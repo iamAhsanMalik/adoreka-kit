@@ -251,7 +251,7 @@ fn render_resize_handle(
     let width_now = cur_width.unwrap_or(140.0).round().clamp(64.0, 800.0) as i32;
     let handle_id = format!("{grid_dom_id}-resize-{key}");
     let (hid_down, hid_up, hid_cancel) = (handle_id.clone(), handle_id.clone(), handle_id.clone());
-    let (key_move, key_kbd_r) = (key.clone(), key.clone());
+    let (key_down, key_move, key_kbd_r) = (key.clone(), key.clone(), key.clone());
     rsx! {
         button {
             id: "{handle_id}",
@@ -267,7 +267,8 @@ fn render_resize_handle(
             onpointerdown: move |e: PointerEvent| {
                 e.stop_propagation();
                 set_pointer_capture_by_id(&hid_down, e.data().pointer_id());
-                drag_start.set(Some((e.client_coordinates().x, cur_width.unwrap_or(140.0))));
+                let live_w = ctx.column_width(key_down.as_ref()).unwrap_or(140.0);
+                drag_start.set(Some((e.client_coordinates().x, live_w)));
             },
             onpointermove: move |e: PointerEvent| {
                 if let Some((start_x, start_w)) = *drag_start.peek() {
@@ -284,7 +285,7 @@ fn render_resize_handle(
                 drag_start.set(None);
             },
             onkeydown: move |e: KeyboardEvent| {
-                let base = cur_width.unwrap_or(140.0);
+                let base = ctx.column_width(key_kbd_r.as_ref()).unwrap_or(140.0);
                 match e.key() {
                     Key::Named(NamedKey::ArrowRight) => {
                         e.prevent_default(); e.stop_propagation();

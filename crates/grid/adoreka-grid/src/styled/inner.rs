@@ -215,7 +215,10 @@ fn render_grid_header<T: Clone + PartialEq + 'static>(
                                 sortable: col.is_sortable(),
                                 align: col.align,
                                 pinned_left_px,
-                                "{col.label}{indicator}"
+                                "{col.label}"
+                                if !indicator.is_empty() {
+                                    span { "aria-hidden": "true", "{indicator}" }
+                                }
                             }
                         }
                     }

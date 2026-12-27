@@ -257,7 +257,7 @@ impl<'c, T: Clone + 'static> LocalProvider<'c, T> {
         let Some(proj) = self.project(key) else {
             return AggValue::Empty;
         };
-        fold_nums(idx.iter().filter_map(|&i| proj(&self.rows[i]).as_f64()), agg)
+        fold_nums(idx.iter().filter_map(|&i| self.rows.get(i).and_then(|r| proj(r).as_f64())), agg)
     }
 }
 
