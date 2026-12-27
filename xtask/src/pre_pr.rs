@@ -87,6 +87,7 @@ pub fn run(root: &Path, skip_deny: bool) -> Result<(), String> {
     }
     for krate in STANDALONE_CRATES {
         run_cmd(root, &cargo, &["check", "-p", krate, "--no-default-features"], &[])?;
+        run_cmd(root, &cargo, &["check", "-p", krate, "--all-features"], &[])?;
     }
 
     println!("==> [4/8] WASM Target Checks");
@@ -240,5 +241,33 @@ fn run_cmd(root: &Path, program: &str, args: &[&str], envs: &[(&str, &str)]) -> 
         Ok(())
     } else {
         Err(format!("command `{program} {}` exited with status {status}", args.join(" ")))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{FORBIDDEN_PACKAGE_PREFIXES, STANDALONE_CRATES};
+
+    #[test]
+    fn standalone_crates_cover_all_workspace_library_crates() {
+        assert_eq!(STANDALONE_CRATES.len(), 7);
+        for expected in [
+            "adoreka-charts-core",
+            "adoreka-charts",
+            "adoreka-grid-core",
+            "adoreka-grid",
+            "adoreka-attributes",
+            "adoreka-headless",
+            "adoreka-components",
+        ] {
+            assert!(STANDALONE_CRATES.contains(&expected));
+        }
+    }
+
+    #[test]
+    fn forbidden_package_prefixes_block_repo_only_paths() {
+        for blocked in ["crates/", "xtask/", ".github/", "AGENTS.md", "scripts/"] {
+            assert!(FORBIDDEN_PACKAGE_PREFIXES.contains(&blocked));
+        }
     }
 }

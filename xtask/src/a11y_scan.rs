@@ -32,10 +32,13 @@ pub fn check_rust_a11y(root: &Path, path: &Path, raw: &str, code: &str, errors: 
 fn check_positive_tabindex(rel: &str, raw: &str, code: &str, errors: &mut Vec<String>) {
     let raw_lines: Vec<&str> = raw.lines().collect();
     for (idx, code_line) in code.lines().enumerate() {
-        if !code_line.contains("tabindex") {
+        let raw_line = raw_lines.get(idx).copied().unwrap_or("");
+        if raw_line.trim_start().starts_with("//") {
             continue;
         }
-        let raw_line = raw_lines.get(idx).copied().unwrap_or("");
+        if !code_line.contains("tabindex") && !raw_line.contains("\"tabindex\"") {
+            continue;
+        }
         if has_positive_tabindex_value(raw_line) {
             errors.push(format!(
                 "{rel}:{} sets a positive `tabindex` (> 0); use `0` or `-1` to preserve natural keyboard order (WCAG 2.4.3).",
@@ -49,7 +52,7 @@ fn has_positive_tabindex_value(line: &str) -> bool {
     let mut rest = line;
     while let Some(pos) = rest.find("tabindex") {
         let after = &rest[pos + "tabindex".len()..];
-        let trimmed = after.trim_start();
+        let trimmed = after.strip_prefix('"').unwrap_or(after).trim_start();
         if let Some(after_colon) = trimmed.strip_prefix(':') {
             let val = after_colon.trim_start().trim_start_matches('"');
             let digits: String = val.chars().take_while(char::is_ascii_digit).collect();
@@ -192,9 +195,26 @@ mod tests {
     fn flags_positive_tabindex_but_allows_zero_and_negative() {
         assert!(has_positive_tabindex_value("tabindex: \"1\","));
         assert!(has_positive_tabindex_value("tabindex: 2,"));
+        assert!(has_positive_tabindex_value("\"tabindex\": \"1\","));
+        assert!(has_positive_tabindex_value("\"tabindex\": 3,"));
+        assert!(has_positive_tabindex_value("\"tabindex\" : \"5\","));
         assert!(!has_positive_tabindex_value("tabindex: \"0\","));
+        assert!(!has_positive_tabindex_value("\"tabindex\": \"0\","));
         assert!(!has_positive_tabindex_value("tabindex: \"-1\","));
+        assert!(!has_positive_tabindex_value("\"tabindex\": \"-1\","));
         assert!(!has_positive_tabindex_value("tabindex: -1,"));
+    }
+
+    #[test]
+    fn check_positive_tabindex_catches_quoted_attribute() {
+        let mut errs = Vec::new();
+        super::check_positive_tabindex(
+            "demo.rs",
+            "rsx! { div { \"tabindex\": \"1\" } }",
+            "rsx! { div {   :   } }",
+            &mut errs,
+        );
+        assert_eq!(errs.len(), 1);
     }
 
     #[test]

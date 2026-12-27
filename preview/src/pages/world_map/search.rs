@@ -17,15 +17,17 @@ pub const COMPARE_PRESETS: &[(&str, [&str; 3])] = &[
 pub fn compare_arcs(names: &[String]) -> Vec<MapRoute> {
     let mut out = Vec::new();
     for pair in names.windows(2) {
-        if let (Some(a), Some(b)) = (country_center(&pair[0]), country_center(&pair[1])) {
+        if let (Some(a_name), Some(b_name)) = (pair.first(), pair.get(1))
+            && let (Some(a), Some(b)) = (country_center(a_name), country_center(b_name))
+        {
             out.push(
                 MapRoute::new(
-                    format!("cmp-{}-{}", pair[0], pair[1]),
-                    GeoLocation::new(&pair[0], a.lon, a.lat),
-                    GeoLocation::new(&pair[1], b.lon, b.lat),
+                    format!("cmp-{a_name}-{b_name}"),
+                    GeoLocation::new(a_name, a.lon, a.lat),
+                    GeoLocation::new(b_name, b.lon, b.lat),
                 )
                 .with_mode(RouteMode::Air)
-                .with_label(format!("{} ↔ {}", pair[0], pair[1]))
+                .with_label(format!("{a_name} ↔ {b_name}"))
                 .with_color("#38bdf8")
                 .with_weight(420.0),
             );
@@ -54,7 +56,7 @@ pub fn compare_callouts(names: &[String], arr: &HashMap<String, f64>) -> Vec<Pin
                 lat: loc.lat,
                 primary_metric: metric,
                 secondary_metric: None,
-                color: Some(colors[idx % colors.len()].to_owned()),
+                color: colors.get(idx % colors.len()).map(|c| (*c).to_owned()),
             })
         })
         .collect()
@@ -184,12 +186,12 @@ pub fn CompareTable(names: Vec<String>, arr: HashMap<String, f64>) -> Element {
     if names.is_empty() {
         return rsx! {};
     }
-    let leg = if names.len() >= 2 {
-        country_center(&names[0]).zip(country_center(&names[1])).map(|(a, b)| {
+    let leg = if let (Some(first), Some(second)) = (names.first(), names.get(1)) {
+        country_center(first).zip(country_center(second)).map(|(a, b)| {
             let km = distance_km(a.lon, a.lat, b.lon, b.lat);
             let brg = initial_bearing_deg(a.lon, a.lat, b.lon, b.lat);
             let dir = compass_direction(brg);
-            format!("{} → {}: {km:.0} km · {brg:.0}° {dir}", names[0], names[1])
+            format!("{first} → {second}: {km:.0} km · {brg:.0}° {dir}")
         })
     } else {
         None

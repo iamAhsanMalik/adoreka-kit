@@ -213,6 +213,7 @@ fn collect_workspace_rust_files(root: &Path) -> Vec<PathBuf> {
     let mut files = Vec::new();
     for dir in [
         root.join("src"),
+        root.join("tests"),
         root.join("crates"),
         root.join("preview").join("src"),
         root.join("xtask").join("src"),
