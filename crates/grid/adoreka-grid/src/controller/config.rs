@@ -32,9 +32,20 @@ pub struct HeadlessGridConfig<T: Clone + PartialEq + 'static> {
 impl<T: Clone + PartialEq + 'static> PartialEq for HeadlessGridConfig<T> {
     fn eq(&self, other: &Self) -> bool {
         Rc::ptr_eq(&self.rows, &other.rows)
-            && self.search_text.is_some() == other.search_text.is_some()
+            && std::ptr::fn_addr_eq(self.row_id, other.row_id)
+            && crate::column::opt_fn_addr_eq(self.search_text, other.search_text)
             && self.sort_keys.len() == other.sort_keys.len()
+            && self
+                .sort_keys
+                .iter()
+                .zip(&other.sort_keys)
+                .all(|((k1, f1), (k2, f2))| k1 == k2 && std::ptr::fn_addr_eq(*f1, *f2))
             && self.sort_nums.len() == other.sort_nums.len()
+            && self
+                .sort_nums
+                .iter()
+                .zip(&other.sort_nums)
+                .all(|((k1, f1), (k2, f2))| k1 == k2 && std::ptr::fn_addr_eq(*f1, *f2))
             && self.aggregates == other.aggregates
             && self.page_size == other.page_size
             && self.initial_view == other.initial_view

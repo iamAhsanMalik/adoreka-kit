@@ -108,6 +108,14 @@ impl<T: 'static> Clone for GridColumn<T> {
     }
 }
 
+pub(crate) fn opt_fn_addr_eq<T, R>(a: Option<fn(&T) -> R>, b: Option<fn(&T) -> R>) -> bool {
+    match (a, b) {
+        (Some(x), Some(y)) => std::ptr::fn_addr_eq(x, y),
+        (None, None) => true,
+        _ => false,
+    }
+}
+
 impl<T: 'static> PartialEq for GridColumn<T> {
     fn eq(&self, other: &Self) -> bool {
         let same_width = match (self.width_px, other.width_px) {
@@ -120,10 +128,11 @@ impl<T: 'static> PartialEq for GridColumn<T> {
             && self.aggregate == other.aggregate
             && self.align == other.align
             && same_width
-            && self.sort_key.is_some() == other.sort_key.is_some()
-            && self.sort_num.is_some() == other.sort_num.is_some()
-            && self.csv.is_some() == other.csv.is_some()
-            && self.edit_seed.is_some() == other.edit_seed.is_some()
+            && std::ptr::fn_addr_eq(self.render, other.render)
+            && opt_fn_addr_eq(self.sort_key, other.sort_key)
+            && opt_fn_addr_eq(self.sort_num, other.sort_num)
+            && opt_fn_addr_eq(self.csv, other.csv)
+            && opt_fn_addr_eq(self.edit_seed, other.edit_seed)
     }
 }
 

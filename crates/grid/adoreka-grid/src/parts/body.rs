@@ -60,6 +60,7 @@ impl PartialEq for VirtualBodyProps {
             && (self.viewport_height - other.viewport_height).abs() < f64::EPSILON
             && self.overscan == other.overscan
             && self.col_span == other.col_span
+            && self.render_row == other.render_row
             && self.attributes == other.attributes
     }
 }
