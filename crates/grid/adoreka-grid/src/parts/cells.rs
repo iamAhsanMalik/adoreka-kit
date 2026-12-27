@@ -164,75 +164,75 @@ pub fn EditableCell(props: EditableCellProps) -> Element {
             },
             ..props.attributes,
             if *editing.read() {
-                input {
-                    r#type: "text",
-                    "data-slot": "data-grid-cell-editor",
-                    "aria-invalid": invalid_attr,
-                    autofocus: true,
-                    value: "{draft}",
-                    oninput: move |e: FormEvent| {
-                        validation_error.set(None);
-                        draft.set(e.value());
-                    },
-                    onkeydown: move |e: KeyboardEvent| {
-                        e.stop_propagation();
-                        match e.key() {
-                            Key::Named(NamedKey::Enter) => {
-                                e.prevent_default();
-                                if *committed.peek() {
-                                    return;
-                                }
-                                let next = draft.read().clone();
-                                if let Some(v) = validate_enter
-                                    && let Err(msg) = v.call(next.clone())
-                                {
-                                    validation_error.set(Some(msg));
-                                    return;
-                                }
-                                committed.set(true);
-                                validation_error.set(None);
-                                editing.set(false);
-                                if next != orig_enter {
-                                    props.on_commit.call((rid_key.clone(), col_key_enter.clone(), next));
-                                }
-                            }
-                            Key::Named(NamedKey::Escape) => {
-                                e.prevent_default();
-                                committed.set(true);
-                                validation_error.set(None);
-                                editing.set(false);
-                            }
-                            _ => {}
-                        }
-                    },
-                    onblur: move |_| {
-                        if *editing.read() && !*committed.peek() {
-                            let next = draft.read().clone();
-                            if let Some(v) = validate_blur
-                                && let Err(msg) = v.call(next.clone())
-                            {
-                                validation_error.set(Some(msg));
-                                return;
-                            }
-                            committed.set(true);
-                            validation_error.set(None);
-                            editing.set(false);
-                            if next != orig_blur {
-                                props.on_commit.call((rid_blur.clone(), col_key_blur.clone(), next));
-                            }
-                        }
-                    },
-                }
-                if let Some(msg) = error_text {
-                    span {
-                        role: "alert",
-                        "data-slot": "data-grid-cell-error",
-                        "{msg}"
-                    }
-                }
+                {render_cell_editor(draft, editing, committed, validation_error, error_text, invalid_attr, orig_enter, orig_blur, rid_key, rid_blur, col_key_enter, col_key_blur, validate_enter, validate_blur, props.on_commit)}
             } else {
                 {props.children}
             }
+        }
+    }
+}
+
+// Inline cell editor callback groups draft/commit signals and validation hooks cleanly.
+#[allow(clippy::too_many_arguments)]
+fn render_cell_editor(
+    mut draft: Signal<String>,
+    mut editing: Signal<bool>,
+    mut committed: Signal<bool>,
+    mut validation_error: Signal<Option<String>>,
+    error_text: Option<String>,
+    invalid_attr: Option<&'static str>,
+    orig_enter: String,
+    orig_blur: String,
+    rid_key: String,
+    rid_blur: String,
+    col_key_enter: GridKey,
+    col_key_blur: GridKey,
+    validate_enter: Option<Callback<String, Result<(), String>>>,
+    validate_blur: Option<Callback<String, Result<(), String>>>,
+    on_commit: EventHandler<(String, GridKey, String)>,
+) -> Element {
+    rsx! {
+        input {
+            r#type: "text",
+            "data-slot": "data-grid-cell-editor",
+            "aria-invalid": invalid_attr,
+            autofocus: true,
+            value: "{draft}",
+            oninput: move |e: FormEvent| { validation_error.set(None); draft.set(e.value()); },
+            onkeydown: move |e: KeyboardEvent| {
+                e.stop_propagation();
+                match e.key() {
+                    Key::Named(NamedKey::Enter) => {
+                        e.prevent_default();
+                        if *committed.peek() { return; }
+                        let next = draft.read().clone();
+                        if let Some(v) = validate_enter && let Err(msg) = v.call(next.clone()) {
+                            validation_error.set(Some(msg));
+                            return;
+                        }
+                        committed.set(true); validation_error.set(None); editing.set(false);
+                        if next != orig_enter { on_commit.call((rid_key.clone(), col_key_enter.clone(), next)); }
+                    }
+                    Key::Named(NamedKey::Escape) => {
+                        e.prevent_default(); committed.set(true); validation_error.set(None); editing.set(false);
+                    }
+                    _ => {}
+                }
+            },
+            onblur: move |_| {
+                if *editing.read() && !*committed.peek() {
+                    let next = draft.read().clone();
+                    if let Some(v) = validate_blur && let Err(msg) = v.call(next.clone()) {
+                        validation_error.set(Some(msg));
+                        return;
+                    }
+                    committed.set(true); validation_error.set(None); editing.set(false);
+                    if next != orig_blur { on_commit.call((rid_blur.clone(), col_key_blur.clone(), next)); }
+                }
+            },
+        }
+        if let Some(msg) = error_text {
+            span { role: "alert", "data-slot": "data-grid-cell-error", "{msg}" }
         }
     }
 }

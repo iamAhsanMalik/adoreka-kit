@@ -37,7 +37,109 @@ pub fn ChartsEnterpriseLabPage() -> Element {
     let show_x_ref = *x_ref_on.read();
     let is_styled = *styled.read();
 
-    let (kind, series, y_scale, x_scale, y_domain, ref_lines, ref_bands, y2_fmt) = match active {
+    let (kind, series, y_scale, x_scale, y_domain, ref_lines, ref_bands, y2_fmt) =
+        lab_scenario(active, is_empty, fixed_on, show_x_ref);
+
+    let mut cfg = SceneConfig::default();
+    cfg.kind = kind;
+    cfg.y_scale = y_scale;
+    cfg.x_scale = x_scale;
+    cfg.y_domain = y_domain;
+    let empty_hidden = std::collections::BTreeSet::new();
+    let scene =
+        adoreka_kit::charts::core::scene::build_chart_scene(&series, &[], &empty_hidden, &cfg);
+    let svg_preview = to_svg_string_with_prefix(&scene, "lab-export");
+    let csv_preview = build_csv(&series);
+
+    rsx! {
+        section { id: "lab-overview", class: "dx-doc-section",
+            DocHeader {
+                eyebrow: "Charts · Interactive Lab",
+                title: "Scales, Dual Axis, Brush & Export",
+                description: "Hands-on verification for Log10 scales, ReferenceBands, dual Y-axes, drag-to-zoom brush, unsorted ISO-8601 Time scales, fixed-domain clipping, NaN/empty resilience, and pure-Rust SVG/CSV export.",
+            }
+        }
+        section { id: "lab-live", class: "dx-doc-section",
+            PreviewWindow {
+                title: "Scales & Export Stage",
+                code: LAB_CODE,
+                styled: Some(is_styled),
+                on_styled_change: Some(EventHandler::new(move |next| styled.set(next))),
+                toolbar: Some(rsx! {
+                    DemoControlGroup {
+                        label: Some("Experiment"),
+                        DemoControlButton { active: active == "log", on_click: move |()| { tab.set("log"); brush.set(None); }, label: "Log10 + Band" }
+                        DemoControlButton { active: active == "dual", on_click: move |()| { tab.set("dual"); brush.set(None); }, label: "Dual Y + Brush" }
+                        DemoControlButton { active: active == "resilience", on_click: move |()| { tab.set("resilience"); brush.set(None); }, label: "Time + Clip + Empty" }
+                    }
+                }),
+                div { class: "ak-wm-pill-row",
+                    if active == "resilience" {
+                        button { r#type: "button", class: "ak-wm-pill", "aria-pressed": if fixed_on { "true" } else { "false" }, onclick: move |_| clip_fixed.set(!fixed_on), "Fixed Domain (100–280)" }
+                        button { r#type: "button", class: "ak-wm-pill", "aria-pressed": if show_x_ref { "true" } else { "false" }, onclick: move |_| x_ref_on.set(!show_x_ref), "Vertical X-Ref" }
+                        button { r#type: "button", class: "ak-wm-pill", "aria-pressed": if is_empty { "true" } else { "false" }, onclick: move |_| empty_mode.set(!is_empty), "Empty Dataset State" }
+                    }
+                    if brush.read().is_some() {
+                        button { r#type: "button", class: "ak-wm-pill", onclick: move |_| brush.set(None), "Reset Brush" }
+                    }
+                    span { style: "font-size: 0.75rem; color: var(--kit-fg-secondary); margin-inline-start: auto;", "{selected.read()}" }
+                }
+                div { class: if is_styled { "adoreka-styled" } else { "" }, style: "width: 100%;",
+                    chart::Root {
+                        kind, y_scale, x_scale, y_domain, series, reference_lines: ref_lines,
+                        reference_bands: ref_bands, brush_enabled: active == "dual",
+                        brush_range: Some(brush),
+                        y_formatter: Some(ValueFormatter::new(format_compact_number)),
+                        y2_formatter: y2_fmt,
+                        x_axis_title: (active == "dual").then(|| "Month".to_string()),
+                        y_axis_title: (active == "dual").then(|| "Revenue ($k)".to_string()),
+                        y2_axis_title: (active == "dual").then(|| "Margin (%)".to_string()),
+                        on_select: move |ev: ChartSelectEvent| {
+                            selected.set(ev.label.map_or_else(|| "Cleared".to_owned(), |l| format!("Selected: {l}")));
+                        },
+                        chart::Header { chart::Title { "Scales & Export Lab" } chart::Legend {} }
+                        chart::Canvas {}
+                        if active == "dual" { chart::BrushSlider {} }
+                        if active == "resilience" { chart::Empty {} }
+                        chart::Tooltip {}
+                    }
+                }
+            }
+        }
+        section { id: "lab-export", class: "dx-doc-section",
+            h2 { class: "dx-h2", "Pure-Rust SVG & RFC-4180 CSV Output" }
+            div { style: "display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 0.75rem;",
+                div {
+                    h3 { class: "dx-h3", "SVG Output ({svg_preview.len()} bytes)" }
+                    pre { tabindex: "0", style: "max-height: 12rem; overflow: auto; padding: 0.75rem; border: 1px solid var(--kit-border); border-radius: 8px; background: var(--kit-surface); font-family: var(--kit-font-mono); font-size: 0.6875rem;", "{svg_preview}" }
+                }
+                div {
+                    h3 { class: "dx-h3", "CSV Output ({csv_preview.len()} bytes)" }
+                    pre { tabindex: "0", style: "max-height: 12rem; overflow: auto; padding: 0.75rem; border: 1px solid var(--kit-border); border-radius: 8px; background: var(--kit-surface); font-family: var(--kit-font-mono); font-size: 0.6875rem;", "{csv_preview}" }
+                }
+            }
+        }
+    }
+}
+
+// Tuple groups the scenario configuration for the interactive lab stage.
+#[allow(clippy::type_complexity)]
+fn lab_scenario(
+    active: &str,
+    is_empty: bool,
+    fixed_on: bool,
+    show_x_ref: bool,
+) -> (
+    ChartKind,
+    Vec<ChartSeries>,
+    YScaleKind,
+    XScaleKind,
+    ScaleDomain,
+    Vec<ReferenceLine>,
+    Vec<ReferenceBand>,
+    Option<ValueFormatter>,
+) {
+    match active {
         "dual" => (
             ChartKind::Line,
             vec![
@@ -130,97 +232,6 @@ pub fn ChartsEnterpriseLabPage() -> Element {
             vec![ReferenceBand::new(500.0, 5_000.0).with_label("Target Corridor")],
             None,
         ),
-    };
-
-    let mut cfg = SceneConfig::default();
-    cfg.kind = kind;
-    cfg.y_scale = y_scale;
-    cfg.x_scale = x_scale;
-    cfg.y_domain = y_domain;
-    let empty_hidden = std::collections::BTreeSet::new();
-    let scene =
-        adoreka_kit::charts::core::scene::build_chart_scene(&series, &[], &empty_hidden, &cfg);
-    let svg_preview = to_svg_string_with_prefix(&scene, "lab-export");
-    let csv_preview = build_csv(&series);
-
-    rsx! {
-        section { id: "lab-overview", class: "dx-doc-section",
-            DocHeader {
-                eyebrow: "Charts · Interactive Lab",
-                title: "Scales, Dual Axis, Brush & Export",
-                description: "Hands-on verification for Log10 scales, ReferenceBands, dual Y-axes, drag-to-zoom brush, unsorted ISO-8601 Time scales, fixed-domain clipping, NaN/empty resilience, and pure-Rust SVG/CSV export.",
-            }
-        }
-        section { id: "lab-live", class: "dx-doc-section",
-            PreviewWindow {
-                title: "Scales & Export Stage",
-                code: LAB_CODE,
-                styled: Some(is_styled),
-                on_styled_change: Some(EventHandler::new(move |next| styled.set(next))),
-                toolbar: Some(rsx! {
-                    DemoControlGroup {
-                        label: Some("Experiment"),
-                        DemoControlButton { active: active == "log", on_click: move |()| { tab.set("log"); brush.set(None); }, label: "Log10 + Band" }
-                        DemoControlButton { active: active == "dual", on_click: move |()| { tab.set("dual"); brush.set(None); }, label: "Dual Y + Brush" }
-                        DemoControlButton { active: active == "resilience", on_click: move |()| { tab.set("resilience"); brush.set(None); }, label: "Time + Clip + Empty" }
-                    }
-                }),
-                div { class: "ak-wm-pill-row",
-                    if active == "resilience" {
-                        button { r#type: "button", class: "ak-wm-pill", "aria-pressed": if fixed_on { "true" } else { "false" }, onclick: move |_| clip_fixed.set(!fixed_on), "Fixed Domain (100–280)" }
-                        button { r#type: "button", class: "ak-wm-pill", "aria-pressed": if show_x_ref { "true" } else { "false" }, onclick: move |_| x_ref_on.set(!show_x_ref), "Vertical X-Ref" }
-                        button { r#type: "button", class: "ak-wm-pill", "aria-pressed": if is_empty { "true" } else { "false" }, onclick: move |_| empty_mode.set(!is_empty), "Empty Dataset State" }
-                    }
-                    if brush.read().is_some() {
-                        button { r#type: "button", class: "ak-wm-pill", onclick: move |_| brush.set(None), "Reset Brush" }
-                    }
-                    span { style: "font-size: 0.75rem; color: var(--kit-fg-secondary); margin-inline-start: auto;", "{selected.read()}" }
-                }
-                div { class: if is_styled { "adoreka-styled" } else { "" }, style: "width: 100%;",
-                    chart::Root {
-                        kind,
-                        y_scale,
-                        x_scale,
-                        y_domain,
-                        series,
-                        reference_lines: ref_lines,
-                        reference_bands: ref_bands,
-                        brush_enabled: active == "dual",
-                        brush_range: Some(brush),
-                        y_formatter: Some(ValueFormatter::new(format_compact_number)),
-                        y2_formatter: y2_fmt,
-                        x_axis_title: (active == "dual").then(|| "Month".to_string()),
-                        y_axis_title: (active == "dual").then(|| "Revenue ($k)".to_string()),
-                        y2_axis_title: (active == "dual").then(|| "Margin (%)".to_string()),
-                        on_select: move |ev: ChartSelectEvent| {
-                            selected.set(ev.label.map_or_else(|| "Cleared".to_owned(), |l| format!("Selected: {l}")));
-                        },
-                        chart::Header { chart::Title { "Scales & Export Lab" } chart::Legend {} }
-                        chart::Canvas {}
-                        if active == "dual" {
-                            chart::BrushSlider {}
-                        }
-                        if active == "resilience" {
-                            chart::Empty {}
-                        }
-                        chart::Tooltip {}
-                    }
-                }
-            }
-        }
-        section { id: "lab-export", class: "dx-doc-section",
-            h2 { class: "dx-h2", "Pure-Rust SVG & RFC-4180 CSV Output" }
-            div { style: "display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 0.75rem;",
-                div {
-                    h3 { class: "dx-h3", "SVG Output ({svg_preview.len()} bytes)" }
-                    pre { tabindex: "0", style: "max-height: 12rem; overflow: auto; padding: 0.75rem; border: 1px solid var(--kit-border); border-radius: 8px; background: var(--kit-surface); font-family: var(--kit-font-mono); font-size: 0.6875rem;", "{svg_preview}" }
-                }
-                div {
-                    h3 { class: "dx-h3", "CSV Output ({csv_preview.len()} bytes)" }
-                    pre { tabindex: "0", style: "max-height: 12rem; overflow: auto; padding: 0.75rem; border: 1px solid var(--kit-border); border-radius: 8px; background: var(--kit-surface); font-family: var(--kit-font-mono); font-size: 0.6875rem;", "{csv_preview}" }
-                }
-            }
-        }
     }
 }
 

@@ -33,12 +33,12 @@ struct BenchRun {
 /// Interactive Performance Lab demonstrating LTTB downsampling & adaptive SVG/Canvas switching.
 #[component]
 pub fn ChartsPerfLabPage() -> Element {
-    let mut point_count = use_signal(|| 10_000_usize);
-    let mut renderer = use_signal(|| RendererMode::Auto);
-    let mut lttb_cap = use_signal(|| Some(500_usize));
-    let mut kind = use_signal(|| ChartKind::Area);
-    let mut series_count = use_signal(|| 1_usize);
-    let mut history = use_signal(Vec::<BenchRun>::new);
+    let point_count = use_signal(|| 10_000_usize);
+    let renderer = use_signal(|| RendererMode::Auto);
+    let lttb_cap = use_signal(|| Some(500_usize));
+    let kind = use_signal(|| ChartKind::Area);
+    let series_count = use_signal(|| 1_usize);
+    let history = use_signal(Vec::<BenchRun>::new);
     let mut styled = use_signal(|| true);
 
     let count = *point_count.read();
@@ -82,72 +82,11 @@ pub fn ChartsPerfLabPage() -> Element {
                 code: PERF_CODE,
                 styled: Some(is_styled),
                 on_styled_change: Some(EventHandler::new(move |next| styled.set(next))),
-                toolbar: Some(rsx! {
-                    DemoControlGroup {
-                        label: Some("Points/Series"),
-                        DemoControlButton { active: count == 1_000, on_click: move |()| point_count.set(1_000), label: "1K" }
-                        DemoControlButton { active: count == 10_000, on_click: move |()| point_count.set(10_000), label: "10K" }
-                        DemoControlButton { active: count == 100_000, on_click: move |()| point_count.set(100_000), label: "100K" }
-                    }
-                    DemoControlGroup {
-                        label: Some("LTTB Cap"),
-                        DemoControlButton { active: cur_cap == Some(200), on_click: move |()| lttb_cap.set(Some(200)), label: "200" }
-                        DemoControlButton { active: cur_cap == Some(500), on_click: move |()| lttb_cap.set(Some(500)), label: "500" }
-                        DemoControlButton { active: cur_cap == Some(1_000), on_click: move |()| lttb_cap.set(Some(1_000)), label: "1K" }
-                        DemoControlButton { active: cur_cap.is_none(), on_click: move |()| lttb_cap.set(None), label: "Off" }
-                    }
-                    DemoControlGroup {
-                        label: Some("Renderer"),
-                        DemoControlButton { active: cur_renderer == RendererMode::Auto, on_click: move |()| renderer.set(RendererMode::Auto), label: "Auto" }
-                        DemoControlButton { active: cur_renderer == RendererMode::Svg, on_click: move |()| renderer.set(RendererMode::Svg), label: "SVG" }
-                        DemoControlButton { active: cur_renderer == RendererMode::Canvas, on_click: move |()| renderer.set(RendererMode::Canvas), label: "Canvas2D" }
-                    }
-                }),
-                div { class: "ak-wm-pill-row",
-                    button { r#type: "button", class: "ak-wm-pill", "aria-pressed": if cur_kind == ChartKind::Area { "true" } else { "false" }, onclick: move |_| kind.set(ChartKind::Area), "Area" }
-                    button { r#type: "button", class: "ak-wm-pill", "aria-pressed": if cur_kind == ChartKind::Line { "true" } else { "false" }, onclick: move |_| kind.set(ChartKind::Line), "Line" }
-                    button { r#type: "button", class: "ak-wm-pill", "aria-pressed": if cur_kind == ChartKind::Bar { "true" } else { "false" }, onclick: move |_| kind.set(ChartKind::Bar), "Bar" }
-                    button { r#type: "button", class: "ak-wm-pill", "aria-pressed": if cur_series == 1 { "true" } else { "false" }, onclick: move |_| series_count.set(1), "1 Series" }
-                    button { r#type: "button", class: "ak-wm-pill", "aria-pressed": if cur_series == 2 { "true" } else { "false" }, onclick: move |_| series_count.set(2), "2 Series" }
-                    button { r#type: "button", class: "ak-wm-pill", "aria-pressed": if cur_series == 4 { "true" } else { "false" }, onclick: move |_| series_count.set(4), "4 Series" }
-                    button {
-                        r#type: "button",
-                        class: "ak-wm-pill",
-                        onclick: move |_| {
-                            let cap_lbl = match cur_cap {
-                                Some(200) => "200",
-                                Some(500) => "500",
-                                Some(1_000) => "1K",
-                                _ => "Off",
-                            };
-                            history.with_mut(|list| {
-                                list.insert(
-                                    0,
-                                    BenchRun {
-                                        points: total_points,
-                                        renderer: match cur_renderer {
-                                            RendererMode::Svg => "SVG",
-                                            RendererMode::Canvas => "Canvas2D",
-                                            _ => "Auto",
-                                        },
-                                        lttb_cap: cap_lbl,
-                                        kind: match cur_kind {
-                                            ChartKind::Line => "Line",
-                                            ChartKind::Bar => "Bar",
-                                            _ => "Area",
-                                        },
-                                        series: cur_series,
-                                        buckets: scene_stats.hit_buckets.len(),
-                                        ops: scene_stats.ops.len(),
-                                    },
-                                );
-                                list.truncate(8);
-                            });
-                        },
-                        "Record Snapshot"
-                    }
-                    span { style: "font-size: 0.75rem; color: var(--kit-fg-secondary); margin-inline-start: auto;", "{backend_label}" }
-                }
+                toolbar: Some(render_perf_toolbar(point_count, lttb_cap, renderer, count, cur_cap, cur_renderer)),
+                {render_perf_pills(
+                    kind, series_count, history, cur_kind, cur_series, cur_cap, cur_renderer,
+                    total_points, scene_stats.hit_buckets.len(), scene_stats.ops.len(), backend_label,
+                )}
                 div { style: "display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 0.625rem; margin-bottom: 0.75rem;",
                     MetricChip { label: "Input Points", value: format!("{total_points}") }
                     MetricChip { label: "Rendered Buckets", value: format!("{}", scene_stats.hit_buckets.len()) }
@@ -172,22 +111,96 @@ pub fn ChartsPerfLabPage() -> Element {
             }
         }
         if !runs.is_empty() {
-            section { id: "perf-history", class: "dx-doc-section",
-                h2 { class: "dx-h2", "Recorded Snapshots" }
-                div { style: "overflow-x: auto;",
-                    table { class: "kit-api-table",
-                        thead { tr { th { "Points" } th { "Series" } th { "Kind" } th { "Renderer" } th { "LTTB" } th { "Buckets" } th { "Ops" } } }
-                        tbody {
-                            for (i, r) in runs.iter().enumerate() {
-                                tr { key: "{i}",
-                                    td { "{r.points}" }
-                                    td { "{r.series}" }
-                                    td { "{r.kind}" }
-                                    td { "{r.renderer}" }
-                                    td { "{r.lttb_cap}" }
-                                    td { "{r.buckets}" }
-                                    td { "{r.ops}" }
-                                }
+            {render_perf_history(&runs)}
+        }
+    }
+}
+
+fn render_perf_toolbar(
+    mut point_count: Signal<usize>,
+    mut lttb_cap: Signal<Option<usize>>,
+    mut renderer: Signal<RendererMode>,
+    count: usize,
+    cur_cap: Option<usize>,
+    cur_renderer: RendererMode,
+) -> Element {
+    rsx! {
+        DemoControlGroup { label: Some("Points/Series"),
+            DemoControlButton { active: count == 1_000, on_click: move |()| point_count.set(1_000), label: "1K" }
+            DemoControlButton { active: count == 10_000, on_click: move |()| point_count.set(10_000), label: "10K" }
+            DemoControlButton { active: count == 100_000, on_click: move |()| point_count.set(100_000), label: "100K" }
+        }
+        DemoControlGroup { label: Some("LTTB Cap"),
+            DemoControlButton { active: cur_cap == Some(200), on_click: move |()| lttb_cap.set(Some(200)), label: "200" }
+            DemoControlButton { active: cur_cap == Some(500), on_click: move |()| lttb_cap.set(Some(500)), label: "500" }
+            DemoControlButton { active: cur_cap == Some(1_000), on_click: move |()| lttb_cap.set(Some(1_000)), label: "1K" }
+            DemoControlButton { active: cur_cap.is_none(), on_click: move |()| lttb_cap.set(None), label: "Off" }
+        }
+        DemoControlGroup { label: Some("Renderer"),
+            DemoControlButton { active: cur_renderer == RendererMode::Auto, on_click: move |()| renderer.set(RendererMode::Auto), label: "Auto" }
+            DemoControlButton { active: cur_renderer == RendererMode::Svg, on_click: move |()| renderer.set(RendererMode::Svg), label: "SVG" }
+            DemoControlButton { active: cur_renderer == RendererMode::Canvas, on_click: move |()| renderer.set(RendererMode::Canvas), label: "Canvas2D" }
+        }
+    }
+}
+
+// Helper bundles snapshot recording state and pills cleanly.
+#[allow(clippy::too_many_arguments)]
+fn render_perf_pills(
+    mut kind: Signal<ChartKind>,
+    mut series_count: Signal<usize>,
+    mut history: Signal<Vec<BenchRun>>,
+    cur_kind: ChartKind,
+    cur_series: usize,
+    cur_cap: Option<usize>,
+    cur_renderer: RendererMode,
+    total_points: usize,
+    buckets: usize,
+    ops: usize,
+    backend_label: &str,
+) -> Element {
+    rsx! {
+        div { class: "ak-wm-pill-row",
+            button { r#type: "button", class: "ak-wm-pill", "aria-pressed": if cur_kind == ChartKind::Area { "true" } else { "false" }, onclick: move |_| kind.set(ChartKind::Area), "Area" }
+            button { r#type: "button", class: "ak-wm-pill", "aria-pressed": if cur_kind == ChartKind::Line { "true" } else { "false" }, onclick: move |_| kind.set(ChartKind::Line), "Line" }
+            button { r#type: "button", class: "ak-wm-pill", "aria-pressed": if cur_kind == ChartKind::Bar { "true" } else { "false" }, onclick: move |_| kind.set(ChartKind::Bar), "Bar" }
+            button { r#type: "button", class: "ak-wm-pill", "aria-pressed": if cur_series == 1 { "true" } else { "false" }, onclick: move |_| series_count.set(1), "1 Series" }
+            button { r#type: "button", class: "ak-wm-pill", "aria-pressed": if cur_series == 2 { "true" } else { "false" }, onclick: move |_| series_count.set(2), "2 Series" }
+            button { r#type: "button", class: "ak-wm-pill", "aria-pressed": if cur_series == 4 { "true" } else { "false" }, onclick: move |_| series_count.set(4), "4 Series" }
+            button {
+                r#type: "button", class: "ak-wm-pill",
+                onclick: move |_| {
+                    let cap_lbl = match cur_cap { Some(200) => "200", Some(500) => "500", Some(1_000) => "1K", _ => "Off" };
+                    history.with_mut(|list| {
+                        list.insert(0, BenchRun {
+                            points: total_points,
+                            renderer: match cur_renderer { RendererMode::Svg => "SVG", RendererMode::Canvas => "Canvas2D", _ => "Auto" },
+                            lttb_cap: cap_lbl,
+                            kind: match cur_kind { ChartKind::Line => "Line", ChartKind::Bar => "Bar", _ => "Area" },
+                            series: cur_series, buckets, ops,
+                        });
+                        list.truncate(8);
+                    });
+                },
+                "Record Snapshot"
+            }
+            span { style: "font-size: 0.75rem; color: var(--kit-fg-secondary); margin-inline-start: auto;", "{backend_label}" }
+        }
+    }
+}
+
+fn render_perf_history(runs: &[BenchRun]) -> Element {
+    rsx! {
+        section { id: "perf-history", class: "dx-doc-section",
+            h2 { class: "dx-h2", "Recorded Snapshots" }
+            div { style: "overflow-x: auto;",
+                table { class: "kit-api-table",
+                    thead { tr { th { "Points" } th { "Series" } th { "Kind" } th { "Renderer" } th { "LTTB" } th { "Buckets" } th { "Ops" } } }
+                    tbody {
+                        for (i, r) in runs.iter().enumerate() {
+                            tr { key: "{i}",
+                                td { "{r.points}" } td { "{r.series}" } td { "{r.kind}" }
+                                td { "{r.renderer}" } td { "{r.lttb_cap}" } td { "{r.buckets}" } td { "{r.ops}" }
                             }
                         }
                     }

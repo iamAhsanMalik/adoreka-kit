@@ -144,80 +144,54 @@ fn SearchFieldShowcase() -> Element {
                 }
             }
 
-            div { style: "display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 1rem;",
-                VariantCard { title: "1. Plain (No Icon, No Filter)",
+            {render_variant_gallery()}
+        }
+    }
+}
+
+fn render_variant_gallery() -> Element {
+    rsx! {
+        div { style: "display: grid; grid-template-columns: repeat(auto-fit, minmax(260px, 1fr)); gap: 1rem;",
+            VariantCard { title: "1. Plain (No Icon, No Filter)",
+                search_field::Root { value: None, search_field::Control { search_field::Input { aria_label: "Plain search", placeholder: "Plain search box…" } } }
+            }
+            VariantCard { title: "2. Search Icon Left (IconPosition::Start)",
+                search_field::Root { value: None, icon_position: IconPosition::Start,
+                    search_field::Control { SearchIcon {} search_field::Input { aria_label: "Icon left search", placeholder: "Search…" } search_field::Shortcut { "⌘K" } }
+                }
+            }
+            VariantCard { title: "3. Search Icon Right (IconPosition::End)",
+                search_field::Root { value: None, icon_position: IconPosition::End,
+                    search_field::Control { search_field::Input { aria_label: "Icon right search", placeholder: "Search…" } SearchIcon {} }
+                }
+            }
+            VariantCard { title: "4. Filter Left · Inline",
+                search_field::Root { value: None, filter_position: FilterPosition::Start, scope_style: ScopeStyle::Inline,
+                    search_field::Control { search_field::Scope { "Docs" } SearchIcon {} search_field::Input { aria_label: "Inline filter left", placeholder: "Search docs…" } }
+                }
+            }
+            VariantCard { title: "5. Filter Right · Inline",
+                search_field::Root { value: None, filter_position: FilterPosition::End, scope_style: ScopeStyle::Inline,
+                    search_field::Control { SearchIcon {} search_field::Input { aria_label: "Inline filter right", placeholder: "Search…" } search_field::Scope { "Charts" } }
+                }
+            }
+            VariantCard { title: "6. Filter Left · Attached",
+                search_field::Root { value: None, filter_position: FilterPosition::Start, scope_style: ScopeStyle::Attached,
+                    search_field::Control { search_field::Scope { "Scope ▾" } search_field::Input { aria_label: "Attached filter left", placeholder: "Search all…" } }
+                }
+            }
+            VariantCard { title: "7. Filter Right · Attached",
+                search_field::Root { value: None, filter_position: FilterPosition::End, scope_style: ScopeStyle::Attached,
+                    search_field::Control { search_field::Input { aria_label: "Attached filter right", placeholder: "Search all…" } search_field::Scope { "Filter ▾" } }
+                }
+            }
+            VariantCard { title: "8. With Spinner & Disabled",
+                div { style: "display: flex; flex-direction: column; gap: 0.5rem;",
                     search_field::Root { value: None,
-                        search_field::Control {
-                            search_field::Input { aria_label: "Plain search", placeholder: "Plain search box…" }
-                        }
+                        search_field::Control { SearchIcon {} search_field::Input { aria_label: "Loading search", placeholder: "Indexing 105 primitives…" } search_field::Spinner { label: "Indexing" } }
                     }
-                }
-                VariantCard { title: "2. Search Icon Left (IconPosition::Start)",
-                    search_field::Root { value: None, icon_position: IconPosition::Start,
-                        search_field::Control {
-                            SearchIcon {}
-                            search_field::Input { aria_label: "Icon left search", placeholder: "Search…" }
-                            search_field::Shortcut { "⌘K" }
-                        }
-                    }
-                }
-                VariantCard { title: "3. Search Icon Right (IconPosition::End)",
-                    search_field::Root { value: None, icon_position: IconPosition::End,
-                        search_field::Control {
-                            search_field::Input { aria_label: "Icon right search", placeholder: "Search…" }
-                            SearchIcon {}
-                        }
-                    }
-                }
-                VariantCard { title: "4. Filter Left · Inline",
-                    search_field::Root { value: None, filter_position: FilterPosition::Start, scope_style: ScopeStyle::Inline,
-                        search_field::Control {
-                            search_field::Scope { "Docs" }
-                            SearchIcon {}
-                            search_field::Input { aria_label: "Inline filter left", placeholder: "Search docs…" }
-                        }
-                    }
-                }
-                VariantCard { title: "5. Filter Right · Inline",
-                    search_field::Root { value: None, filter_position: FilterPosition::End, scope_style: ScopeStyle::Inline,
-                        search_field::Control {
-                            SearchIcon {}
-                            search_field::Input { aria_label: "Inline filter right", placeholder: "Search…" }
-                            search_field::Scope { "Charts" }
-                        }
-                    }
-                }
-                VariantCard { title: "6. Filter Left · Attached",
-                    search_field::Root { value: None, filter_position: FilterPosition::Start, scope_style: ScopeStyle::Attached,
-                        search_field::Control {
-                            search_field::Scope { "Scope ▾" }
-                            search_field::Input { aria_label: "Attached filter left", placeholder: "Search all…" }
-                        }
-                    }
-                }
-                VariantCard { title: "7. Filter Right · Attached",
-                    search_field::Root { value: None, filter_position: FilterPosition::End, scope_style: ScopeStyle::Attached,
-                        search_field::Control {
-                            search_field::Input { aria_label: "Attached filter right", placeholder: "Search all…" }
-                            search_field::Scope { "Filter ▾" }
-                        }
-                    }
-                }
-                VariantCard { title: "8. With Spinner & Disabled",
-                    div { style: "display: flex; flex-direction: column; gap: 0.5rem;",
-                        search_field::Root { value: None,
-                            search_field::Control {
-                                SearchIcon {}
-                                search_field::Input { aria_label: "Loading search", placeholder: "Indexing 105 primitives…" }
-                                search_field::Spinner { label: "Indexing" }
-                            }
-                        }
-                        search_field::Root { value: None, disabled: true,
-                            search_field::Control {
-                                SearchIcon {}
-                                search_field::Input { aria_label: "Disabled search", placeholder: "Disabled search…" }
-                            }
-                        }
+                    search_field::Root { value: None, disabled: true,
+                        search_field::Control { SearchIcon {} search_field::Input { aria_label: "Disabled search", placeholder: "Disabled search…" } }
                     }
                 }
             }

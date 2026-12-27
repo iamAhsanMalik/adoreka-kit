@@ -85,60 +85,40 @@ pub fn TablePaginationBar(
                     }
                 }
             }
-            div {
-                "data-slot": "table-pagination-controls",
-                button {
-                    r#type: "button",
-                    disabled: at_start,
-                    "aria-label": "First page",
-                    "data-slot": "table-pagination-first",
-                    onclick: move |_| {
-                        if !at_start && let Some(handler) = on_page_change {
-                            handler.call(1);
-                        }
-                    },
-                    "«"
-                }
-                button {
-                    r#type: "button",
-                    disabled: at_start,
-                    "aria-label": "Previous page",
-                    "data-slot": "table-pagination-prev",
-                    onclick: move |_| {
-                        if !at_start && let Some(handler) = on_page_change {
-                            handler.call(current.saturating_sub(1).max(1));
-                        }
-                    },
-                    "‹"
-                }
-                span {
-                    "data-slot": "table-pagination-status",
-                    "Page {current} of {total_pages}"
-                }
-                button {
-                    r#type: "button",
-                    disabled: at_end,
-                    "aria-label": "Next page",
-                    "data-slot": "table-pagination-next",
-                    onclick: move |_| {
-                        if !at_end && let Some(handler) = on_page_change {
-                            handler.call((current + 1).min(total_pages));
-                        }
-                    },
-                    "›"
-                }
-                button {
-                    r#type: "button",
-                    disabled: at_end,
-                    "aria-label": "Last page",
-                    "data-slot": "table-pagination-last",
-                    onclick: move |_| {
-                        if !at_end && let Some(handler) = on_page_change {
-                            handler.call(total_pages);
-                        }
-                    },
-                    "»"
-                }
+            {render_page_controls(current, total_pages, at_start, at_end, on_page_change)}
+        }
+    }
+}
+
+fn render_page_controls(
+    current: usize,
+    total_pages: usize,
+    at_start: bool,
+    at_end: bool,
+    on_page_change: Option<EventHandler<usize>>,
+) -> Element {
+    rsx! {
+        div { "data-slot": "table-pagination-controls",
+            button {
+                r#type: "button", disabled: at_start, "aria-label": "First page",
+                "data-slot": "table-pagination-first",
+                onclick: move |_| { if !at_start && let Some(h) = on_page_change { h.call(1); } }, "«"
+            }
+            button {
+                r#type: "button", disabled: at_start, "aria-label": "Previous page",
+                "data-slot": "table-pagination-prev",
+                onclick: move |_| { if !at_start && let Some(h) = on_page_change { h.call(current.saturating_sub(1).max(1)); } }, "‹"
+            }
+            span { "data-slot": "table-pagination-status", "Page {current} of {total_pages}" }
+            button {
+                r#type: "button", disabled: at_end, "aria-label": "Next page",
+                "data-slot": "table-pagination-next",
+                onclick: move |_| { if !at_end && let Some(h) = on_page_change { h.call((current + 1).min(total_pages)); } }, "›"
+            }
+            button {
+                r#type: "button", disabled: at_end, "aria-label": "Last page",
+                "data-slot": "table-pagination-last",
+                onclick: move |_| { if !at_end && let Some(h) = on_page_change { h.call(total_pages); } }, "»"
             }
         }
     }

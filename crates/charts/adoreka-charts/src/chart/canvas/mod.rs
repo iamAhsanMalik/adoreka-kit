@@ -25,6 +25,7 @@ pub fn Canvas(
     /// Optional custom SVG annotation elements rendered on top of the chart inside the `<svg>`.
     #[props(default)]
     children: Option<Element>,
+    #[props(extends = GlobalAttributes)] attributes: Vec<Attribute>,
 ) -> Element {
     let ctx = use_chart();
     let scene = Rc::clone(&ctx.scene.read());
@@ -40,34 +41,17 @@ pub fn Canvas(
     let sid = ctx.surface_id.read().clone();
     let surface_rect = use_signal(|| None::<(f64, f64, f64, f64)>);
     let mut mounted_surface = use_signal(|| None::<Rc<MountedData>>);
-    let mut brush_anchor = use_signal(|| None::<(f64, usize)>);
-    let mut pan_anchor = use_signal(|| None::<(f64, usize, usize)>);
-    let mut did_brush_drag = use_signal(|| false);
+    let brush_anchor = use_signal(|| None::<(f64, usize)>);
+    let pan_anchor = use_signal(|| None::<(f64, usize, usize)>);
+    let did_brush_drag = use_signal(|| false);
 
     #[cfg(all(target_arch = "wasm32", feature = "canvas"))]
     let canvas_handles = render_effect::use_canvas_render_effect(ctx);
 
     let input =
         events::CanvasInputState { ctx, surface_rect, brush_anchor, pan_anchor, did_brush_drag };
-    let on_key_down = move |evt: KeyboardEvent| events::handle_keydown(&evt, input);
-    let on_wheel = move |evt: WheelEvent| events::handle_wheel(&evt, input);
-    let on_pointer_down = move |evt: PointerEvent| events::handle_pointer_down(&evt, input);
-    let on_pointer_move = move |evt: PointerEvent| events::handle_pointer_move(&evt, input);
-    let on_pointer_up = move |evt: PointerEvent| events::handle_pointer_up(&evt, input);
-    let on_click = move |evt: MouseEvent| events::handle_click(&evt, input);
-    let on_pointer_leave = move |_| {
-        brush_anchor.set(None);
-        pan_anchor.set(None);
-        did_brush_drag.set(false);
-        let mut c = ctx;
-        if c.brush_preview.peek().is_some() {
-            c.brush_preview.set(None);
-        }
-        if c.hover_bucket.peek().is_some() {
-            c.set_hover(None);
-        }
-    };
-    let on_pointer_cancel = on_pointer_leave;
+    let on_pointer_leave =
+        move |_| clear_pointer_state(ctx, brush_anchor, pan_anchor, did_brush_drag);
     let on_double_click = move |_| {
         if *ctx.brush_enabled.peek() {
             let mut c = ctx;
@@ -79,7 +63,6 @@ pub fn Canvas(
             events::refresh_surface_rect(&data, surface_rect).await;
         }
     };
-
     let view_box = format!("0 0 {} {}", scene.width, scene.height);
     let resolved_label = aria_label.unwrap_or_else(|| {
         format!(
@@ -87,19 +70,11 @@ pub fn Canvas(
             ctx.kind.read().as_str()
         )
     });
-    let cid_str = ctx.canvas_element_id();
     let table_id = ctx.a11y_table_element_id();
-    let title_id = ctx.title_element_id();
-    let labelled_by = (*ctx.has_title.read()).then_some(title_id.as_str());
     let cursor_css = if is_brushable { "crosshair" } else { "pointer" };
     let touch_css = if is_brushable { "touch-action:none;" } else { "" };
-    let canvas_style = format!(
-        "display:block;width:100%;height:auto;aspect-ratio:{} / {};cursor:{cursor_css};user-select:none;{touch_css}",
-        scene.width, scene.height
-    );
-    let svg_style = format!(
-        "display:block;width:100%;height:auto;cursor:{cursor_css};user-select:none;{touch_css}"
-    );
+    let described_by = (!scene.hit_buckets.is_empty()).then_some(table_id.as_str());
+    let labelled_by = (*ctx.has_title.read()).then_some(ctx.title_element_id());
 
     rsx! {
         div {
@@ -107,18 +82,13 @@ pub fn Canvas(
             "data-has-selection": if has_selection { "true" } else { "false" },
             style: "position:relative;",
             class: "{class}",
+            ..attributes,
             if is_canvas {
                 canvas {
-                    id: "{cid_str}",
-                    "data-chart-canvas": "",
-                    "data-renderer": "canvas",
-                    tabindex: "0",
-                    role: "group",
-                    "aria-roledescription": "interactive chart",
-                    "aria-label": "{resolved_label}",
-                    "aria-labelledby": labelled_by,
-                    "aria-describedby": if scene.hit_buckets.is_empty() { None } else { Some(table_id.as_str()) },
-                    style: "{canvas_style}",
+                    id: "{ctx.canvas_element_id()}", "data-chart-canvas": "", "data-renderer": "canvas",
+                    tabindex: "0", role: "group", "aria-roledescription": "interactive chart",
+                    "aria-label": "{resolved_label}", "aria-labelledby": labelled_by, "aria-describedby": described_by,
+                    style: format!("display:block;width:100%;height:auto;aspect-ratio:{} / {};cursor:{cursor_css};user-select:none;{touch_css}", scene.width, scene.height),
                     onmounted: move |evt| {
                         #[cfg(all(target_arch = "wasm32", feature = "canvas"))]
                         let mount_handles = canvas_handles.clone();
@@ -132,76 +102,59 @@ pub fn Canvas(
                             mount_handles.draw_initial(&mount_cid, ctx);
                         }
                     },
-                    onpointerenter: on_pointer_enter,
-                    onpointermove: on_pointer_move,
-                    onpointerdown: on_pointer_down,
-                    onpointerup: on_pointer_up,
-                    onpointercancel: on_pointer_cancel,
-                    onclick: on_click,
-                    ondoubleclick: on_double_click,
-                    onpointerleave: on_pointer_leave,
-                    onwheel: on_wheel,
-                    onkeydown: on_key_down,
+                    onpointerenter: on_pointer_enter, onpointermove: move |e| events::handle_pointer_move(&e, input),
+                    onpointerdown: move |e| events::handle_pointer_down(&e, input), onpointerup: move |e| events::handle_pointer_up(&e, input),
+                    onpointercancel: on_pointer_leave, onclick: move |e| events::handle_click(&e, input),
+                    ondoubleclick: on_double_click, onpointerleave: on_pointer_leave,
+                    onwheel: move |e| events::handle_wheel(&e, input), onkeydown: move |e| events::handle_keydown(&e, input),
                 }
                 svg {
-                    "data-chart-overlay-svg": "",
-                    "aria-hidden": "true",
-                    view_box: "{view_box}",
-                    width: "{scene.width}",
-                    height: "{scene.height}",
+                    "data-chart-overlay-svg": "", "aria-hidden": "true",
+                    view_box: "{view_box}", width: "{scene.width}", height: "{scene.height}",
                     style: "position:absolute;inset:0;width:100%;height:100%;pointer-events:none;",
                     ChartHoverOverlay {}
-                    if let Some(annotations) = children {
-                        {annotations}
-                    }
+                    if let Some(annotations) = children { {annotations} }
                 }
             } else {
                 svg {
-                    "data-chart-canvas": "",
-                    "data-renderer": "svg",
-                    tabindex: "0",
-                    role: "group",
+                    "data-chart-canvas": "", "data-renderer": "svg", tabindex: "0", role: "group",
                     "aria-roledescription": "interactive chart",
-                    "aria-label": "{resolved_label}",
-                    "aria-labelledby": labelled_by,
-                    "aria-describedby": if scene.hit_buckets.is_empty() { None } else { Some(table_id.as_str()) },
-                    view_box: "{view_box}",
-                    width: "{scene.width}",
-                    height: "{scene.height}",
-                    style: "{svg_style}",
+                    "aria-label": "{resolved_label}", "aria-labelledby": labelled_by, "aria-describedby": described_by,
+                    view_box: "{view_box}", width: "{scene.width}", height: "{scene.height}",
+                    style: format!("display:block;width:100%;height:auto;cursor:{cursor_css};user-select:none;{touch_css}"),
                     onmounted: move |evt| async move {
                         let data = evt.data();
                         mounted_surface.set(Some(data.clone()));
                         events::refresh_surface_rect(&data, surface_rect).await;
                     },
-                    onpointerenter: on_pointer_enter,
-                    onpointermove: on_pointer_move,
-                    onpointerdown: on_pointer_down,
-                    onpointerup: on_pointer_up,
-                    onpointercancel: on_pointer_cancel,
-                    onclick: on_click,
-                    ondoubleclick: on_double_click,
-                    onpointerleave: on_pointer_leave,
-                    onwheel: on_wheel,
-                    onkeydown: on_key_down,
-
-                    SvgSceneLayer {
-                        scene: SceneProp(Rc::clone(&scene)),
-                        sid,
-                        has_selection,
-                    }
+                    onpointerenter: on_pointer_enter, onpointermove: move |e| events::handle_pointer_move(&e, input),
+                    onpointerdown: move |e| events::handle_pointer_down(&e, input), onpointerup: move |e| events::handle_pointer_up(&e, input),
+                    onpointercancel: on_pointer_leave, onclick: move |e| events::handle_click(&e, input),
+                    ondoubleclick: on_double_click, onpointerleave: on_pointer_leave,
+                    onwheel: move |e| events::handle_wheel(&e, input), onkeydown: move |e| events::handle_keydown(&e, input),
+                    SvgSceneLayer { scene: SceneProp(Rc::clone(&scene)), sid, has_selection }
                     ChartHoverOverlay {}
-                    if let Some(annotations) = children {
-                        {annotations}
-                    }
+                    if let Some(annotations) = children { {annotations} }
                 }
             }
-
-            ChartA11yTable {
-                scene: SceneProp(a11y_scene),
-                table_id,
-                caption: resolved_label,
-            }
+            ChartA11yTable { scene: SceneProp(a11y_scene), table_id, caption: resolved_label }
         }
+    }
+}
+
+fn clear_pointer_state(
+    mut ctx: crate::chart::context::ChartContext,
+    mut brush_anchor: Signal<Option<(f64, usize)>>,
+    mut pan_anchor: Signal<Option<(f64, usize, usize)>>,
+    mut did_brush_drag: Signal<bool>,
+) {
+    brush_anchor.set(None);
+    pan_anchor.set(None);
+    did_brush_drag.set(false);
+    if ctx.brush_preview.peek().is_some() {
+        ctx.brush_preview.set(None);
+    }
+    if ctx.hover_bucket.peek().is_some() {
+        ctx.set_hover(None);
     }
 }

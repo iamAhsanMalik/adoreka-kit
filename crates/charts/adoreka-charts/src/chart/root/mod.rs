@@ -3,25 +3,25 @@
 //! uncontrolled selection/brush/hidden state, optional `ResizeObserver` responsive sizing,
 //! deterministic hydration-safe instance IDs, and bucket-isolated hover state.
 
+mod provide;
 mod reconcile;
 mod resize;
+mod scene_build;
 #[cfg(test)]
 mod tests;
 
 use std::collections::BTreeSet;
-use std::rc::Rc;
 
 use adoreka_charts_core::{
-    Candle, CandleStyle, CategoricalSeries, ChartData, ChartKind, ChartSeries, CurveKind,
-    DEFAULT_PALETTE, DownsampleMode, JoinDuplicatePolicy, NumericSeries, ReferenceBand,
-    ReferenceLine, RendererMode, ScaleDomain, SceneConfig, SceneWarning, TooltipIndicator,
-    TooltipMode, ValueFormatter, XScaleKind, YScaleKind, build_chart_scene, build_chart_scene_data,
+    Candle, CandleStyle, CategoricalSeries, ChartKind, ChartSeries, CurveKind, DownsampleMode,
+    JoinDuplicatePolicy, NumericSeries, ReferenceBand, ReferenceLine, RendererMode, ScaleDomain,
+    SceneWarning, TooltipIndicator, TooltipMode, ValueFormatter, XScaleKind, YScaleKind,
 };
 use dioxus::prelude::*;
 
 use crate::chart::context::{
-    BrushAnchorState, ChartBrushEvent, ChartContext, ChartHoverEvent, ChartSelectEvent,
-    ChartSyncContext, HoverBucketState,
+    BrushAnchorState, ChartBrushEvent, ChartHoverEvent, ChartSelectEvent, ChartSyncContext,
+    HoverBucketState,
 };
 
 /// Synchronizes hover highlights across multiple sibling `chart::Root` instances.
@@ -46,6 +46,7 @@ pub fn SyncGroup(#[props(default = true)] enabled: ReadSignal<bool>, children: E
 /// Headless root container for any chart. Compiles `Rc<SceneIr>` inside `use_memo` driven
 /// directly by `ReadSignal` props so pointer hover and keyboard navigation never recompute or
 /// deep-clone chart geometry.
+// Root exposes the full declarative chart API; extracting a builder keeps `Root` readable.
 #[component]
 pub fn Root(
     /// Optional explicit instance ID used to scope `<defs>` IDs, `<canvas>` IDs, and ARIA links.
@@ -131,6 +132,7 @@ pub fn Root(
     #[props(default = true)] show_tooltip_total: ReadSignal<bool>,
     #[props(default = false)] hide_tooltip_label: ReadSignal<bool>,
     #[props(default)] class: String,
+    #[props(extends = GlobalAttributes)] attributes: Vec<Attribute>,
     children: Element,
 ) -> Element {
     let resolved_id =
@@ -155,137 +157,65 @@ pub fn Root(
     let sync = try_use_context::<ChartSyncContext>();
 
     let measured_width = resize::use_responsive_width(&resolved_id, responsive);
-
-    let scene = use_memo(move || {
-        let pal = palette.read();
-        let resolved_palette = if pal.is_empty() {
-            DEFAULT_PALETTE.iter().map(|s| (*s).to_string()).collect::<Vec<_>>()
-        } else {
-            pal.clone()
-        };
-        let chart_kind = *kind.read();
-        let eff_w = if *responsive.read() {
-            (*measured_width.read()).unwrap_or_else(|| *width.read())
-        } else {
-            *width.read()
-        };
-        let mut cfg = SceneConfig::new(chart_kind)
-            .with_curve(*curve.read())
-            .with_size(eff_w, *height.read())
-            .with_show_grid(*show_grid.read())
-            .with_show_axes(*show_axes.read())
-            .with_show_labels(*show_values.read())
-            .with_show_dots(*show_dots.read())
-            .with_inner_radius(*inner_radius.read())
-            .with_center_label(center_label.read().clone())
-            .with_center_sublabel(center_sublabel.read().clone())
-            .with_radial_semi(*radial_semi.read())
-            .with_max_points(*max_points.read())
-            .with_downsample_mode(*downsample_mode.read())
-            .with_palette(resolved_palette)
-            .with_x_scale(*x_scale.read())
-            .with_x_domain(*x_domain.read())
-            .with_x_formatter(x_formatter.read().clone())
-            .with_brush_range(*brush_sig.read())
-            .with_y_scale(*y_scale.read())
-            .with_y_domain(*y_domain.read())
-            .with_y_tick_count(*y_tick_count.read())
-            .with_y_formatter(y_formatter.read().clone())
-            .with_y2_scale(*y2_scale.read())
-            .with_y2_domain(*y2_domain.read())
-            .with_y2_formatter(y2_formatter.read().clone())
-            .with_reference_lines(reference_lines.read().clone())
-            .with_reference_bands(reference_bands.read().clone())
-            .with_join_by_label(*join_by_label.read())
-            .with_join_duplicate_policy(*join_duplicate_policy.read())
-            .with_candle_style(*candle_style.read())
-            .with_candle_volumes(candle_volumes.read().clone())
-            .with_waterfall_totals(waterfall_totals.read().iter().copied());
-        if let Some(t) = x_axis_title.read().clone() {
-            cfg = cfg.with_x_axis_title(t);
-        }
-        if let Some(t) = y_axis_title.read().clone() {
-            cfg = cfg.with_y_axis_title(t);
-        }
-        if let Some(t) = y2_axis_title.read().clone() {
-            cfg = cfg.with_y2_axis_title(t);
-        }
-
-        let hidden = hidden_sig.read();
-        if chart_kind == ChartKind::Candlestick {
-            return Rc::new(build_chart_scene(&series.read(), &candles.read(), &hidden, &cfg));
-        }
-        let num = numeric_series.read();
-        if !num.is_empty() {
-            return Rc::new(build_chart_scene_data(ChartData::NumericOwned(&num), &hidden, &cfg));
-        }
-        let cat = categorical_series.read();
-        if !cat.is_empty() {
-            return Rc::new(build_chart_scene_data(
-                ChartData::CategoricalOwned(&cat),
-                &hidden,
-                &cfg,
-            ));
-        }
-        Rc::new(build_chart_scene(&series.read(), &[], &hidden, &cfg))
-    });
-
-    let mut reconcile_handles = reconcile::ReconcileHandles {
+    let inputs = scene_build::SceneInputs {
         kind,
+        curve,
+        width,
+        height,
+        responsive,
+        measured_width,
+        show_grid,
+        show_axes,
+        show_values,
+        show_dots,
+        inner_radius,
+        center_label,
+        center_sublabel,
+        radial_semi,
+        max_points,
+        downsample_mode,
+        palette,
         x_scale,
+        x_domain,
+        x_formatter,
+        brush_sig,
+        y_scale,
+        y_domain,
+        y_tick_count,
+        y_formatter,
+        y2_scale,
+        y2_domain,
+        y2_formatter,
+        x_axis_title,
+        y_axis_title,
+        y2_axis_title,
+        reference_lines,
+        reference_bands,
         join_by_label,
         join_duplicate_policy,
+        candle_style,
+        candle_volumes,
+        waterfall_totals,
         series,
         numeric_series,
         categorical_series,
         candles,
         hidden_sig,
-        scene,
-        prev_kind,
-        prev_warnings,
+    };
+    let ctx = provide::provide_root_ctx(
+        surface_id,
+        &inputs,
+        renderer,
+        canvas_threshold,
+        has_title,
         hover_bucket,
         hover_pointer,
         selected_sig,
         selected_label,
         last_applied_selected,
-        brush_sig,
-        brush_anchor,
-        last_applied_brush,
-        brush_preview,
-        on_warnings,
-        on_brush,
-        on_select,
-    };
-    use_effect(move || {
-        reconcile_handles.run_step();
-    });
-
-    let ctx = use_context_provider(|| ChartContext {
-        surface_id: surface_id.into(),
-        kind,
-        curve,
-        renderer,
-        canvas_threshold,
-        palette,
-        scene,
-        series,
-        numeric_series,
-        categorical_series,
-        candles,
-        x_scale,
-        join_by_label,
-        join_duplicate_policy,
-        has_title,
-        hidden_series: hidden_sig,
-        hover_bucket,
-        hover_pointer,
-        selected_bucket: selected_sig,
-        selected_label,
-        last_applied_selected,
         on_hover,
         on_select,
         brush_enabled,
-        brush_range: brush_sig,
         brush_anchor,
         last_applied_brush,
         brush_preview,
@@ -296,7 +226,10 @@ pub fn Root(
         hide_tooltip_label,
         show_callouts,
         sync,
-    });
+        prev_kind,
+        prev_warnings,
+        on_warnings,
+    );
 
     let renderer_label = ctx.active_renderer();
     let has_selection = ctx.has_valid_selection();
@@ -315,6 +248,7 @@ pub fn Root(
             "data-tooltip-mode": tooltip_mode.read().as_str(),
             "data-has-selection": if has_selection { "true" } else { "false" },
             "data-zoomed": if is_zoomed { "true" } else { "false" },
+            ..attributes,
             {children}
         }
     }

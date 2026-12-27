@@ -27,9 +27,9 @@ use self::search::{CompareTable, SearchCompareBar, compare_arcs, compare_callout
 /// Interactive `WorldMap` page covering all 5 flagship scenarios.
 #[component]
 pub fn ChartsWorldMapPage() -> Element {
-    let mut scenario = use_signal(|| "search");
-    let mut projection = use_signal(|| MapProjection::Globe);
-    let mut renderer = use_signal(|| RendererMode::Svg);
+    let scenario = use_signal(|| "search");
+    let projection = use_signal(|| MapProjection::Globe);
+    let renderer = use_signal(|| RendererMode::Svg);
     let scale_mode = use_signal(|| ChoroplethScale::Log);
     let status_filter = use_signal(|| None::<MarkerStatus>);
     let route_mode = use_signal(|| None::<RouteMode>);
@@ -91,26 +91,7 @@ pub fn ChartsWorldMapPage() -> Element {
                 headless_code: Some(headless_code),
                 styled: Some(is_styled),
                 on_styled_change: Some(EventHandler::new(move |next| styled.set(next))),
-                toolbar: Some(rsx! {
-                    DemoControlGroup {
-                        label: Some("Scenario"),
-                        DemoControlButton { active: active == "search", on_click: move |()| scenario.set("search"), label: "Search & Compare" }
-                        DemoControlButton { active: active == "choropleth", on_click: move |()| scenario.set("choropleth"), label: "Choropleth" }
-                        DemoControlButton { active: active == "markers", on_click: move |()| scenario.set("markers"), label: "Markers" }
-                        DemoControlButton { active: active == "routes", on_click: move |()| scenario.set("routes"), label: "Routes" }
-                        DemoControlButton { active: active == "regions", on_click: move |()| scenario.set("regions"), label: "Regions" }
-                    }
-                    DemoControlGroup {
-                        label: Some("Projection"),
-                        DemoControlButton { active: !is_flat, on_click: move |()| projection.set(MapProjection::Globe), label: "3D Globe" }
-                        DemoControlButton { active: is_flat, on_click: move |()| projection.set(MapProjection::Flat), label: "2D Flat" }
-                    }
-                    DemoControlGroup {
-                        label: Some("Renderer"),
-                        DemoControlButton { active: cur_renderer == RendererMode::Svg, on_click: move |()| renderer.set(RendererMode::Svg), label: "SVG" }
-                        DemoControlButton { active: cur_renderer == RendererMode::Canvas, on_click: move |()| renderer.set(RendererMode::Canvas), label: "Canvas2D" }
-                    }
-                }),
+                toolbar: Some(render_wm_toolbar(scenario, projection, renderer, active, is_flat, cur_renderer)),
                 ScenarioControls { active, scale_mode, status_filter, route_mode, route_animated, show_labels, wheel_zoom }
                 div { class: if is_styled { "adoreka-styled" } else { "" }, style: "width: 100%;",
                     world_map::Root {
@@ -146,6 +127,33 @@ pub fn ChartsWorldMapPage() -> Element {
             }
         }
         WorldMapReferenceSections {}
+    }
+}
+
+fn render_wm_toolbar(
+    mut scenario: Signal<&'static str>,
+    mut projection: Signal<MapProjection>,
+    mut renderer: Signal<RendererMode>,
+    active: &'static str,
+    is_flat: bool,
+    cur_renderer: RendererMode,
+) -> Element {
+    rsx! {
+        DemoControlGroup { label: Some("Scenario"),
+            DemoControlButton { active: active == "search", on_click: move |()| scenario.set("search"), label: "Search & Compare" }
+            DemoControlButton { active: active == "choropleth", on_click: move |()| scenario.set("choropleth"), label: "Choropleth" }
+            DemoControlButton { active: active == "markers", on_click: move |()| scenario.set("markers"), label: "Markers" }
+            DemoControlButton { active: active == "routes", on_click: move |()| scenario.set("routes"), label: "Routes" }
+            DemoControlButton { active: active == "regions", on_click: move |()| scenario.set("regions"), label: "Regions" }
+        }
+        DemoControlGroup { label: Some("Projection"),
+            DemoControlButton { active: !is_flat, on_click: move |()| projection.set(MapProjection::Globe), label: "3D Globe" }
+            DemoControlButton { active: is_flat, on_click: move |()| projection.set(MapProjection::Flat), label: "2D Flat" }
+        }
+        DemoControlGroup { label: Some("Renderer"),
+            DemoControlButton { active: cur_renderer == RendererMode::Svg, on_click: move |()| renderer.set(RendererMode::Svg), label: "SVG" }
+            DemoControlButton { active: cur_renderer == RendererMode::Canvas, on_click: move |()| renderer.set(RendererMode::Canvas), label: "Canvas2D" }
+        }
     }
 }
 

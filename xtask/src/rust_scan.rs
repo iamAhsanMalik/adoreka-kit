@@ -3,7 +3,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use crate::{a11y_scan, lexer};
+use crate::{a11y_scan, component_scan, lexer};
 
 const MAX_LINES: usize = 350;
 const MAX_CHARTS_PER_PAGE: usize = 3;
@@ -28,17 +28,13 @@ pub fn check_rust_file(
 ) {
     let rel = display_rel(root, path);
     let Ok(bytes) = fs::read(path) else {
-        errors.push(format!("Unable to read {rel}"));
-        return;
+        return errors.push(format!("Unable to read {rel}"));
     };
     if bytes.contains(&b'\r') {
-        errors.push(format!(
-            "{rel} contains CRLF (\\r\\n) line endings (conflicts with rustfmt `newline_style = \"Unix\"`)."
-        ));
+        errors.push(format!("{rel} contains CRLF (\\r\\n) line endings (expected Unix LF)."));
     }
     let Ok(raw) = String::from_utf8(bytes) else {
-        errors.push(format!("{rel} is not valid UTF-8."));
-        return;
+        return errors.push(format!("{rel} is not valid UTF-8."));
     };
 
     let raw_lines: Vec<&str> = raw.lines().collect();
@@ -48,6 +44,9 @@ pub fn check_rust_file(
     check_forbidden_patterns(&rel, &code, errors);
     check_file_line_cap(&rel, &raw_lines, errors, notes);
     check_clippy_attributes(&rel, &raw_lines, &code_lines, errors);
+    if !rel.contains("/tests/") && !rel.starts_with("tests/") {
+        component_scan::check_component_line_cap(&rel, &raw_lines, &code_lines, errors);
+    }
     a11y_scan::check_rust_a11y(root, path, &raw, &code, errors);
 }
 

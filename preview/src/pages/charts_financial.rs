@@ -10,15 +10,15 @@ use crate::docs_components::ChartReferenceSections;
 /// Financial Candlestick & OHLC Bar documentation page.
 #[component]
 pub fn ChartsFinancialPage() -> Element {
-    let mut preset = use_signal(|| "1m");
-    let mut ohlc = use_signal(|| false);
+    let preset = use_signal(|| "1m");
+    let ohlc = use_signal(|| false);
     let mut ha_mode = use_signal(|| false);
     let mut show_volume = use_signal(|| true);
     let mut show_sma = use_signal(|| false);
     let mut show_ema = use_signal(|| false);
     let mut show_bb = use_signal(|| false);
     let mut show_sr = use_signal(|| false);
-    let mut renderer = use_signal(|| RendererMode::Auto);
+    let renderer = use_signal(|| RendererMode::Auto);
     let mut brush_range = use_signal(|| None::<(usize, usize)>);
     let mut readout = use_signal(|| "Click a candle to inspect".to_owned());
     let mut styled = use_signal(|| true);
@@ -73,25 +73,7 @@ pub fn ChartsFinancialPage() -> Element {
                 headless_code: Some(headless_code),
                 styled: Some(is_styled),
                 on_styled_change: Some(EventHandler::new(move |next| styled.set(next))),
-                toolbar: Some(rsx! {
-                    DemoControlGroup {
-                        label: Some("Dataset"),
-                        DemoControlButton { active: cur_preset == "1w", on_click: move |()| { preset.set("1w"); brush_range.set(None); }, label: "1W" }
-                        DemoControlButton { active: cur_preset == "1m", on_click: move |()| { preset.set("1m"); brush_range.set(None); }, label: "1M (20d)" }
-                        DemoControlButton { active: cur_preset == "vol", on_click: move |()| { preset.set("vol"); brush_range.set(None); }, label: "Volatile" }
-                    }
-                    DemoControlGroup {
-                        label: Some("Style"),
-                        DemoControlButton { active: !is_ohlc, on_click: move |()| ohlc.set(false), label: "Candlestick" }
-                        DemoControlButton { active: is_ohlc, on_click: move |()| ohlc.set(true), label: "OHLC Bar" }
-                    }
-                    DemoControlGroup {
-                        label: Some("Renderer"),
-                        DemoControlButton { active: cur_renderer == RendererMode::Auto, on_click: move |()| renderer.set(RendererMode::Auto), label: "Auto" }
-                        DemoControlButton { active: cur_renderer == RendererMode::Svg, on_click: move |()| renderer.set(RendererMode::Svg), label: "SVG" }
-                        DemoControlButton { active: cur_renderer == RendererMode::Canvas, on_click: move |()| renderer.set(RendererMode::Canvas), label: "Canvas2D" }
-                    }
-                }),
+                toolbar: Some(render_financial_toolbar(preset, ohlc, renderer, brush_range, cur_preset, is_ohlc, cur_renderer)),
                 div { class: "ak-wm-pill-row", role: "group", "aria-label": "Financial indicators",
                     button { r#type: "button", class: "ak-wm-pill", "aria-pressed": if is_ha { "true" } else { "false" }, onclick: move |_| ha_mode.set(!is_ha), "Heikin-Ashi" }
                     button { r#type: "button", class: "ak-wm-pill", "aria-pressed": if vol_on { "true" } else { "false" }, onclick: move |_| show_volume.set(!vol_on), "Volume Pane" }
@@ -135,6 +117,33 @@ pub fn ChartsFinancialPage() -> Element {
         }
 
         ChartReferenceSections {}
+    }
+}
+
+fn render_financial_toolbar(
+    mut preset: Signal<&'static str>,
+    mut ohlc: Signal<bool>,
+    mut renderer: Signal<RendererMode>,
+    mut brush_range: Signal<Option<(usize, usize)>>,
+    cur_preset: &'static str,
+    is_ohlc: bool,
+    cur_renderer: RendererMode,
+) -> Element {
+    rsx! {
+        DemoControlGroup { label: Some("Dataset"),
+            DemoControlButton { active: cur_preset == "1w", on_click: move |()| { preset.set("1w"); brush_range.set(None); }, label: "1W" }
+            DemoControlButton { active: cur_preset == "1m", on_click: move |()| { preset.set("1m"); brush_range.set(None); }, label: "1M (20d)" }
+            DemoControlButton { active: cur_preset == "vol", on_click: move |()| { preset.set("vol"); brush_range.set(None); }, label: "Volatile" }
+        }
+        DemoControlGroup { label: Some("Style"),
+            DemoControlButton { active: !is_ohlc, on_click: move |()| ohlc.set(false), label: "Candlestick" }
+            DemoControlButton { active: is_ohlc, on_click: move |()| ohlc.set(true), label: "OHLC Bar" }
+        }
+        DemoControlGroup { label: Some("Renderer"),
+            DemoControlButton { active: cur_renderer == RendererMode::Auto, on_click: move |()| renderer.set(RendererMode::Auto), label: "Auto" }
+            DemoControlButton { active: cur_renderer == RendererMode::Svg, on_click: move |()| renderer.set(RendererMode::Svg), label: "SVG" }
+            DemoControlButton { active: cur_renderer == RendererMode::Canvas, on_click: move |()| renderer.set(RendererMode::Canvas), label: "Canvas2D" }
+        }
     }
 }
 

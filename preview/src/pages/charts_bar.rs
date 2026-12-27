@@ -12,13 +12,13 @@ use crate::docs_components::ChartReferenceSections;
 pub fn ChartsBarPage() -> Element {
     let mut mode = use_signal(|| "grouped");
     let mut renderer = use_signal(|| RendererMode::Auto);
-    let mut log_scale = use_signal(|| false);
-    let mut show_ref = use_signal(|| false);
-    let mut h_metric = use_signal(|| "arr");
-    let mut h_asc = use_signal(|| false);
-    let mut neg_stack = use_signal(|| false);
-    let mut scenario = use_signal(|| "actual");
-    let mut subtotal_on = use_signal(|| true);
+    let log_scale = use_signal(|| false);
+    let show_ref = use_signal(|| false);
+    let h_metric = use_signal(|| "arr");
+    let h_asc = use_signal(|| false);
+    let neg_stack = use_signal(|| false);
+    let scenario = use_signal(|| "actual");
+    let subtotal_on = use_signal(|| true);
     let mut readout = use_signal(|| "Click any bar to inspect".to_owned());
     let mut styled = use_signal(|| true);
 
@@ -95,26 +95,7 @@ pub fn ChartsBarPage() -> Element {
                         DemoControlButton { active: cur_renderer == RendererMode::Canvas, on_click: move |()| renderer.set(RendererMode::Canvas), label: "Canvas2D" }
                     }
                 }),
-                div { class: "ak-wm-pill-row", role: "group", "aria-label": "Bar variant options",
-                    if kind == ChartKind::Bar {
-                        button { r#type: "button", class: "ak-wm-pill", "aria-pressed": if use_log { "true" } else { "false" }, onclick: move |_| log_scale.set(!use_log), "Log10 Scale" }
-                        button { r#type: "button", class: "ak-wm-pill", "aria-pressed": if ref_on { "true" } else { "false" }, onclick: move |_| show_ref.set(!ref_on), "Reference Line + Band" }
-                    } else if kind == ChartKind::StackedBar {
-                        button { r#type: "button", class: "ak-wm-pill", "aria-pressed": if with_neg { "true" } else { "false" }, onclick: move |_| neg_stack.set(!with_neg), "+ Refunds & Churn" }
-                    } else if kind == ChartKind::HorizontalBar {
-                        button { r#type: "button", class: "ak-wm-pill", "aria-pressed": if metric == "arr" { "true" } else { "false" }, onclick: move |_| h_metric.set("arr"), "ARR" }
-                        button { r#type: "button", class: "ak-wm-pill", "aria-pressed": if metric == "customers" { "true" } else { "false" }, onclick: move |_| h_metric.set("customers"), "Customers" }
-                        button { r#type: "button", class: "ak-wm-pill", "aria-pressed": if metric == "orders" { "true" } else { "false" }, onclick: move |_| h_metric.set("orders"), "Orders" }
-                        button { r#type: "button", class: "ak-wm-pill", onclick: move |_| h_asc.set(!sort_asc), if sort_asc { "Sort: Low→High" } else { "Sort: High→Low" } }
-                    } else if kind == ChartKind::DivergingBar {
-                        button { r#type: "button", class: "ak-wm-pill", "aria-pressed": if cur_scen == "actual" { "true" } else { "false" }, onclick: move |_| scenario.set("actual"), "Actual" }
-                        button { r#type: "button", class: "ak-wm-pill", "aria-pressed": if cur_scen == "forecast" { "true" } else { "false" }, onclick: move |_| scenario.set("forecast"), "Forecast" }
-                        button { r#type: "button", class: "ak-wm-pill", "aria-pressed": if cur_scen == "stress" { "true" } else { "false" }, onclick: move |_| scenario.set("stress"), "Stress Test" }
-                    } else if kind == ChartKind::Waterfall {
-                        button { r#type: "button", class: "ak-wm-pill", "aria-pressed": if with_subtotal { "true" } else { "false" }, onclick: move |_| subtotal_on.set(!with_subtotal), "Gross Profit Subtotal" }
-                    }
-                    span { style: "font-size: 0.75rem; color: var(--kit-fg-secondary); margin-inline-start: auto;", "{readout.read()}" }
-                }
+                {render_bar_pills(kind, log_scale, show_ref, neg_stack, h_metric, h_asc, scenario, subtotal_on, use_log, ref_on, with_neg, metric, sort_asc, cur_scen, with_subtotal, &readout.read())}
                 div {
                     class: if is_styled { "adoreka-styled" } else { "" },
                     style: "width: 100%;",
@@ -144,6 +125,50 @@ pub fn ChartsBarPage() -> Element {
         }
 
         ChartReferenceSections {}
+    }
+}
+
+// Helper renders variant-specific option pills for the Bar & Waterfall stage.
+#[allow(clippy::too_many_arguments)]
+fn render_bar_pills(
+    kind: ChartKind,
+    mut log_scale: Signal<bool>,
+    mut show_ref: Signal<bool>,
+    mut neg_stack: Signal<bool>,
+    mut h_metric: Signal<&'static str>,
+    mut h_asc: Signal<bool>,
+    mut scenario: Signal<&'static str>,
+    mut subtotal_on: Signal<bool>,
+    use_log: bool,
+    ref_on: bool,
+    with_neg: bool,
+    metric: &'static str,
+    sort_asc: bool,
+    cur_scen: &'static str,
+    with_subtotal: bool,
+    readout: &str,
+) -> Element {
+    rsx! {
+        div { class: "ak-wm-pill-row", role: "group", "aria-label": "Bar variant options",
+            if kind == ChartKind::Bar {
+                button { r#type: "button", class: "ak-wm-pill", "aria-pressed": if use_log { "true" } else { "false" }, onclick: move |_| log_scale.set(!use_log), "Log10 Scale" }
+                button { r#type: "button", class: "ak-wm-pill", "aria-pressed": if ref_on { "true" } else { "false" }, onclick: move |_| show_ref.set(!ref_on), "Reference Line + Band" }
+            } else if kind == ChartKind::StackedBar {
+                button { r#type: "button", class: "ak-wm-pill", "aria-pressed": if with_neg { "true" } else { "false" }, onclick: move |_| neg_stack.set(!with_neg), "+ Refunds & Churn" }
+            } else if kind == ChartKind::HorizontalBar {
+                button { r#type: "button", class: "ak-wm-pill", "aria-pressed": if metric == "arr" { "true" } else { "false" }, onclick: move |_| h_metric.set("arr"), "ARR" }
+                button { r#type: "button", class: "ak-wm-pill", "aria-pressed": if metric == "customers" { "true" } else { "false" }, onclick: move |_| h_metric.set("customers"), "Customers" }
+                button { r#type: "button", class: "ak-wm-pill", "aria-pressed": if metric == "orders" { "true" } else { "false" }, onclick: move |_| h_metric.set("orders"), "Orders" }
+                button { r#type: "button", class: "ak-wm-pill", onclick: move |_| h_asc.set(!sort_asc), if sort_asc { "Sort: Low→High" } else { "Sort: High→Low" } }
+            } else if kind == ChartKind::DivergingBar {
+                button { r#type: "button", class: "ak-wm-pill", "aria-pressed": if cur_scen == "actual" { "true" } else { "false" }, onclick: move |_| scenario.set("actual"), "Actual" }
+                button { r#type: "button", class: "ak-wm-pill", "aria-pressed": if cur_scen == "forecast" { "true" } else { "false" }, onclick: move |_| scenario.set("forecast"), "Forecast" }
+                button { r#type: "button", class: "ak-wm-pill", "aria-pressed": if cur_scen == "stress" { "true" } else { "false" }, onclick: move |_| scenario.set("stress"), "Stress Test" }
+            } else if kind == ChartKind::Waterfall {
+                button { r#type: "button", class: "ak-wm-pill", "aria-pressed": if with_subtotal { "true" } else { "false" }, onclick: move |_| subtotal_on.set(!with_subtotal), "Gross Profit Subtotal" }
+            }
+            span { style: "font-size: 0.75rem; color: var(--kit-fg-secondary); margin-inline-start: auto;", "{readout}" }
+        }
     }
 }
 

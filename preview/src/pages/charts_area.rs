@@ -10,9 +10,9 @@ use crate::docs_components::ChartReferenceSections;
 /// Area, Stacked Area & 100% Expanded documentation page.
 #[component]
 pub fn ChartsAreaPage() -> Element {
-    let mut mode = use_signal(|| "stacked");
-    let mut curve_kind = use_signal(|| CurveKind::Monotone);
-    let mut renderer = use_signal(|| RendererMode::Auto);
+    let mode = use_signal(|| "stacked");
+    let curve_kind = use_signal(|| CurveKind::Monotone);
+    let renderer = use_signal(|| RendererMode::Auto);
     let mut time_axis = use_signal(|| false);
     let mut fixed_domain = use_signal(|| false);
     let mut show_band = use_signal(|| false);
@@ -75,26 +75,7 @@ pub fn ChartsAreaPage() -> Element {
                 headless_code: Some(headless_code),
                 styled: Some(is_styled),
                 on_styled_change: Some(EventHandler::new(move |next| styled.set(next))),
-                toolbar: Some(rsx! {
-                    DemoControlGroup {
-                        label: Some("Variant"),
-                        DemoControlButton { active: cur == "stacked", on_click: move |()| { mode.set("stacked"); brush_range.set(None); }, label: "Stacked" }
-                        DemoControlButton { active: cur == "area", on_click: move |()| { mode.set("area"); brush_range.set(None); }, label: "Overlaid" }
-                        DemoControlButton { active: cur == "expanded", on_click: move |()| { mode.set("expanded"); brush_range.set(None); }, label: "100% Mix" }
-                    }
-                    DemoControlGroup {
-                        label: Some("Curve"),
-                        DemoControlButton { active: cur_curve == CurveKind::Monotone, on_click: move |()| curve_kind.set(CurveKind::Monotone), label: "Monotone" }
-                        DemoControlButton { active: cur_curve == CurveKind::Linear, on_click: move |()| curve_kind.set(CurveKind::Linear), label: "Linear" }
-                        DemoControlButton { active: cur_curve == CurveKind::Step, on_click: move |()| curve_kind.set(CurveKind::Step), label: "Step" }
-                    }
-                    DemoControlGroup {
-                        label: Some("Renderer"),
-                        DemoControlButton { active: cur_renderer == RendererMode::Auto, on_click: move |()| renderer.set(RendererMode::Auto), label: "Auto" }
-                        DemoControlButton { active: cur_renderer == RendererMode::Svg, on_click: move |()| renderer.set(RendererMode::Svg), label: "SVG" }
-                        DemoControlButton { active: cur_renderer == RendererMode::Canvas, on_click: move |()| renderer.set(RendererMode::Canvas), label: "Canvas2D" }
-                    }
-                }),
+                toolbar: Some(render_area_toolbar(mode, curve_kind, renderer, brush_range, cur, cur_curve, cur_renderer)),
                 div { class: "ak-wm-pill-row", role: "group", "aria-label": "Area capabilities",
                     if kind == ChartKind::Area {
                         button { r#type: "button", class: "ak-wm-pill", "aria-pressed": if use_time { "true" } else { "false" }, onclick: move |_| time_axis.set(!use_time), "Time X-Axis" }
@@ -142,6 +123,34 @@ pub fn ChartsAreaPage() -> Element {
         }
 
         ChartReferenceSections {}
+    }
+}
+
+fn render_area_toolbar(
+    mut mode: Signal<&'static str>,
+    mut curve_kind: Signal<CurveKind>,
+    mut renderer: Signal<RendererMode>,
+    mut brush_range: Signal<Option<(usize, usize)>>,
+    cur: &'static str,
+    cur_curve: CurveKind,
+    cur_renderer: RendererMode,
+) -> Element {
+    rsx! {
+        DemoControlGroup { label: Some("Variant"),
+            DemoControlButton { active: cur == "stacked", on_click: move |()| { mode.set("stacked"); brush_range.set(None); }, label: "Stacked" }
+            DemoControlButton { active: cur == "area", on_click: move |()| { mode.set("area"); brush_range.set(None); }, label: "Overlaid" }
+            DemoControlButton { active: cur == "expanded", on_click: move |()| { mode.set("expanded"); brush_range.set(None); }, label: "100% Mix" }
+        }
+        DemoControlGroup { label: Some("Curve"),
+            DemoControlButton { active: cur_curve == CurveKind::Monotone, on_click: move |()| curve_kind.set(CurveKind::Monotone), label: "Monotone" }
+            DemoControlButton { active: cur_curve == CurveKind::Linear, on_click: move |()| curve_kind.set(CurveKind::Linear), label: "Linear" }
+            DemoControlButton { active: cur_curve == CurveKind::Step, on_click: move |()| curve_kind.set(CurveKind::Step), label: "Step" }
+        }
+        DemoControlGroup { label: Some("Renderer"),
+            DemoControlButton { active: cur_renderer == RendererMode::Auto, on_click: move |()| renderer.set(RendererMode::Auto), label: "Auto" }
+            DemoControlButton { active: cur_renderer == RendererMode::Svg, on_click: move |()| renderer.set(RendererMode::Svg), label: "SVG" }
+            DemoControlButton { active: cur_renderer == RendererMode::Canvas, on_click: move |()| renderer.set(RendererMode::Canvas), label: "Canvas2D" }
+        }
     }
 }
 

@@ -90,109 +90,38 @@ pub fn Legend(
     /// Optional custom legend content overriding the default buttons/items.
     #[props(default)]
     children: Option<Element>,
+    #[props(extends = GlobalAttributes)] attributes: Vec<Attribute>,
 ) -> Element {
     let mut ctx = use_chart();
     if let Some(custom) = children {
         return rsx! {
-            div {
-                "data-chart-legend": "",
-                role: "group",
-                "aria-label": "Chart legend",
-                class: "{class}",
-                {custom}
-            }
+            div { "data-chart-legend": "", role: "group", "aria-label": "Chart legend", class: "{class}", ..attributes, {custom} }
         };
     }
-
     let kind = *ctx.kind.read();
     let meta_memo = use_memo(move || collect_series_meta(&ctx));
     let meta = meta_memo.read();
     if kind == ChartKind::Candlestick && meta.is_empty() {
         return rsx! {};
     }
-
-    // Point-level legend for single-series Pie, Donut, and RadialBar charts
-    if matches!(kind, ChartKind::Pie | ChartKind::Donut | ChartKind::RadialBar) && meta.len() == 1 {
-        let items: Vec<(String, String, String)> = {
-            let scene = ctx.scene.read();
-            let series = ctx.series.read();
-            let cat = ctx.categorical_series.read();
-            let num = ctx.numeric_series.read();
-            if !num.is_empty() && !num[0].is_empty() {
-                num[0]
-                    .y()
-                    .iter()
-                    .enumerate()
-                    .map(|(idx, &val)| {
-                        let lbl = match num[0].x() {
-                            Some(xs) => xs[idx].to_string(),
-                            None => idx.to_string(),
-                        };
-                        let col = ctx.palette_color(idx);
-                        let fv = scene.format_value(val);
-                        let fmt = if kind == ChartKind::RadialBar && !fv.ends_with('%') {
-                            format!("{fv}%")
-                        } else {
-                            fv
-                        };
-                        (lbl, col, fmt)
-                    })
-                    .collect()
-            } else if !cat.is_empty() && !cat[0].is_empty() {
-                cat[0]
-                    .labels()
-                    .iter()
-                    .zip(cat[0].values().iter().copied())
-                    .enumerate()
-                    .map(|(idx, (lbl, val))| {
-                        let col = ctx.palette_color(idx);
-                        let fv = scene.format_value(val);
-                        let fmt = if kind == ChartKind::RadialBar && !fv.ends_with('%') {
-                            format!("{fv}%")
-                        } else {
-                            fv
-                        };
-                        (lbl.to_string(), col, fmt)
-                    })
-                    .collect()
-            } else if let Some(s) = series.first()
-                && !s.points.is_empty()
-            {
-                s.points
-                    .iter()
-                    .enumerate()
-                    .map(|(idx, pt)| {
-                        let col = pt.color.clone().unwrap_or_else(|| ctx.palette_color(idx));
-                        let fv = scene.format_value(pt.value);
-                        let fmt = if kind == ChartKind::RadialBar && !fv.ends_with('%') {
-                            format!("{fv}%")
-                        } else {
-                            fv
-                        };
-                        (pt.label.clone(), col, fmt)
-                    })
-                    .collect()
-            } else {
-                Vec::new()
-            }
-        };
+    let is_point_legend =
+        matches!(kind, ChartKind::Pie | ChartKind::Donut | ChartKind::RadialBar) && meta.len() == 1;
+    let point_items =
+        use_memo(
+            move || {
+                if is_point_legend { collect_point_legend_items(&ctx, kind) } else { Vec::new() }
+            },
+        );
+    if is_point_legend {
+        let items = point_items.read();
         if !items.is_empty() {
             return rsx! {
                 div {
-                    "data-chart-legend": "",
-                    role: "group",
-                    "aria-label": "Chart slices legend",
-                    class: "{class}",
-                    for (idx, (label, color, formatted)) in items.into_iter().enumerate() {
-                        span {
-                            key: "pt-{idx}-{label}",
-                            "data-chart-legend-item": "{label}",
-                            "data-legend-static": "true",
-                            span {
-                                "data-chart-legend-swatch": "",
-                                "aria-hidden": "true",
-                                style: "background:{color}"
-                            }
+                    "data-chart-legend": "", role: "group", "aria-label": "Chart slices legend",
+                    class: "{class}", ..attributes,
+                    for (idx, (label, color, formatted)) in items.iter().enumerate() {
+                        span { key: "pt-{idx}-{label}", "data-chart-legend-item": "{label}", "data-legend-static": "true",
+                            span { "data-chart-legend-swatch": "", "aria-hidden": "true", style: "background:{color}" }
                             "{label} · {formatted}"
                         }
                     }
@@ -200,40 +129,74 @@ pub fn Legend(
             };
         }
     }
-
     if meta.is_empty() || (!show_single_series && meta.len() < 2) {
         return rsx! {};
     }
     let hidden = ctx.hidden_series.read();
-
     rsx! {
-        div {
-            "data-chart-legend": "",
-            role: "group",
-            "aria-label": "Chart series legend",
-            class: "{class}",
+        div { "data-chart-legend": "", role: "group", "aria-label": "Chart series legend", class: "{class}", ..attributes,
             for (idx, (name, color)) in meta.iter().enumerate() {
                 {
                     let is_hidden = hidden.contains(name.as_str());
                     let click_name = name.clone();
                     rsx! {
                         button {
-                            key: "{idx}-{name}",
-                            r#type: "button",
+                            key: "{idx}-{name}", r#type: "button",
                             "data-chart-legend-item": "{name}",
                             "data-hidden": if is_hidden { "true" } else { "false" },
                             "aria-pressed": if is_hidden { "false" } else { "true" },
                             onclick: move |_| ctx.toggle_series(&click_name),
-                            span {
-                                "data-chart-legend-swatch": "",
-                                "aria-hidden": "true",
-                                style: "background:{color}"
-                            }
+                            span { "data-chart-legend-swatch": "", "aria-hidden": "true", style: "background:{color}" }
                             "{name}"
                         }
                     }
                 }
             }
         }
+    }
+}
+
+fn collect_point_legend_items(
+    ctx: &ChartContext,
+    kind: ChartKind,
+) -> Vec<(String, String, String)> {
+    let scene = ctx.scene.read();
+    let series = ctx.series.read();
+    let cat = ctx.categorical_series.read();
+    let num = ctx.numeric_series.read();
+    let fmt_val = |val: f64| {
+        let fv = scene.format_value(val);
+        if kind == ChartKind::RadialBar && !fv.ends_with('%') { format!("{fv}%") } else { fv }
+    };
+    if let Some(n0) = num.first().filter(|n| !n.is_empty()) {
+        n0.y()
+            .iter()
+            .enumerate()
+            .map(|(idx, &val)| {
+                let lbl = n0
+                    .x()
+                    .and_then(|xs| xs.get(idx))
+                    .map_or_else(|| idx.to_string(), ToString::to_string);
+                (lbl, ctx.palette_color(idx), fmt_val(val))
+            })
+            .collect()
+    } else if let Some(c0) = cat.first().filter(|c| !c.is_empty()) {
+        c0.labels()
+            .iter()
+            .zip(c0.values().iter().copied())
+            .enumerate()
+            .map(|(idx, (lbl, val))| (lbl.to_string(), ctx.palette_color(idx), fmt_val(val)))
+            .collect()
+    } else if let Some(s) = series.first().filter(|s| !s.points.is_empty()) {
+        s.points
+            .iter()
+            .enumerate()
+            .map(|(idx, pt)| {
+                let col = pt.color.clone().unwrap_or_else(|| ctx.palette_color(idx));
+                (pt.label.clone(), col, fmt_val(pt.value))
+            })
+            .collect()
+    } else {
+        Vec::new()
     }
 }

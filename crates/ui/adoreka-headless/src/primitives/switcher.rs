@@ -180,48 +180,40 @@ pub fn ScopeSwitcher(props: ScopeSwitcherProps) -> Element {
                             }
                         }
                     }
-                    div {
-                        "data-slot": "scope-switcher-actions",
-                        if let Some(label) = props.create_label {
-                            button {
-                                r#type: "button",
-                                "data-slot": "scope-switcher-create",
-                                onclick: move |_| {
-                                    open.set(false);
-                                    if let Some(handler) = props.on_create {
-                                        handler.call(());
-                                    }
-                                },
-                                {label}
-                            }
-                        }
-                        if let Some(label) = props.secondary_label {
-                            button {
-                                r#type: "button",
-                                "data-slot": "scope-switcher-secondary",
-                                onclick: move |_| {
-                                    open.set(false);
-                                    if let Some(handler) = props.on_secondary {
-                                        handler.call(());
-                                    }
-                                },
-                                {label}
-                            }
-                        }
-                        if let Some(label) = props.manage_label {
-                            button {
-                                r#type: "button",
-                                "data-slot": "scope-switcher-manage",
-                                onclick: move |_| {
-                                    open.set(false);
-                                    if let Some(handler) = props.on_manage {
-                                        handler.call(());
-                                    }
-                                },
-                                {label}
-                            }
-                        }
-                    }
+                    {render_scope_actions(open, props.create_label, props.on_create, props.secondary_label, props.on_secondary, props.manage_label, props.on_manage)}
+                }
+            }
+        }
+    }
+}
+
+fn render_scope_actions(
+    mut open: Signal<bool>,
+    create_label: Option<String>,
+    on_create: Option<EventHandler<()>>,
+    secondary_label: Option<String>,
+    on_secondary: Option<EventHandler<()>>,
+    manage_label: Option<String>,
+    on_manage: Option<EventHandler<()>>,
+) -> Element {
+    rsx! {
+        div { "data-slot": "scope-switcher-actions",
+            if let Some(label) = create_label {
+                button { r#type: "button", "data-slot": "scope-switcher-create",
+                    onclick: move |_| { open.set(false); if let Some(h) = on_create { h.call(()); } },
+                    {label}
+                }
+            }
+            if let Some(label) = secondary_label {
+                button { r#type: "button", "data-slot": "scope-switcher-secondary",
+                    onclick: move |_| { open.set(false); if let Some(h) = on_secondary { h.call(()); } },
+                    {label}
+                }
+            }
+            if let Some(label) = manage_label {
+                button { r#type: "button", "data-slot": "scope-switcher-manage",
+                    onclick: move |_| { open.set(false); if let Some(h) = on_manage { h.call(()); } },
+                    {label}
                 }
             }
         }
