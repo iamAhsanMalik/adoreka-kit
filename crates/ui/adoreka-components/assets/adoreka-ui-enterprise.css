@@ -2,12 +2,12 @@
 
 @layer adoreka.components {
   /* App Shell, Sidebar, Topbar, Mobile Bottom Nav & Page Header */
-  [data-slot="app-shell"] { display: flex; min-height: 100vh; background-color: var(--kit-canvas); color: var(--kit-fg); font-family: var(--kit-font-sans); }
+  [data-slot="app-shell"] { display: flex; min-height: 100vh; width: 100%; min-width: 0; background-color: var(--kit-canvas); color: var(--kit-fg); font-family: var(--kit-font-sans); }
   [data-slot="app-shell-sidebar"],
-  [data-slot="sidebar-frame"] { display: flex; flex-direction: column; width: 16rem; border-inline-end: 1px solid var(--kit-border); background-color: var(--kit-surface); }
+  [data-slot="sidebar-frame"] { display: flex; flex-direction: column; width: 16rem; max-width: 100%; box-sizing: border-box; border-inline-end: 1px solid var(--kit-border); background-color: var(--kit-surface); }
   [data-slot="sidebar-frame"][data-collapsed="true"] { width: 4.25rem; }
-  [data-slot="sidebar-frame-header"] { padding: 0.875rem; border-bottom: 1px solid var(--kit-border); }
-  [data-slot="sidebar-frame-brand"] { display: flex; align-items: center; gap: 0.5rem; font-weight: 700; color: var(--kit-fg); }
+  [data-slot="sidebar-frame-header"] { padding: 0.875rem 1rem; border-bottom: 1px solid var(--kit-border); }
+  [data-slot="sidebar-frame-brand"] { display: flex; align-items: center; gap: 0.5rem; padding: 0.875rem 1rem 0.25rem; font-weight: 700; color: var(--kit-fg); }
   [data-slot="sidebar-frame-sections"] { flex: 1; display: flex; flex-direction: column; gap: 1rem; padding: 0.75rem; overflow-y: auto; }
   [data-slot="sidebar-frame-section"] { display: flex; flex-direction: column; gap: 0.25rem; }
   [data-slot="sidebar-frame-section-label"] { padding: 0 0.5rem; font-size: 0.6875rem; font-weight: 600; color: var(--kit-fg-muted); text-transform: uppercase; letter-spacing: 0.04em; }
@@ -388,5 +388,11 @@
   [data-slot="pricing-card-cta"]:focus-visible {
     outline: 2px solid var(--kit-focus);
     outline-offset: 2px;
+  }
+
+  @media (max-width: 640px) {
+    [data-slot="app-shell"] { flex-direction: column; }
+    [data-slot="app-shell-sidebar"] { width: 100%; border-inline-end: none; border-bottom: 1px solid var(--kit-border); }
+    [data-slot="sidebar-frame"] { width: 100%; border-inline-end: none; }
   }
 }

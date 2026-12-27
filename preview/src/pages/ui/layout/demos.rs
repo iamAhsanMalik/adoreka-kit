@@ -3,11 +3,9 @@
 use adoreka_kit::ui::dock::{self, DockOrientation};
 use adoreka_kit::ui::grid_layout::{self, GridItemRect};
 use adoreka_kit::ui::page_header::{HeaderBreadcrumb, PageHeader, PageHeaderVariant};
-use adoreka_kit::ui::resizable::{self, Orientation};
 use adoreka_kit::ui::scroll_area::{self, ScrollDirection, ScrollType};
-use adoreka_kit::ui::sidebar_frame::{SidebarFrame, SidebarNavItem, SidebarNavSection};
 use adoreka_kit::ui::status_bar::{self, StatusSectionAlign};
-use adoreka_kit::ui::{accordion, app_shell, aspect_ratio, collapsible, separator, topbar_frame};
+use adoreka_kit::ui::{accordion, aspect_ratio, collapsible, separator, topbar_frame};
 use dioxus::prelude::*;
 
 pub fn render_accordion(_s: bool) -> Element {
@@ -33,18 +31,6 @@ pub fn render_accordion(_s: bool) -> Element {
                     accordion::Content { "Both A and B stay open." }
                 }
             }
-        }
-    }
-}
-
-pub fn render_app_shell(_s: bool) -> Element {
-    rsx! {
-        app_shell::AppShell {
-            style: "border: 1px solid var(--kit-border); border-radius: 8px; overflow: hidden; min-height: 160px;",
-            sidebar: rsx! { div { style: "padding: 0.75rem; font-size: 0.75rem;", "Sidebar slot" } },
-            topbar: rsx! { div { style: "padding: 0.5rem 0.75rem; border-bottom: 1px solid var(--kit-border); font-size: 0.75rem;", "Topbar slot" } },
-            bottom_nav: rsx! { div { style: "padding: 0.5rem 0.75rem; border-top: 1px solid var(--kit-border); font-size: 0.75rem;", "Bottom nav slot" } },
-            div { style: "padding: 1rem; font-size: 0.8125rem;", "Main content region inside AppShell." }
         }
     }
 }
@@ -149,17 +135,6 @@ pub fn render_page_header(_s: bool) -> Element {
     }
 }
 
-pub fn render_resizable(_s: bool) -> Element {
-    rsx! {
-        resizable::Group { orientation: Orientation::Horizontal, default_size: 50.0,
-            style: "display: flex; min-height: 96px; border: 1px solid var(--kit-border); border-radius: 6px; overflow: hidden;",
-            resizable::Panel { primary: true, style: "padding: 0.75rem;", "Primary Panel (50%)" }
-            resizable::Handle { aria_label: "Resize panels horizontally" }
-            resizable::Panel { style: "padding: 0.75rem;", "Secondary Panel (50%)" }
-        }
-    }
-}
-
 pub fn render_scroll_area(_s: bool) -> Element {
     rsx! {
         scroll_area::Root {
@@ -186,25 +161,6 @@ pub fn render_separator(_s: bool) -> Element {
                 separator::Root { horizontal: false, decorative: true, style: "height: 100%;" }
                 span { "Right (Decorative Vertical)" }
             }
-        }
-    }
-}
-
-pub fn render_sidebar_frame(_s: bool) -> Element {
-    rsx! {
-        SidebarFrame {
-            aria_label: "Demo sidebar",
-            brand: rsx! { strong { "Adoreka" } },
-            sections: vec![SidebarNavSection::new(
-                "main",
-                vec![
-                    SidebarNavItem::new("home", "Overview").active(true),
-                    SidebarNavItem::new("charts", "Charts").badge("16"),
-                    SidebarNavItem::new("soon", "Soon").disabled(true),
-                ],
-            )
-            .label("Workspace")],
-            footer: rsx! { span { style: "font-size: 0.75rem; color: var(--kit-fg-muted);", "v0.1.0" } },
         }
     }
 }

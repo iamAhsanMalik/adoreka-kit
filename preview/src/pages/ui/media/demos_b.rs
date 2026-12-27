@@ -134,32 +134,97 @@ pub fn render_settings(_s: bool) -> Element {
 #[component]
 fn SettingsDemo() -> Element {
     let mut section = use_signal(|| "general".to_owned());
+    let mut auto_save = use_signal(|| true);
+    let mut compact_ui = use_signal(|| false);
+    let mut reduced_motion = use_signal(|| true);
+    let mut email_alerts = use_signal(|| true);
+
     rsx! {
         settings::Root {
             section: Some(section.read().clone()),
             on_section_change: move |next| section.set(next),
             settings::Search { placeholder: "Search settings…".to_owned() }
-            div { style: "display: grid; grid-template-columns: 160px 1fr; gap: 1rem; margin-top: 0.5rem;",
+            div { class: "ak-settings-body",
                 settings::Sidebar {
                     settings::NavItem { section_id: "general".to_owned(), "General" }
-                    settings::NavItem { section_id: "accessibility".to_owned(), "Accessibility" }
+                    settings::NavItem { section_id: "appearance".to_owned(), "Appearance" }
+                    settings::NavItem { section_id: "notifications".to_owned(), "Notifications" }
                 }
                 settings::Content {
                     settings::Section { id: "general".to_owned(),
                         settings::Group {
                             settings::Item {
-                                settings::ItemTitle { "Workspace theme" }
-                                settings::ItemDescription { "Toggle light or dark CSS tokens." }
-                                settings::ItemControl { "System" }
+                                div {
+                                    settings::ItemTitle { "Auto-save drafts" }
+                                    settings::ItemDescription { "Persist workspace edits automatically." }
+                                }
+                                settings::ItemControl {
+                                    adoreka_kit::ui::switch::Root {
+                                        aria_label: "Auto-save drafts",
+                                        checked: Some(*auto_save.read()),
+                                        on_checked_change: move |v| auto_save.set(v),
+                                        adoreka_kit::ui::switch::Thumb {}
+                                    }
+                                }
+                            }
+                            settings::Item {
+                                div {
+                                    settings::ItemTitle { "Default locale" }
+                                    settings::ItemDescription { "Language used for dates and numbers." }
+                                }
+                                settings::ItemControl {
+                                    span { style: "font-size: 0.75rem; padding: 0.25rem 0.5rem; border: 1px solid var(--kit-border); border-radius: 6px; color: var(--kit-fg);", "English (US)" }
+                                }
                             }
                         }
                     }
-                    settings::Section { id: "accessibility".to_owned(),
+                    settings::Section { id: "appearance".to_owned(),
                         settings::Group {
                             settings::Item {
-                                settings::ItemTitle { "Reduced motion" }
-                                settings::ItemDescription { "Respect OS prefers-reduced-motion." }
-                                settings::ItemControl { "Enabled" }
+                                div {
+                                    settings::ItemTitle { "Compact density" }
+                                    settings::ItemDescription { "Tighter padding for dense tables." }
+                                }
+                                settings::ItemControl {
+                                    adoreka_kit::ui::switch::Root {
+                                        aria_label: "Compact density",
+                                        checked: Some(*compact_ui.read()),
+                                        on_checked_change: move |v| compact_ui.set(v),
+                                        adoreka_kit::ui::switch::Thumb {}
+                                    }
+                                }
+                            }
+                            settings::Item {
+                                div {
+                                    settings::ItemTitle { "Reduced motion" }
+                                    settings::ItemDescription { "Respect OS prefers-reduced-motion." }
+                                }
+                                settings::ItemControl {
+                                    adoreka_kit::ui::switch::Root {
+                                        aria_label: "Reduced motion",
+                                        checked: Some(*reduced_motion.read()),
+                                        on_checked_change: move |v| reduced_motion.set(v),
+                                        adoreka_kit::ui::switch::Thumb {}
+                                    }
+                                }
+                            }
+                        }
+                    }
+                    settings::Section { id: "notifications".to_owned(),
+                        settings::Group {
+                            settings::Item {
+                                div {
+                                    settings::ItemTitle { "Email summaries" }
+                                    settings::ItemDescription { "Weekly digest of deployments and alerts." }
+                                }
+                                settings::ItemControl {
+                                    adoreka_kit::ui::switch::Root {
+                                        aria_label: "Email summaries",
+                                        checked: Some(*email_alerts.read()),
+                                        on_checked_change: move |v| email_alerts.set(v),
+                                        adoreka_kit::ui::switch::Thumb {}
+                                    }
+                                }
                             }
                         }
                     }

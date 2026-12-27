@@ -45,12 +45,12 @@ pub fn UiEnterprisePage() -> Element {
                     AdorekaTheme {
                         theme: ThemeMode::Light,
                         density: UiDensity::Comfortable,
-                        style: "width: 100%; padding: 1.25rem; border-radius: 8px; display: flex; flex-direction: column; gap: 1rem;",
+                        class: "ak-demo-stage",
                         {content}
                     }
                 } else {
                     div {
-                        style: "width: 100%; display: flex; flex-direction: column; gap: 1rem;",
+                        class: "ak-demo-stage",
                         {content}
                     }
                 }
