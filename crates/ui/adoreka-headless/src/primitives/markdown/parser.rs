@@ -100,13 +100,15 @@ pub enum InlineSpan {
     },
 }
 
-/// Converts a heading string into a lowercase URL-safe anchor slug.
+/// Converts a heading string into a lowercase URL-safe Unicode anchor slug.
 pub fn slugify_heading(text: &str) -> String {
     let mut out = String::new();
     let mut prev_dash = false;
     for ch in text.chars() {
-        if ch.is_ascii_alphanumeric() {
-            out.push(ch.to_ascii_lowercase());
+        if ch.is_alphanumeric() {
+            for lc in ch.to_lowercase() {
+                out.push(lc);
+            }
             prev_dash = false;
         } else if !prev_dash && !out.is_empty() {
             out.push('-');
@@ -116,7 +118,7 @@ pub fn slugify_heading(text: &str) -> String {
     out.trim_end_matches('-').to_string()
 }
 
-/// Returns `true` for safe URLs (`https://`, `http://`, `mailto:`, `#`, `/`, `./`).
+/// Returns `true` for safe URLs (`https://`, `http://`, `mailto:`, `#`, single-slash `/`, `./`).
 pub fn is_safe_markdown_url(url: &str) -> bool {
     let t = url.trim();
     if t.is_empty() {
@@ -127,7 +129,7 @@ pub fn is_safe_markdown_url(url: &str) -> bool {
         || lower.starts_with("http://")
         || lower.starts_with("mailto:")
         || t.starts_with('#')
-        || t.starts_with('/')
+        || (t.starts_with('/') && !t.starts_with("//"))
         || t.starts_with("./")
 }
 

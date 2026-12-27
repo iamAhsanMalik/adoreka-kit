@@ -118,7 +118,7 @@ impl RovingState {
 
     /// Registers or reactively updates item `index` without mutating state during render.
     pub fn register(mut self, index: usize, id: String, disabled: bool) {
-        use_effect(move || {
+        use_effect(use_reactive!(|(index, id, disabled)| {
             let entry = RovingEntry { id: id.clone(), disabled };
             let needs_update = self.items.peek().get(index) != Some(&entry);
             if needs_update {
@@ -133,7 +133,7 @@ impl RovingState {
                     *slot = entry;
                 }
             }
-        });
+        }));
     }
 
     /// Synchronizes all roving entries in a single hook call (safe when item counts vary dynamically).

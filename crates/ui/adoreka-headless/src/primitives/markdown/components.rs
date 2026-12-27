@@ -14,23 +14,54 @@ pub struct RootProps {
     pub attributes: Vec<Attribute>,
 }
 
+enum GroupedBlock<'a> {
+    Single(&'a MarkdownBlock),
+    List(Vec<&'a str>),
+}
+
+fn group_blocks(blocks: &[MarkdownBlock]) -> Vec<GroupedBlock<'_>> {
+    let mut out = Vec::new();
+    for block in blocks {
+        match block {
+            MarkdownBlock::ListItem(text) => {
+                if let Some(GroupedBlock::List(items)) = out.last_mut() {
+                    items.push(text.as_str());
+                } else {
+                    out.push(GroupedBlock::List(vec![text.as_str()]));
+                }
+            }
+            other => out.push(GroupedBlock::Single(other)),
+        }
+    }
+    out
+}
+
 /// Renders Markdown source safely into semantic RSX elements.
 #[component]
 pub fn Root(props: RootProps) -> Element {
     let blocks = parse_markdown_blocks(&props.source);
+    let grouped = group_blocks(&blocks);
     rsx! {
         article {
             "data-slot": "markdown",
             ..props.attributes,
-            for (idx, block) in blocks.iter().enumerate() {
-                match block {
-                    MarkdownBlock::Heading { level: 1, text, id } => rsx! { h1 { key: "{idx}", id: "{id}", "{text}" } },
-                    MarkdownBlock::Heading { level: 2, text, id } => rsx! { h2 { key: "{idx}", id: "{id}", "{text}" } },
-                    MarkdownBlock::Heading { text, id, .. } => rsx! { h3 { key: "{idx}", id: "{id}", "{text}" } },
-                    MarkdownBlock::Rule => rsx! { hr { key: "{idx}" } },
-                    MarkdownBlock::ListItem(text) => rsx! { ul { key: "{idx}", li { InlineText { text: text.clone() } } } },
-                    MarkdownBlock::Quote(text) => rsx! { blockquote { key: "{idx}", InlineText { text: text.clone() } } },
-                    MarkdownBlock::Callout { kind, text } => rsx! {
+            for (idx, entry) in grouped.into_iter().enumerate() {
+                match entry {
+                    GroupedBlock::List(items) => rsx! {
+                        ul {
+                            key: "{idx}",
+                            for (li_idx, text) in items.into_iter().enumerate() {
+                                li { key: "{li_idx}", InlineText { text: text.to_string() } }
+                            }
+                        }
+                    },
+                    GroupedBlock::Single(MarkdownBlock::Heading { level: 1, text, id }) => rsx! { h1 { key: "{idx}", id: "{id}", "{text}" } },
+                    GroupedBlock::Single(MarkdownBlock::Heading { level: 2, text, id }) => rsx! { h2 { key: "{idx}", id: "{id}", "{text}" } },
+                    GroupedBlock::Single(MarkdownBlock::Heading { text, id, .. }) => rsx! { h3 { key: "{idx}", id: "{id}", "{text}" } },
+                    GroupedBlock::Single(MarkdownBlock::Rule) => rsx! { hr { key: "{idx}" } },
+                    GroupedBlock::Single(MarkdownBlock::ListItem(text)) => rsx! { ul { key: "{idx}", li { InlineText { text: text.clone() } } } },
+                    GroupedBlock::Single(MarkdownBlock::Quote(text)) => rsx! { blockquote { key: "{idx}", InlineText { text: text.clone() } } },
+                    GroupedBlock::Single(MarkdownBlock::Callout { kind, text }) => rsx! {
                         aside {
                             key: "{idx}",
                             role: "note",
@@ -40,7 +71,7 @@ pub fn Root(props: RootProps) -> Element {
                             InlineText { text: text.clone() }
                         }
                     },
-                    MarkdownBlock::CodeBlock { language, code } => rsx! {
+                    GroupedBlock::Single(MarkdownBlock::CodeBlock { language, code }) => rsx! {
                         pre {
                             key: "{idx}",
                             "data-slot": "markdown-code",
@@ -48,7 +79,7 @@ pub fn Root(props: RootProps) -> Element {
                             code { "{code}" }
                         }
                     },
-                    MarkdownBlock::Paragraph(text) => rsx! { p { key: "{idx}", InlineText { text: text.clone() } } },
+                    GroupedBlock::Single(MarkdownBlock::Paragraph(text)) => rsx! { p { key: "{idx}", InlineText { text: text.clone() } } },
                 }
             }
         }

@@ -25,23 +25,19 @@ Instead of wiring disconnected UI, charting, mapping, and table crates by hand, 
 
 | Pillar | Feature Flag | Backing Crate | Status |
 | --- | --- | --- | --- |
-| **Charts & 3D WorldMap** | `charts` *(default)*, `charts-full` | [`adoreka-charts`](https://crates.io/crates/adoreka-charts) (`0.1.0`) | Live |
-| **UI Components** | `ui` | `adoreka-components` (synced with [`dioxus-ui`](https://github.com/iamAhsanMalik/dioxus-ui)) | In Progress |
-| **Data Grid** | `data-grid` | `adoreka-grid` | Planned |
-| **Everything** | `full` | All available pillars | Ready |
+| **Charts & 3D WorldMap** | `charts` *(default)*, `charts-full`, `charts-styled` | `adoreka-charts-core`, [`adoreka-charts`](https://crates.io/crates/adoreka-charts) | Live |
+| **UI Components** | `ui`, `ui-styled` | `adoreka-attributes`, `adoreka-headless`, `adoreka-components` | Live |
+| **Data Grid** | `data-grid`, `data-grid-styled` | `adoreka-grid-core`, `adoreka-grid` | Live |
+| **Everything** | `full`, `styled` | All pillars | Live |
 
 ## Installation
 
-```bash
-cargo add adoreka-kit --features charts-full
-```
-
-Or in `Cargo.toml`:
+> **Pre-release notice:** `adoreka-kit` `0.1.0` is not yet published on crates.io. Consume it directly from Git while Dioxus `0.8` is in alpha:
 
 ```toml
 [dependencies]
 dioxus = { version = "=0.8.0-alpha.4", features = ["web"] }
-adoreka-kit = { version = "0.1.0", features = ["charts-full"] }
+adoreka-kit = { git = "https://github.com/iamAhsanMalik/adoreka-kit", features = ["charts-full"] }
 ```
 
 ## Quick Start
