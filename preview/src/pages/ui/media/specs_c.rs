@@ -8,7 +8,7 @@ use crate::pages::ui::doc_shell::ComponentDocSpec;
 pub const QR_CODE_SPEC: ComponentDocSpec = ComponentDocSpec {
     category: "Media & Workspace · adoreka-headless",
     title: "QR Code",
-    description: "Pure-Rust SVG QR matrix generator with 4 error-correction levels, 3 module shapes (`Square`, `Rounded`, `Dots`), 4 status overlays, TOTP timer, secret key, and Code128 barcode.",
+    description: "Pure-Rust SVG QR matrix generator with 4 error-correction levels, 3 module shapes (Square, Rounded, Dots), 4 status overlays, TOTP timer, secret key, and Code128 barcode.",
     badge: Some("SVG"),
     styled_code: "use adoreka_kit::ui::qr_code::{self, QrErrorCorrection, QrShape};\nrsx! { qr_code::Root { value: \"https://example.com\".into(), level: QrErrorCorrection::Medium, shape: QrShape::Dots, qr_code::Frame {} } }",
     headless_code: "// Pure RSX <svg> output with zero JS or raw HTML.",
@@ -69,7 +69,7 @@ pub const QR_CODE_SPEC: ComponentDocSpec = ComponentDocSpec {
 pub const QUESTIONNAIRE_SPEC: ComponentDocSpec = ComponentDocSpec {
     category: "Media & Workspace · adoreka-headless",
     title: "Questionnaire",
-    description: "Multi-step survey `<form>` supporting controlled steps, single- and multi-choice questions, progress indicator, and Back/Next/Submit navigation.",
+    description: "Multi-step survey <form> supporting controlled steps, single- and multi-choice questions, progress indicator, and Back/Next/Submit navigation.",
     badge: Some("Steps"),
     styled_code: "use adoreka_kit::ui::questionnaire as q;\nrsx! { q::Root { total_steps: 2, q::Step { index: 0, q::Question { q::Option { value: \"a\".into(), \"A\" } } } } }",
     headless_code: "// Pure Rust toggle_answer helper + form semantics.",

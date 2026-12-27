@@ -83,22 +83,45 @@ fn BadgeDemo() -> Element {
 
 pub fn render_card(_styled: bool) -> Element {
     rsx! {
-        div { style: "display: grid; grid-template-columns: repeat(auto-fit, minmax(210px, 1fr)); gap: 0.75rem;",
-            for (lbl, variant) in [
-                ("Default", CardVariant::Default),
-                ("Elevated", CardVariant::Elevated),
-                ("Subtle", CardVariant::Subtle),
-                ("Outline", CardVariant::Outline),
-            ] {
-                Card { key: "{lbl}", variant,
-                    CardHeader {
-                        CardTitle { "{lbl} Card" }
-                        CardDescription { "CardVariant::{lbl}" }
-                    }
-                    CardContent { "Composable card content slot respecting --kit-* tokens." }
-                    CardFooter {
-                        Badge { variant: BadgeVariant::Neutral, size: BadgeSize::Sm, "Footer slot" }
-                    }
+        div { style: "display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 0.875rem;",
+            Card { variant: CardVariant::Default,
+                CardHeader {
+                    CardTitle { "Workspace Plan" }
+                    CardDescription { "Default · Team Pro" }
+                }
+                CardContent { "12 seats active across 3 production environments." }
+                CardFooter {
+                    Badge { variant: BadgeVariant::Info, size: BadgeSize::Sm, "Active" }
+                }
+            }
+            Card { variant: CardVariant::Elevated,
+                CardHeader {
+                    CardTitle { "Monthly API Usage" }
+                    CardDescription { "Elevated · 84% quota" }
+                }
+                CardContent { "1.68M of 2.00M edge requests consumed this cycle." }
+                CardFooter {
+                    Badge { variant: BadgeVariant::Warning, size: BadgeSize::Sm, "Watch" }
+                }
+            }
+            Card { variant: CardVariant::Subtle,
+                CardHeader {
+                    CardTitle { "Deploy Pipeline" }
+                    CardDescription { "Subtle · main @ 47097d8" }
+                }
+                CardContent { "WASM bundle built and verified with zero warnings." }
+                CardFooter {
+                    Badge { variant: BadgeVariant::Success, size: BadgeSize::Sm, dot: true, "Healthy" }
+                }
+            }
+            Card { variant: CardVariant::Outline,
+                CardHeader {
+                    CardTitle { "Webhook Secret" }
+                    CardDescription { "Outline · Rotated 4d ago" }
+                }
+                CardContent { "Signing keys automatically expire every 30 days." }
+                CardFooter {
+                    Badge { variant: BadgeVariant::Outline, size: BadgeSize::Sm, "TLS 1.3" }
                 }
             }
         }

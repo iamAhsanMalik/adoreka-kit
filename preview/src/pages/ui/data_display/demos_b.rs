@@ -100,8 +100,10 @@ pub fn render_stat_card(_s: bool) -> Element {
             StatCard {
                 label: "Uptime".to_owned(),
                 value: "99.98%".to_owned(),
+                delta: Some("0.00%".to_owned()),
                 trend: StatTrend::Neutral,
                 subtitle: Some("Global edge".to_owned()),
+                sparkline: Some(vec![99.95, 99.97, 99.96, 99.98, 99.99, 99.98, 99.98]),
             }
         }
     }

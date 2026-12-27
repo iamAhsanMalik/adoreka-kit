@@ -201,16 +201,24 @@ pub fn render_tabs(_s: bool) -> Element {
                     tabs::Tab { index: 1, value: "tokens", "Tokens" }
                     tabs::Tab { index: 2, value: "disabled", disabled: true, "Disabled" }
                 }
-                tabs::Panel { index: 0, value: "overview", "Horizontal tab panel content." }
-                tabs::Panel { index: 1, value: "tokens", "CSS custom properties panel." }
+                tabs::Panel { index: 0, value: "overview",
+                    "Manage workspace members, API keys, and billing preferences from one unified surface. Press Left/Right arrow keys to cycle tabs."
+                }
+                tabs::Panel { index: 1, value: "tokens",
+                    "Design tokens live inside @layer adoreka.tokens with automatic Light and Dark polarity across --kit-canvas, --kit-surface, and --kit-accent."
+                }
             }
             tabs::Root { value: None, default_value: "a".to_owned(), horizontal: false,
                 tabs::List {
                     tabs::Tab { index: 0, value: "a", "General" }
                     tabs::Tab { index: 1, value: "b", "Security" }
                 }
-                tabs::Panel { index: 0, value: "a", "Vertical general settings." }
-                tabs::Panel { index: 1, value: "b", "Vertical security settings." }
+                tabs::Panel { index: 0, value: "a",
+                    "Configure default locale, density preset (Comfortable / Compact), and notification preferences."
+                }
+                tabs::Panel { index: 1, value: "b",
+                    "Enforce SSO, rotate signing secrets every 30 days, and audit active sessions."
+                }
             }
         }
     }

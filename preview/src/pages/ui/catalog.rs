@@ -28,10 +28,6 @@ fn catalog_items() -> &'static [ShowcaseItem] {
 /// Interactive searchable grid linking directly to every dedicated component doc page.
 #[component]
 pub fn UiCatalogSection(on_navigate: EventHandler<&'static str>) -> Element {
-    let mut cats = vec!["All"];
-    cats.extend_from_slice(UI_COMPONENT_GROUPS);
-    let categories_static: &'static [&'static str] = CATALOG_CATS.get_or_init(|| cats);
-
     let count = total_registered();
 
     rsx! {
@@ -41,13 +37,11 @@ pub fn UiCatalogSection(on_navigate: EventHandler<&'static str>) -> Element {
                 "Browse every documented UI primitive below. Each page includes a live Headless vs Styled playground, all supported variants/enums, compound anatomy, props, data attributes, and WCAG 2.2 AA keyboard notes."
             }
             ShowcaseGrid {
-                categories: categories_static,
+                categories: UI_COMPONENT_GROUPS,
                 items: catalog_items(),
-                search_placeholder: "Search components, variants, or categories…",
+                search_placeholder: "Search 110 components…",
                 on_select: on_navigate,
             }
         }
     }
 }
-
-static CATALOG_CATS: OnceLock<Vec<&'static str>> = OnceLock::new();

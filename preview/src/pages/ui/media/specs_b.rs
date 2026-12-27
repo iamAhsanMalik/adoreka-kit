@@ -44,7 +44,7 @@ pub const EDITOR_SPEC: ComponentDocSpec = ComponentDocSpec {
 pub const IMAGE_SPEC: ComponentDocSpec = ComponentDocSpec {
     category: "Media & Workspace · adoreka-headless",
     title: "Image",
-    description: "Image container managing `Loading`, `Loaded`, and `Error` lifecycle states with dedicated loading and fallback slots.",
+    description: "Image container managing Loading, Loaded, and Error lifecycle states with dedicated loading and fallback slots.",
     badge: Some("States"),
     styled_code: "use adoreka_kit::ui::image;\nrsx! { image::Root { image::Img { src: url, alt: \"Banner\".into() } image::Loading { \"Loading…\" } image::Fallback { \"Missing\" } } }",
     headless_code: "// Zero network fallback assumptions; works with data URIs.",
@@ -78,7 +78,7 @@ pub const IMAGE_SPEC: ComponentDocSpec = ComponentDocSpec {
 pub const MESSAGE_SPEC: ComponentDocSpec = ComponentDocSpec {
     category: "Media & Workspace · adoreka-headless",
     title: "Message",
-    description: "Semantic `<article>` conversation message supporting 3 roles (`User`, `Assistant`, `System`), 4 delivery statuses, header, timestamp, and action bar.",
+    description: "Semantic <article> conversation message supporting 3 roles (User, Assistant, System), 4 delivery statuses, header, timestamp, and action bar.",
     badge: Some("3 roles"),
     styled_code: "use adoreka_kit::ui::message::{self, MessageRole, MessageStatus};\nrsx! { message::Root { role_kind: MessageRole::Assistant, status: MessageStatus::Delivered, message::Content { \"Done\" } } }",
     headless_code: "// Renders semantic <article>, <header>, and <time>.",

@@ -118,7 +118,7 @@
   /* Tabs */
   [data-slot="tabs"] { display: flex; flex-direction: column; gap: 0.75rem; }
   [data-slot="tabs"][data-orientation="vertical"] { flex-direction: row; align-items: flex-start; }
-  [data-slot="tabs-list"] { display: inline-flex; flex-wrap: wrap; gap: 0.25rem; padding: 0.25rem; border-radius: var(--kit-radius); background-color: var(--kit-surface-hover); }
+  [data-slot="tabs-list"] { display: inline-flex; flex-wrap: wrap; gap: 0.25rem; padding: 0.25rem; border: 1px solid var(--kit-border); border-radius: var(--kit-radius); background-color: var(--kit-surface-hover); }
   [data-slot="tabs"][data-orientation="vertical"] [data-slot="tabs-list"] { flex-direction: column; }
   [data-slot="tabs-tab"] {
     display: inline-flex;

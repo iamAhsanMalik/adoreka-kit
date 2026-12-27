@@ -8,7 +8,7 @@ use crate::pages::ui::doc_shell::ComponentDocSpec;
 pub const ATTACHMENT_SPEC: ComponentDocSpec = ComponentDocSpec {
     category: "Media & Workspace · adoreka-headless",
     title: "Attachment",
-    description: "Accessible file attachment list (`role=\"list\"`) exposing 4 upload lifecycle states (`Pending`, `Uploading`, `Ready`, `Error`), progress bar, and remove button.",
+    description: "Accessible file attachment list (role=\"list\") exposing 4 upload lifecycle states (Pending, Uploading, Ready, Error), progress bar, and remove button.",
     badge: Some("4 states"),
     styled_code: "use adoreka_kit::ui::attachment::{self, AttachmentStatus};\nrsx! { attachment::List { attachment::Item { status: AttachmentStatus::Uploading, attachment::Name { \"file.pdf\" } attachment::Progress { value: 68.0 } } } }",
     headless_code: "// Emits role=\"list\" / role=\"listitem\" / role=\"progressbar\".",
@@ -59,7 +59,7 @@ pub const ATTACHMENT_SPEC: ComponentDocSpec = ComponentDocSpec {
 pub const AUDIO_PLAYER_SPEC: ComponentDocSpec = ComponentDocSpec {
     category: "Media & Workspace · adoreka-headless",
     title: "Audio Player",
-    description: "Reactive headless audio player controller with playlist tracks, play/pause, mute, shuffle, repeat modes (`Off`, `All`, `One`), EQ presets, seek bar, and volume slider.",
+    description: "Reactive headless audio player controller with playlist tracks, play/pause, mute, shuffle, repeat modes (Off, All, One), EQ presets, seek bar, and volume slider.",
     badge: Some("Media"),
     styled_code: "use adoreka_kit::ui::audio_player::{self, AudioTrack};\nrsx! { audio_player::Root { tracks, audio_player::PlayTrigger { \"Play\" } audio_player::SeekBar {} } }",
     headless_code: "// Zero document::eval; pure reactive Dioxus signals.",
@@ -113,7 +113,7 @@ pub const AUDIO_PLAYER_SPEC: ComponentDocSpec = ComponentDocSpec {
 pub const BUBBLE_SPEC: ComponentDocSpec = ComponentDocSpec {
     category: "Media & Workspace · adoreka-headless",
     title: "Bubble",
-    description: "Chat message bubble supporting `Start`/`End` placement, 3 visual variants (`Default`, `Filled`, `Outline`), avatar, header, footer, and typing indicator.",
+    description: "Chat message bubble supporting Start/End placement, 3 visual variants (Default, Filled, Outline), avatar, header, footer, and typing indicator.",
     badge: Some("3 vars"),
     styled_code: "use adoreka_kit::ui::bubble::{self, BubblePlacement, BubbleVariant};\nrsx! { bubble::Root { placement: BubblePlacement::End, variant: BubbleVariant::Filled, bubble::Content { \"Hello\" } } }",
     headless_code: "// Pure semantic chat bubble slots.",
@@ -166,7 +166,7 @@ pub const BUBBLE_SPEC: ComponentDocSpec = ComponentDocSpec {
 pub const CAROUSEL_SPEC: ComponentDocSpec = ComponentDocSpec {
     category: "Media & Workspace · adoreka-headless",
     title: "Carousel",
-    description: "Looping slide carousel supporting `Horizontal` and `Vertical` orientations, previous/next controls, and clickable slide indicators.",
+    description: "Looping slide carousel supporting Horizontal and Vertical orientations, previous/next controls, and clickable slide indicators.",
     badge: Some("2 axes"),
     styled_code: "use adoreka_kit::ui::carousel::{self, CarouselOrientation};\nrsx! { carousel::Root { loop_slides: true, orientation: CarouselOrientation::Horizontal, /* Viewport & Track */ } }",
     headless_code: "// Controlled or uncontrolled active slide index.",

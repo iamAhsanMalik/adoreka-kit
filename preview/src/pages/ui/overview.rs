@@ -30,9 +30,9 @@ pub fn UiOverviewPage() -> Element {
     rsx! {
         section { id: "ui-overview", class: "dx-doc-section",
             DocHeader {
-                eyebrow: "UI Pillar · 105 Primitives",
+                eyebrow: "UI Pillar · 110 Documented Components",
                 title: "Headless & Styled UI Components",
-                description: "105 zero-CSS WAI-ARIA primitive families paired with opt-in layered design tokens (@layer adoreka.tokens, adoreka.components;) and zero document::eval.",
+                description: "105 zero-CSS WAI-ARIA primitives plus 5 opt-in styled wrappers using layered design tokens (@layer adoreka.tokens, adoreka.components;) and zero document::eval.",
             }
         }
 
@@ -60,12 +60,12 @@ pub fn UiOverviewPage() -> Element {
                     AdorekaTheme {
                         theme,
                         density,
-                        style: "width: 100%; padding: 1.25rem; border-radius: 8px; display: flex; flex-direction: column; gap: 1rem;",
+                        style: "width: 100%; box-sizing: border-box; padding: 1.25rem; border-radius: 8px; display: flex; flex-direction: column; gap: 1rem;",
                         {render_core_samples(clicks, last_action)}
                     }
                 } else {
                     div {
-                        style: "width: 100%; display: flex; flex-direction: column; gap: 1rem;",
+                        style: "width: 100%; box-sizing: border-box; display: flex; flex-direction: column; gap: 1rem;",
                         {render_core_samples(clicks, last_action)}
                     }
                 }

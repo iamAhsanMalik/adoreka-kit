@@ -18,6 +18,7 @@ use self::samples::SAMPLES;
 #[component]
 pub fn ChartsStudioPage() -> Element {
     let mut raw_input = use_signal(|| SAMPLES[0].content.to_owned());
+    let mut active_sample = use_signal(|| SAMPLES[0].id);
     let mut has_header = use_signal(|| true);
     let mut override_mode = use_signal(|| None::<StudioMode>);
     let mut chart_kind = use_signal(|| ChartKind::Area);
@@ -27,6 +28,7 @@ pub fn ChartsStudioPage() -> Element {
     let mut styled = use_signal(|| true);
 
     let input_text = raw_input.read().clone();
+    let cur_sample = *active_sample.read();
     let header_on = *has_header.read();
     let is_styled = *styled.read();
     let cur_curve = *curve.read();
@@ -76,9 +78,11 @@ pub fn ChartsStudioPage() -> Element {
                         key: "{s.id}",
                         r#type: "button",
                         class: "ak-wm-pill",
+                        "aria-pressed": if cur_sample == s.id { "true" } else { "false" },
                         title: s.hint,
                         onclick: move |_| {
                             raw_input.set(s.content.to_owned());
+                            active_sample.set(s.id);
                             override_mode.set(None);
                         },
                         "{s.label}"

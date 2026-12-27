@@ -117,7 +117,7 @@ fn App() -> Element {
             meta_description: Some(description),
             favicon_href: Some(favicon_href),
             github_url: "https://github.com/iamAhsanMalik/adoreka-kit",
-            quick_install: "cargo add adoreka-kit --features charts-full",
+            quick_install: quick_install_for(active_pkg),
             top_nav: nav::top_nav(),
             packages: nav::PACKAGES,
             active_package: Some(active_pkg),
@@ -173,6 +173,15 @@ fn App() -> Element {
                 _ => rsx! { pages::overview::OverviewPage {} },
             }
         }
+    }
+}
+
+fn quick_install_for(pkg: &str) -> &'static str {
+    match pkg {
+        "ui" => "cargo add adoreka-kit -F ui-styled",
+        "data-grid" => "cargo add adoreka-kit -F data-grid-styled",
+        "charts" => "cargo add adoreka-kit -F charts-full",
+        _ => "cargo add adoreka-kit",
     }
 }
 
