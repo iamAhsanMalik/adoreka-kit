@@ -7,13 +7,15 @@ test.describe("Upstream 32-primitive WAI-ARIA & keyboard parity (#/harness)", ()
   });
 
   test("controls, disclosures, tabs, radios, toggles, and toolbar", async ({ page }) => {
-    // Accordion
+    // Accordion: expand and collapse
     const accordion = page.getByTestId("harness-accordion");
     const accBtn = accordion.locator("button").first();
     await expect(accBtn).toHaveAttribute("aria-expanded", "false");
     await accBtn.click();
     await expect(accBtn).toHaveAttribute("aria-expanded", "true");
     await expect(accordion.getByText("Panel One")).toBeVisible();
+    await accBtn.click();
+    await expect(accBtn).toHaveAttribute("aria-expanded", "false");
 
     // Avatar
     await expect(page.getByTestId("harness-avatar").getByText("AL")).toBeVisible();
@@ -43,8 +45,14 @@ test.describe("Upstream 32-primitive WAI-ARIA & keyboard parity (#/harness)", ()
     await expect(radios.nth(1)).toBeFocused();
     await expect(radios.nth(1)).toHaveAttribute("aria-checked", "true");
 
-    // Slider
-    await expect(page.getByTestId("harness-slider").getByRole("slider")).toBeVisible();
+    // Slider: ArrowRight increments value
+    const slider = page.getByTestId("harness-slider").getByRole("slider");
+    await expect(slider).toBeVisible();
+    const beforeVal = Number(await slider.getAttribute("aria-valuenow"));
+    await slider.focus();
+    await page.keyboard.press("ArrowRight");
+    const afterVal = Number(await slider.getAttribute("aria-valuenow"));
+    expect(afterVal).toBeGreaterThan(beforeVal);
 
     // Switch
     const sw = page.getByTestId("harness-switch").getByRole("switch");
@@ -82,20 +90,40 @@ test.describe("Upstream 32-primitive WAI-ARIA & keyboard parity (#/harness)", ()
   });
 
   test("calendar, color picker, combobox, select, and tag group", async ({ page }) => {
-    await expect(page.getByTestId("harness-calendar").getByRole("grid")).toBeVisible();
+    // Calendar: grid and next-month navigation
+    const cal = page.getByTestId("harness-calendar");
+    await expect(cal.getByRole("grid")).toBeVisible();
+    await cal.getByRole("button", { name: "Next month" }).click();
+    await expect(cal.getByRole("grid")).toBeVisible();
+
+    // Color picker
     await expect(page.getByTestId("harness-color-picker").locator('[data-slot="color-swatch"]')).toBeVisible();
 
+    // Combobox: filter + Enter selection closes listbox
     const combo = page.getByTestId("harness-combobox").getByRole("combobox");
     await combo.fill("Dio");
     await expect(page.getByTestId("harness-combobox").getByRole("option", { name: "Dioxus" })).toBeVisible();
     await combo.press("Enter");
     await expect(page.getByTestId("harness-combobox").getByRole("listbox")).toBeHidden();
 
-    const selectTrigger = page.getByTestId("harness-select").locator("button").first();
+    // Select: open, ArrowDown + Enter selects option and closes listbox
+    const selectWrap = page.getByTestId("harness-select");
+    const selectTrigger = selectWrap.locator("button").first();
     await selectTrigger.click();
-    await expect(page.getByTestId("harness-select").getByRole("listbox")).toBeVisible();
+    const listbox = selectWrap.getByRole("listbox");
+    await expect(listbox).toBeVisible();
+    await selectWrap.getByRole("option", { name: "Mango" }).click();
+    await expect(listbox).toBeHidden();
+    await expect(selectTrigger).toContainText(/mango/i);
 
-    await expect(page.getByTestId("harness-tag-group").locator('[data-slot="tag-group-list"]')).toBeVisible();
+    // Tag group: visible and interactive
+    const tagList = page.getByTestId("harness-tag-group").locator('[data-slot="tag-group-list"]');
+    await expect(tagList).toBeVisible();
+    const firstTag = tagList.locator("button").first();
+    if ((await firstTag.count()) > 0) {
+      await firstTag.click();
+      await expect(firstTag).toBeVisible();
+    }
   });
 
   test("overlays, menus, navigation, toast, dnd list, and virtual list", async ({ page }) => {
@@ -105,13 +133,14 @@ test.describe("Upstream 32-primitive WAI-ARIA & keyboard parity (#/harness)", ()
     await page.keyboard.press("Escape");
     await expect(page.getByRole("alertdialog")).toBeHidden();
 
-    // Dialog: focus stays trapped on Tab, closes on Escape
+    // Dialog: Tab and Shift+Tab remain trapped inside dialog, closes on Escape
     await page.getByTestId("harness-dialog").getByRole("button", { name: "Open Dialog" }).click();
     const dlg = page.getByRole("dialog", { name: "Settings Dialog" });
     await expect(dlg).toBeVisible();
     await page.keyboard.press("Tab");
-    const focusInsideDialog = await dlg.evaluate((el) => el.contains(document.activeElement));
-    expect(focusInsideDialog).toBe(true);
+    expect(await dlg.evaluate((el) => el.contains(document.activeElement))).toBe(true);
+    await page.keyboard.press("Shift+Tab");
+    expect(await dlg.evaluate((el) => el.contains(document.activeElement))).toBe(true);
     await page.keyboard.press("Escape");
     await expect(dlg).toBeHidden();
 
@@ -121,28 +150,63 @@ test.describe("Upstream 32-primitive WAI-ARIA & keyboard parity (#/harness)", ()
     await page.keyboard.press("Escape");
     await expect(page.getByRole("dialog", { name: "Drawer Sheet" })).toBeHidden();
 
-    // Popover
-    await page.getByTestId("harness-popover").getByRole("button", { name: "Open Popover" }).click();
-    await expect(page.getByTestId("harness-popover").getByText("Popover details.")).toBeVisible();
+    // Popover: Escape and outside click dismissal
+    const popWrap = page.getByTestId("harness-popover");
+    await popWrap.getByRole("button", { name: "Open Popover" }).click();
+    await expect(popWrap.getByText("Popover details.")).toBeVisible();
     await page.keyboard.press("Escape");
+    await expect(popWrap.getByText("Popover details.")).toBeHidden();
+    await popWrap.getByRole("button", { name: "Open Popover" }).click();
+    await expect(popWrap.getByText("Popover details.")).toBeVisible();
+    await page.locator("header h1").click();
+    await expect(popWrap.getByText("Popover details.")).toBeHidden();
 
-    // Tooltip & HoverCard
+    // Tooltip
     const tipTrigger = page.getByTestId("harness-tooltip").locator("button").first();
     await tipTrigger.focus();
     await expect(page.getByTestId("harness-tooltip").getByRole("tooltip")).toBeVisible();
     await page.keyboard.press("Escape");
-    await expect(page.getByTestId("harness-hover-card")).toBeVisible();
 
-    // Menus & Navigation
-    const menuTrigger = page.getByTestId("harness-dropdown-menu").getByRole("button", { name: "Actions Menu" });
-    await menuTrigger.click();
+    // HoverCard: opens on focus/hover and closes on Escape
+    const hcWrap = page.getByTestId("harness-hover-card");
+    const hcTrigger = hcWrap.getByRole("button", { name: "Preview Card" });
+    await hcTrigger.focus();
+    await expect(hcWrap.getByText("Hover card details")).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(hcWrap.getByText("Hover card details")).toBeHidden();
+
+    // Dropdown Menu: ArrowDown opens and moves DOM focus to first item, Escape closes
+    const menuWrap = page.getByTestId("harness-dropdown-menu");
+    const menuTrigger = menuWrap.getByRole("button", { name: "Actions Menu" });
+    await menuTrigger.focus();
+    await page.keyboard.press("ArrowDown");
     await expect(menuTrigger).toHaveAttribute("aria-expanded", "true");
-    await expect(page.getByTestId("harness-dropdown-menu").getByRole("menuitem", { name: "Edit" })).toBeVisible();
+    const editItem = menuWrap.getByRole("menuitem", { name: "Edit" });
+    await expect(editItem).toBeVisible();
+    await expect(editItem).toBeFocused();
+    await page.keyboard.press("Escape");
+    await expect(editItem).toBeHidden();
+
+    // Context Menu: right-click opens menu, Escape closes
+    const ctxWrap = page.getByTestId("harness-context-menu");
+    await ctxWrap.getByText("Context Area").click({ button: "right" });
+    const ctxItem = ctxWrap.getByRole("menuitem", { name: "Copy Item" });
+    await expect(ctxItem).toBeVisible();
+    await page.keyboard.press("Escape");
+    await expect(ctxItem).toBeHidden();
+
+    // Menubar & Navbar & Sidebar
+    const menubar = page.getByTestId("harness-menubar");
+    await expect(menubar.getByRole("menubar")).toBeVisible();
+    await menubar.getByRole("menuitem", { name: "File" }).click();
+    await expect(menubar.getByRole("menuitem", { name: "New" })).toBeVisible();
     await page.keyboard.press("Escape");
 
-    await expect(page.getByTestId("harness-context-menu")).toBeVisible();
-    await expect(page.getByTestId("harness-menubar").getByRole("menubar")).toBeVisible();
-    await expect(page.getByTestId("harness-navbar")).toBeVisible();
+    const navbar = page.getByTestId("harness-navbar");
+    await navbar.getByRole("button", { name: "Products" }).click();
+    await expect(navbar.getByRole("link", { name: "Charts" })).toBeVisible();
+    await page.keyboard.press("Escape");
+
     await expect(page.getByTestId("harness-sidebar").getByRole("navigation")).toBeVisible();
 
     // Toast, DnD List & Virtual List (with live scroll windowing)

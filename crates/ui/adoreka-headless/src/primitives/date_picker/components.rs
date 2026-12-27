@@ -5,7 +5,7 @@ use dioxus::prelude::*;
 
 use super::context::DatePickerCtx;
 use crate::core::{
-    aria_bool, data_flag, use_controlled, use_global_escape_listener, use_unique_id,
+    data_flag, use_controlled, use_escape_layer, use_outside_dismiss, use_unique_id,
 };
 use crate::primitives::calendar::{CalendarDate, DateRange};
 
@@ -32,7 +32,7 @@ pub struct RootProps {
     /// Additional HTML attributes.
     #[props(extends = GlobalAttributes)]
     pub attributes: Vec<Attribute>,
-    /// Child [`Input`], [`Trigger`], and [`Popover`] elements.
+    /// Child [`Input`], [`super::Trigger`], and [`super::Popover`] elements.
     pub children: Element,
 }
 
@@ -41,22 +41,32 @@ pub struct RootProps {
 pub fn Root(props: RootProps) -> Element {
     let (open, set_open) = use_controlled(props.open, props.default_open, props.on_open_change);
     let value = use_signal(|| props.default_value);
+    let root_id = use_unique_id();
+    let trigger_id = use_unique_id();
     let popup_id = use_unique_id();
     use_context_provider(|| DatePickerCtx {
         value,
         open,
         set_open,
         disabled: props.disabled,
+        trigger_id,
         popup_id,
         on_change: props.on_value_change,
     });
-    use_global_escape_listener(move || {
+    use_outside_dismiss(root_id, move || {
         if open() {
             set_open.call(false);
         }
     });
+    use_escape_layer(open, move || {
+        if open() {
+            set_open.call(false);
+        }
+    });
+    let rid = root_id.read().clone();
     rsx! {
         div {
+            id: "{rid}",
             "data-slot": "date-picker",
             "data-state": if open() { "open" } else { "closed" },
             "data-disabled": data_flag((props.disabled)()),
@@ -78,7 +88,7 @@ pub struct RangeProps {
     /// Additional HTML attributes.
     #[props(extends = GlobalAttributes)]
     pub attributes: Vec<Attribute>,
-    /// Child [`Input`], [`Trigger`], and [`Popover`] elements.
+    /// Child [`Input`], [`super::Trigger`], and [`super::Popover`] elements.
     pub children: Element,
 }
 
@@ -89,22 +99,32 @@ pub fn Range(props: RangeProps) -> Element {
         use_controlled(ReadSignal::new(use_signal(|| None)), false, Callback::default());
     let start = props.default_value.map(|r| r.start).unwrap_or_default();
     let value = use_signal(|| start);
+    let root_id = use_unique_id();
+    let trigger_id = use_unique_id();
     let popup_id = use_unique_id();
     use_context_provider(|| DatePickerCtx {
         value,
         open,
         set_open,
         disabled: props.disabled,
+        trigger_id,
         popup_id,
         on_change: Callback::default(),
     });
-    use_global_escape_listener(move || {
+    use_outside_dismiss(root_id, move || {
         if open() {
             set_open.call(false);
         }
     });
+    use_escape_layer(open, move || {
+        if open() {
+            set_open.call(false);
+        }
+    });
+    let rid = root_id.read().clone();
     rsx! {
         div {
+            id: "{rid}",
             "data-slot": "date-range-picker",
             "data-state": if open() { "open" } else { "closed" },
             ..props.attributes,
@@ -276,66 +296,4 @@ pub struct SeparatorProps {
 #[component]
 pub fn Separator(props: SeparatorProps) -> Element {
     rsx! { span { aria_hidden: "true", "data-slot": "date-segment-sep", ..props.attributes, "-" } }
-}
-
-/// Props for [`Trigger`].
-#[derive(Props, Clone, PartialEq)]
-pub struct TriggerProps {
-    /// Additional HTML attributes.
-    #[props(extends = GlobalAttributes)]
-    pub attributes: Vec<Attribute>,
-    /// Trigger label or icon.
-    pub children: Element,
-}
-
-/// Button toggling the calendar popover.
-#[component]
-pub fn Trigger(props: TriggerProps) -> Element {
-    let ctx = use_context::<DatePickerCtx>();
-    let is_open = (ctx.open)();
-    let pid = ctx.popup_id.read().clone();
-    rsx! {
-        button {
-            r#type: "button",
-            aria_haspopup: "dialog",
-            aria_expanded: aria_bool(is_open),
-            aria_controls: "{pid}",
-            disabled: (ctx.disabled)(),
-            "data-slot": "date-picker-trigger",
-            onclick: move |_| ctx.set_open.call(!(ctx.open)()),
-            ..props.attributes,
-            {props.children}
-        }
-    }
-}
-
-/// Props for [`Popover`].
-#[derive(Props, Clone, PartialEq)]
-pub struct PopoverProps {
-    /// Additional HTML attributes.
-    #[props(extends = GlobalAttributes)]
-    pub attributes: Vec<Attribute>,
-    /// Embedded calendar content.
-    pub children: Element,
-}
-
-/// Calendar dialog popover container (`role="dialog"`).
-#[component]
-pub fn Popover(props: PopoverProps) -> Element {
-    let ctx = use_context::<DatePickerCtx>();
-    if !(ctx.open)() {
-        return rsx! {};
-    }
-    let pid = ctx.popup_id.read().clone();
-    rsx! {
-        div {
-            id: "{pid}",
-            role: "dialog",
-            aria_label: "Choose date",
-            "data-slot": "date-picker-popover",
-            "data-state": "open",
-            ..props.attributes,
-            {props.children}
-        }
-    }
 }

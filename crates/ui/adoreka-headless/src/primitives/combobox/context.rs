@@ -24,6 +24,7 @@ pub(crate) struct ComboboxBaseCtx {
     pub set_open: Callback<bool>,
     pub query: Signal<String>,
     pub roving: RovingState,
+    pub input_id: Signal<String>,
     pub popup_id: Signal<String>,
     pub matched: Signal<Vec<usize>>,
     pub pending_select: Signal<Option<usize>>,

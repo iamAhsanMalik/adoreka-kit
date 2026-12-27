@@ -301,6 +301,53 @@
   [data-slot="table-pagination-next"],
   [data-slot="table-pagination-last"] { min-width: 2rem; min-height: 2rem; }
 
+  [data-slot="pagination"] { display: flex; justify-content: center; }
+  [data-slot="pagination-content"] { display: flex; flex-wrap: wrap; align-items: center; gap: 0.25rem; margin: 0; padding: 0; list-style: none; }
+  [data-slot="pagination-item"] { display: inline-flex; align-items: center; }
+  [data-slot="pagination-link"],
+  [data-slot="pagination-previous"],
+  [data-slot="pagination-next"] {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 2rem;
+    min-height: 2rem;
+    padding: 0 0.625rem;
+    border: 1px solid transparent;
+    border-radius: var(--kit-radius-md);
+    background-color: transparent;
+    color: var(--kit-fg);
+    font-size: 0.8125rem;
+    font-weight: 500;
+    text-decoration: none;
+    cursor: pointer;
+  }
+  [data-slot="pagination-link"]:hover,
+  [data-slot="pagination-previous"]:hover,
+  [data-slot="pagination-next"]:hover { background-color: var(--kit-surface-hover); }
+  [data-slot="pagination-link"][data-active="true"],
+  [data-slot="pagination-link"][aria-current="page"] {
+    border-color: var(--kit-border);
+    background-color: var(--kit-surface);
+    color: var(--kit-fg);
+    font-weight: 600;
+  }
+  [data-slot="pagination-link"]:focus-visible,
+  [data-slot="pagination-previous"]:focus-visible,
+  [data-slot="pagination-next"]:focus-visible { outline: 2px solid var(--kit-ring); outline-offset: 2px; }
+  [data-slot="pagination-link"][data-disabled="true"],
+  [data-slot="pagination-previous"]:disabled,
+  [data-slot="pagination-next"]:disabled { opacity: 0.45; cursor: not-allowed; }
+  [data-slot="pagination-ellipsis"] {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    min-width: 2rem;
+    min-height: 2rem;
+    color: var(--kit-fg-muted);
+    font-size: 0.875rem;
+  }
+
   [data-slot="stat-card"],
   [data-slot="pricing-card"] { display: flex; flex-direction: column; gap: 0.75rem; padding: 1.25rem; border: 1px solid var(--kit-border); border-radius: var(--kit-radius-lg); background-color: var(--kit-surface); color: var(--kit-fg); box-shadow: var(--kit-shadow-md); }
   [data-slot="stat-card-header"],

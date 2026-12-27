@@ -3,7 +3,9 @@
 use dioxus::prelude::keyboard_types::{Key, NamedKey};
 use dioxus::prelude::*;
 
-use crate::core::{aria_bool, data_flag, use_global_escape_listener, use_unique_id};
+use crate::core::{
+    aria_bool, data_flag, use_escape_layer, use_focus_trap, use_outside_scroll_lock, use_unique_id,
+};
 
 /// Single searchable action inside [`CommandPaletteFrame`].
 #[derive(Debug, Clone, PartialEq)]
@@ -115,21 +117,25 @@ pub fn CommandPaletteFrame(
     let mut query = use_signal(String::new);
     let mut active_idx = use_signal(|| 0usize);
     let listbox_id = use_unique_id()();
+    let dialog_id = use_unique_id();
     let mut open_sig = use_signal(|| open);
     if *open_sig.peek() != open {
         open_sig.set(open);
     }
-    use_global_escape_listener(move || {
+    use_escape_layer(open_sig, move || {
         if open_sig()
             && let Some(handler) = on_close
         {
             handler.call(());
         }
     });
+    use_focus_trap(dialog_id, open_sig);
+    use_outside_scroll_lock(dialog_id, open_sig);
 
     if !open {
         return rsx! {};
     }
+    let did = dialog_id.read().clone();
 
     let filtered = filter_command_items(&items, &query());
     let count = filtered.len();
@@ -181,6 +187,7 @@ pub fn CommandPaletteFrame(
                 },
             }
             div {
+                id: "{did}",
                 role: "dialog",
                 aria_modal: aria_bool(true),
                 "aria-label": "Command palette",

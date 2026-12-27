@@ -5,7 +5,9 @@ mod item;
 use dioxus::prelude::keyboard_types::{Key, NamedKey};
 use dioxus::prelude::*;
 
-use crate::core::{aria_bool, use_global_escape_listener, use_unique_id};
+use crate::core::{
+    aria_bool, use_escape_layer, use_focus_trap, use_outside_scroll_lock, use_unique_id,
+};
 
 pub use item::{LightboxItem, LightboxMediaKind};
 
@@ -30,20 +32,24 @@ pub fn MediaLightbox(
     attributes: Vec<Attribute>,
 ) -> Element {
     let title_id = use_unique_id()();
+    let dialog_id = use_unique_id();
     let mut open_sig = use_signal(|| open);
     if *open_sig.peek() != open {
         open_sig.set(open);
     }
-    use_global_escape_listener(move || {
+    use_escape_layer(open_sig, move || {
         if open_sig()
             && let Some(handler) = on_close
         {
             handler.call(());
         }
     });
+    use_focus_trap(dialog_id, open_sig);
+    use_outside_scroll_lock(dialog_id, open_sig);
     if !open || items.is_empty() {
         return rsx! {};
     }
+    let did = dialog_id.read().clone();
 
     let count = items.len();
     let idx = active_index.min(count - 1);
@@ -94,6 +100,7 @@ pub fn MediaLightbox(
                 },
             }
             div {
+                id: "{did}",
                 role: "dialog",
                 aria_modal: aria_bool(true),
                 aria_labelledby: title_id.clone(),

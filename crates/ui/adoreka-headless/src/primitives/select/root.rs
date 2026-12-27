@@ -17,6 +17,9 @@ pub struct RootProps<T: Clone + PartialEq + 'static> {
     /// Initial open state when uncontrolled.
     #[props(default = false)]
     pub default_open: bool,
+    /// Controlled selected value (`Some(Some(v))` or `Some(None)` to clear).
+    #[props(default)]
+    pub value: ReadSignal<Option<Option<T>>>,
     /// Initial selected value.
     #[props(default)]
     pub default_value: Option<T>,
@@ -40,21 +43,36 @@ pub struct RootProps<T: Clone + PartialEq + 'static> {
 #[component]
 pub fn Root<T: Clone + PartialEq + 'static>(props: RootProps<T>) -> Element {
     let (open, set_open) = use_controlled(props.open, props.default_open, props.on_open_change);
-    let initial_labels =
-        props.default_value.as_ref().and_then(fallback_label).into_iter().collect();
-    let selected = use_signal(|| props.default_value.into_iter().collect::<Vec<T>>());
-    let selected_labels = use_signal(|| initial_labels);
+    let init_val = props.value.cloned().unwrap_or(props.default_value);
+    let initial_labels = init_val.as_ref().and_then(fallback_label).into_iter().collect();
+    let mut selected = use_signal(|| init_val.into_iter().collect::<Vec<T>>());
+    let mut selected_labels = use_signal(|| initial_labels);
     let item_labels = use_signal(Vec::new);
     let root_id = use_unique_id();
+    let trigger_id = use_unique_id();
     let popup_id = use_unique_id();
     let roving = use_roving_state(0);
     let typeahead = use_signal(String::new);
+
+    let controlled_val = props.value;
+    use_effect(move || {
+        if let Some(ext) = controlled_val.cloned() {
+            let next_labels: Vec<String> =
+                ext.as_ref().and_then(fallback_label).into_iter().collect();
+            let next_vals: Vec<T> = ext.into_iter().collect();
+            if *selected.peek() != next_vals {
+                selected.set(next_vals);
+                selected_labels.set(next_labels);
+            }
+        }
+    });
 
     use_context_provider(|| SelectBaseCtx {
         open,
         set_open,
         multiple: false,
         disabled: props.disabled,
+        trigger_id,
         popup_id,
         roving,
         selected_labels,
@@ -93,12 +111,23 @@ pub fn Root<T: Clone + PartialEq + 'static>(props: RootProps<T>) -> Element {
 /// Props for [`Multi`].
 #[derive(Props, Clone, PartialEq)]
 pub struct MultiProps<T: Clone + PartialEq + 'static> {
+    /// Controlled open state.
+    pub open: ReadSignal<Option<bool>>,
+    /// Initial open state when uncontrolled.
+    #[props(default = false)]
+    pub default_open: bool,
+    /// Controlled selected values.
+    #[props(default)]
+    pub value: ReadSignal<Option<Vec<T>>>,
     /// Initial selected values.
     #[props(default)]
     pub default_value: Vec<T>,
     /// Disables the select control.
     #[props(default)]
     pub disabled: ReadSignal<bool>,
+    /// Callback fired when open state changes.
+    #[props(default)]
+    pub on_open_change: Callback<bool>,
     /// Callback fired when selection changes.
     #[props(default)]
     pub on_value_change: Callback<Vec<T>>,
@@ -112,23 +141,35 @@ pub struct MultiProps<T: Clone + PartialEq + 'static> {
 /// Multi-select root container (`aria-multiselectable="true"`).
 #[component]
 pub fn Multi<T: Clone + PartialEq + 'static>(props: MultiProps<T>) -> Element {
-    let (open, set_open) =
-        use_controlled(ReadSignal::new(use_signal(|| None)), false, Callback::default());
-    let initial_labels: Vec<String> =
-        props.default_value.iter().filter_map(fallback_label).collect();
-    let selected = use_signal(|| props.default_value);
-    let selected_labels = use_signal(|| initial_labels);
+    let (open, set_open) = use_controlled(props.open, props.default_open, props.on_open_change);
+    let init_vals = props.value.cloned().unwrap_or(props.default_value);
+    let initial_labels: Vec<String> = init_vals.iter().filter_map(fallback_label).collect();
+    let mut selected = use_signal(|| init_vals);
+    let mut selected_labels = use_signal(|| initial_labels);
     let item_labels = use_signal(Vec::new);
     let root_id = use_unique_id();
+    let trigger_id = use_unique_id();
     let popup_id = use_unique_id();
     let roving = use_roving_state(0);
     let typeahead = use_signal(String::new);
+
+    let controlled_vals = props.value;
+    use_effect(move || {
+        if let Some(ext) = controlled_vals.cloned()
+            && *selected.peek() != ext
+        {
+            let next_labels: Vec<String> = ext.iter().filter_map(fallback_label).collect();
+            selected.set(ext);
+            selected_labels.set(next_labels);
+        }
+    });
 
     use_context_provider(|| SelectBaseCtx {
         open,
         set_open,
         multiple: true,
         disabled: props.disabled,
+        trigger_id,
         popup_id,
         roving,
         selected_labels,
@@ -180,9 +221,11 @@ pub fn Trigger(props: TriggerProps) -> Element {
     let ctx = use_context::<SelectBaseCtx>();
     let is_open = (ctx.open)();
     let is_disabled = (ctx.disabled)();
+    let tid = ctx.trigger_id.read().clone();
     let pid = ctx.popup_id.read().clone();
     rsx! {
         button {
+            id: "{tid}",
             r#type: "button",
             role: "combobox",
             aria_haspopup: "listbox",

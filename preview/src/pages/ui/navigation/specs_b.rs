@@ -93,6 +93,47 @@ pub const SWITCHER_SPEC: ComponentDocSpec = ComponentDocSpec {
     a11y_notes: "Links trigger to listbox via aria-controls and marks active option with aria-selected.",
 };
 
+pub const PAGINATION_SPEC: ComponentDocSpec = ComponentDocSpec {
+    category: "Navigation & Menus · adoreka-headless",
+    title: "Pagination",
+    description: "Numbered page navigation landmark with pure-Rust ellipsis window calculation, aria-current=\"page\", and link or button modes.",
+    badge: Some("Pages"),
+    styled_code: "use adoreka_kit::ui::pagination::{self, PaginationToken};\nrsx! { pagination::Root { pagination::Content { pagination::Item { pagination::Link { active: true, \"1\" } } } } }",
+    headless_code: "// Omit AdorekaStyles for raw <nav aria-label=\"Pagination\"> markup.",
+    anatomy: "pagination::Root { Content { Item { Previous, Link { href, active, disabled }, Ellipsis, Next } } }",
+    parts: &[
+        PartRow {
+            name: "pagination::Root",
+            role: "navigation",
+            desc: "Top-level <nav aria-label=\"Pagination\"> landmark.",
+        },
+        PartRow {
+            name: "pagination::Link / Previous / Next",
+            role: "link | button",
+            desc: "Interactive page controls marking active page with aria-current=\"page\".",
+        },
+    ],
+    props: &[PropRow {
+        name: "sibling_count",
+        ty: "usize",
+        default: "1",
+        desc: "Number of neighboring pages shown around current in pagination_pages().",
+    }],
+    variants_info: &[],
+    data_attrs: &[DataAttrRow {
+        attr: "data-slot",
+        values: "pagination | -content | -item | -link | -previous | -next | -ellipsis",
+        target: "all parts",
+        desc: "Pagination styling slots.",
+    }],
+    keys: &[KeyRow {
+        key: "Enter / Space",
+        scope: "page buttons",
+        behavior: "Activates selected page, previous, or next page.",
+    }],
+    a11y_notes: "Labels Previous/Next explicitly, hides ellipses with aria-hidden=\"true\", and marks the current page with aria-current=\"page\".",
+};
+
 pub const TABLE_PAGINATION_SPEC: ComponentDocSpec = ComponentDocSpec {
     category: "Navigation & Menus · adoreka-headless",
     title: "Table Pagination",

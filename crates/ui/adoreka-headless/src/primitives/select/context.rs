@@ -18,6 +18,7 @@ pub(crate) struct SelectBaseCtx {
     pub set_open: Callback<bool>,
     pub multiple: bool,
     pub disabled: ReadSignal<bool>,
+    pub trigger_id: Signal<String>,
     pub popup_id: Signal<String>,
     pub roving: RovingState,
     pub selected_labels: Signal<Vec<String>>,

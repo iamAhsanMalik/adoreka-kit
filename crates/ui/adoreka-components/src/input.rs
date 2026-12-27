@@ -60,6 +60,21 @@ pub fn Input(
     /// Input change handler receiving the updated value string.
     #[props(default)]
     oninput: Option<EventHandler<String>>,
+    /// Optional HTML `name` attribute.
+    #[props(default)]
+    name: Option<String>,
+    /// Optional HTML `autocomplete` attribute.
+    #[props(default)]
+    autocomplete: Option<String>,
+    /// Marks the input read-only when `true`.
+    #[props(default = false)]
+    readonly: bool,
+    /// Optional HTML `maxlength` attribute.
+    #[props(default)]
+    maxlength: Option<i64>,
+    /// Requests autofocus on mount when `true`.
+    #[props(default = false)]
+    autofocus: bool,
     /// Additional attributes forwarded to the `<input>` element.
     #[props(extends = GlobalAttributes)]
     attributes: Vec<Attribute>,
@@ -67,6 +82,11 @@ pub fn Input(
     rsx! {
         input {
             id,
+            name,
+            autocomplete,
+            readonly,
+            maxlength,
+            autofocus,
             r#type,
             value,
             placeholder,
@@ -115,6 +135,24 @@ pub fn Textarea(
     /// Input change handler receiving the updated text value.
     #[props(default)]
     oninput: Option<EventHandler<String>>,
+    /// Optional HTML `name` attribute.
+    #[props(default)]
+    name: Option<String>,
+    /// Optional HTML `rows` attribute.
+    #[props(default)]
+    rows: Option<i64>,
+    /// Optional HTML `cols` attribute.
+    #[props(default)]
+    cols: Option<i64>,
+    /// Marks the textarea read-only when `true`.
+    #[props(default = false)]
+    readonly: bool,
+    /// Optional HTML `maxlength` attribute.
+    #[props(default)]
+    maxlength: Option<i64>,
+    /// Requests autofocus on mount when `true`.
+    #[props(default = false)]
+    autofocus: bool,
     /// Additional attributes forwarded to the `<textarea>` element.
     #[props(extends = GlobalAttributes)]
     attributes: Vec<Attribute>,
@@ -122,6 +160,12 @@ pub fn Textarea(
     rsx! {
         textarea {
             id,
+            name,
+            rows,
+            cols,
+            readonly,
+            maxlength,
+            autofocus,
             value,
             placeholder,
             class,

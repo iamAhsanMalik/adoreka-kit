@@ -79,12 +79,12 @@ mod tests {
             .filter_map(|rest| rest.strip_suffix(';'))
             .map(|module| module.replace('_', "-"))
             .collect();
-        assert_eq!(expected.len(), 105, "expected 105 headless primitive modules");
+        assert_eq!(expected.len(), 106, "expected 106 headless primitive modules");
 
         for wrapper in STYLED_WRAPPERS {
             expected.insert((*wrapper).to_owned());
         }
-        assert_eq!(expected.len(), 110);
+        assert_eq!(expected.len(), 111);
         assert_eq!(total_registered(), expected.len());
 
         let mut seen_ids = HashSet::new();
