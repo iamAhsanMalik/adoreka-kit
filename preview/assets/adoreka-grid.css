@@ -187,6 +187,13 @@
     vertical-align: middle;
   }
 
+  .adoreka-styled [data-slot="data-grid-total-cell"] {
+    text-align: right;
+    font-weight: 600;
+    font-variant-numeric: tabular-nums;
+    color: var(--grid-fg);
+  }
+
   .adoreka-styled [data-slot="data-grid-cell"][data-kbd-focus="true"],
   .adoreka-styled [data-slot="data-grid-editable-cell"][data-kbd-focus="true"] {
     outline: 2px solid var(--grid-focus);

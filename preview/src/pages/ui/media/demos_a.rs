@@ -48,7 +48,22 @@ pub fn render_audio_player(_s: bool) -> Element {
         },
     ];
     rsx! {
-        audio_player::Root { tracks,
+        audio_player::Root {
+            tracks,
+            style: "max-width: 30rem; width: 100%;",
+            div { style: "display: flex; align-items: center; justify-content: space-between; gap: 0.75rem;",
+                div { style: "display: flex; align-items: center; gap: 0.75rem;",
+                    div {
+                        style: "width: 2.75rem; height: 2.75rem; border-radius: 6px; background: var(--kit-surface-hover); border: 1px solid var(--kit-border); display: flex; align-items: center; justify-content: center; font-size: 0.75rem; font-weight: 700; color: var(--kit-fg);",
+                        "AS"
+                    }
+                    div { style: "display: flex; flex-direction: column; gap: 0.125rem;",
+                        strong { style: "font-size: 0.875rem; color: var(--kit-fg);", "Rust Symphony" }
+                        span { style: "font-size: 0.75rem; color: var(--kit-fg-secondary);", "Adoreka Studio · Track 1 of 2" }
+                    }
+                }
+                span { style: "font-family: var(--kit-font-mono); font-size: 0.75rem; color: var(--kit-fg-muted);", "00:00 / 03:05" }
+            }
             div { style: "display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap;",
                 audio_player::PrevTrigger { "Previous" }
                 audio_player::PlayTrigger { "Play" }
@@ -57,9 +72,15 @@ pub fn render_audio_player(_s: bool) -> Element {
                 audio_player::RepeatTrigger { "Repeat" }
                 audio_player::MuteTrigger { "Mute" }
             }
-            div { style: "display: flex; flex-direction: column; gap: 0.5rem; margin-top: 0.5rem;",
+            div { style: "display: grid; grid-template-columns: 3.5rem 1fr auto; align-items: center; gap: 0.5rem;",
+                span { style: "font-size: 0.75rem; color: var(--kit-fg-secondary);", "Seek" }
                 audio_player::SeekBar {}
+                span { style: "font-family: var(--kit-font-mono); font-size: 0.75rem; color: var(--kit-fg-muted);", "0:00" }
+            }
+            div { style: "display: grid; grid-template-columns: 3.5rem 1fr auto; align-items: center; gap: 0.5rem;",
+                span { style: "font-size: 0.75rem; color: var(--kit-fg-secondary);", "Volume" }
                 audio_player::VolumeSlider {}
+                span { style: "font-family: var(--kit-font-mono); font-size: 0.75rem; color: var(--kit-fg-muted);", "80%" }
             }
         }
     }

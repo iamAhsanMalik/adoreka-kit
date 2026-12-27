@@ -25,7 +25,7 @@ fn member_columns(agg: Aggregate) -> Vec<GridColumn<TeamMember>> {
             rsx! {
                 div { style: "display: inline-flex; align-items: center; gap: 0.5rem;",
                     span {
-                        style: "display: inline-flex; align-items: center; justify-content: center; width: 1.5rem; height: 1.5rem; border-radius: 999px; background: var(--kit-surface-hover); font-size: 0.6875rem; font-weight: 700;",
+                        style: "display: inline-flex; align-items: center; justify-content: center; width: 1.625rem; height: 1.625rem; flex-shrink: 0; border-radius: 999px; background: var(--grid-surface-hover, #ececef); border: 1px solid var(--grid-border, #d4d4d8); color: var(--grid-fg, #18181b); font-size: 0.6875rem; font-weight: 700;",
                         "{initials}"
                     }
                     span { "{r.name}" }

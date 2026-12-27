@@ -17,7 +17,7 @@ use crate::ui_data::snippets::{UI_CORE_HEADLESS_SNIPPET, UI_CORE_STYLED_SNIPPET}
 pub fn UiOverviewPage() -> Element {
     let mut styled = use_signal(|| true);
     let mut compact = use_signal(|| false);
-    let mut dark_preview = use_signal(|| false);
+    let mut dark_preview = use_signal(|| dx_docs_kit::browser::load_theme() == ColorTheme::Dark);
     let clicks = use_signal(|| 0u32);
     let last_action = use_signal(|| "Ready".to_owned());
 

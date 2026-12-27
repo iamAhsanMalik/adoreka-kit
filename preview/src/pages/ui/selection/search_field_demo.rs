@@ -282,7 +282,7 @@ fn ToggleRow(label: &'static str, children: Element) -> Element {
 #[component]
 fn ChipBtn(active: bool, label: &'static str, onclick: EventHandler<()>) -> Element {
     let bg = if active { "var(--kit-accent)" } else { "var(--kit-surface-subtle)" };
-    let fg = if active { "#ffffff" } else { "var(--kit-fg)" };
+    let fg = if active { "var(--kit-on-accent)" } else { "var(--kit-fg)" };
     rsx! {
         button {
             r#type: "button",
