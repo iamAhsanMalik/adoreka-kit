@@ -1,9 +1,9 @@
-//! Toolbar, global search, per-column filter input, and active filter chip controls.
+//! Toolbar, global search, per-column filter input, active filter chips, and column chooser.
 
-use adoreka_grid_core::FilterOp;
+use adoreka_grid_core::{FilterOp, Key};
 use dioxus::prelude::*;
 
-use crate::context::use_data_grid_context;
+use crate::context::{cell_value_label, use_data_grid_context};
 
 /// Props for [`Toolbar`].
 #[derive(Props, Clone, PartialEq)]
@@ -65,7 +65,8 @@ pub fn Search(props: SearchProps) -> Element {
 #[derive(Props, Clone, PartialEq)]
 pub struct ColumnFilterProps {
     /// Target column key to filter.
-    pub column_key: &'static str,
+    #[props(into)]
+    pub column_key: Key,
     /// Filter comparison operator (defaults to [`FilterOp::Contains`]).
     #[props(default = FilterOp::Contains)]
     pub op: FilterOp,
@@ -81,10 +82,16 @@ pub struct ColumnFilterProps {
 #[component]
 pub fn ColumnFilter(props: ColumnFilterProps) -> Element {
     let mut ctx = use_data_grid_context();
-    let current =
-        ctx.filters.read().get(props.column_key).map(|(_, v)| v.clone()).unwrap_or_default();
+    let current = ctx
+        .filters
+        .read()
+        .iter()
+        .find(|f| f.key.as_ref() == props.column_key.as_ref() && f.op == props.op)
+        .map(|f| cell_value_label(&f.value))
+        .unwrap_or_default();
     let key = props.column_key;
-    let op = props.op.clone();
+    let key_input = key.clone();
+    let op = props.op;
 
     rsx! {
         input {
@@ -93,7 +100,7 @@ pub fn ColumnFilter(props: ColumnFilterProps) -> Element {
             aria_label: "Filter {key}",
             placeholder: "{props.placeholder}",
             value: "{current}",
-            oninput: move |e: FormEvent| ctx.set_filter(key, op.clone(), e.value()),
+            oninput: move |e: FormEvent| ctx.set_filter(key_input.clone(), op.clone(), e.value()),
             ..props.attributes,
         }
     }
@@ -111,24 +118,28 @@ pub struct FilterChipsProps {
 #[component]
 pub fn FilterChips(props: FilterChipsProps) -> Element {
     let mut ctx = use_data_grid_context();
-    let mut active: Vec<(&'static str, FilterOp, String)> =
-        ctx.filters.read().iter().map(|(&k, (op, v))| (k, op.clone(), v.clone())).collect();
+    let active: Vec<(usize, String, String, String)> = ctx
+        .filters
+        .read()
+        .iter()
+        .enumerate()
+        .map(|(i, f)| (i, f.key.to_string(), f.op.label().to_string(), cell_value_label(&f.value)))
+        .collect();
     if active.is_empty() {
         return rsx! {};
     }
-    active.sort_by_key(|(k, _, _)| *k);
 
     rsx! {
         div {
             "data-slot": "data-grid-filter-chips",
             ..props.attributes,
-            for (k, op, v) in active {
+            for (idx, k, op_lbl, v) in active {
                 button {
-                    key: "{k}",
+                    key: "{idx}-{k}",
                     r#type: "button",
                     "data-slot": "data-grid-filter-chip",
-                    onclick: move |_| ctx.clear_filter(k),
-                    "{k} {op.label()} {v} ×"
+                    onclick: move |_| ctx.remove_filter_at(idx),
+                    "{k} {op_lbl} {v} ×"
                 }
             }
             button {
@@ -136,6 +147,49 @@ pub fn FilterChips(props: FilterChipsProps) -> Element {
                 "data-slot": "data-grid-filter-clear",
                 onclick: move |_| ctx.clear_filters(),
                 "Clear all"
+            }
+        }
+    }
+}
+
+/// Props for [`ColumnChooser`].
+#[derive(Props, Clone, PartialEq)]
+pub struct ColumnChooserProps {
+    /// Ordered `(column_key, column_label)` pairs offered as visibility toggles.
+    pub columns: Vec<(Key, Key)>,
+    /// Additional HTML attributes applied to the chooser container.
+    #[props(extends = GlobalAttributes)]
+    pub attributes: Vec<Attribute>,
+}
+
+/// Accessible group of checkboxes toggling column visibility inside [`crate::DataGridContext`].
+#[component]
+pub fn ColumnChooser(props: ColumnChooserProps) -> Element {
+    let mut ctx = use_data_grid_context();
+
+    rsx! {
+        div {
+            role: "group",
+            aria_label: "Toggle columns",
+            "data-slot": "data-grid-column-chooser",
+            ..props.attributes,
+            for (key, label) in props.columns {
+                {
+                    let visible = !ctx.is_column_hidden(key.as_ref());
+                    let key_toggle = key.clone();
+                    rsx! {
+                        label {
+                            key: "{key}",
+                            "data-slot": "data-grid-column-chooser-item",
+                            input {
+                                r#type: "checkbox",
+                                checked: visible,
+                                onchange: move |_| ctx.toggle_column_visibility(key_toggle.clone()),
+                            }
+                            span { "{label}" }
+                        }
+                    }
+                }
             }
         }
     }

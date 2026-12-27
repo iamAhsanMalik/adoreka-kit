@@ -3,7 +3,8 @@
 use std::collections::{HashMap, HashSet};
 
 use adoreka_grid_core::{
-    ColumnDef, Filter, FilterModel, FilterOp, GridLayout, GridQuery, MultiSort, QueryModel, Sort,
+    ColumnDef, Combine, Filter, FilterModel, GridLayout, GridQuery, Key, MultiSort, QueryModel,
+    Sort,
 };
 
 use crate::column::GridColumn;
@@ -14,22 +15,20 @@ pub fn engine_columns<T: 'static>(cols: &[GridColumn<T>]) -> Vec<ColumnDef<T>> {
 }
 
 /// Builds a transport-agnostic [`GridQuery`] from reactive grid state.
-pub fn build_grid_query<T: 'static, S: std::hash::BuildHasher>(
+pub fn build_grid_query<T: 'static>(
     cols: &[GridColumn<T>],
-    filters: &HashMap<&'static str, (FilterOp, String), S>,
+    filters: &[Filter],
+    combine: Combine,
     model: &QueryModel,
-    extra_sorts: &[(&'static str, bool)],
+    extra_sorts: &[(Key, bool)],
 ) -> GridQuery {
-    let mut filter_model = FilterModel::new();
-    for (&key, (op, val)) in filters {
-        filter_model = filter_model.with(Filter::new(key, op.clone(), val.clone()));
-    }
+    let filter_model = FilterModel { filters: filters.to_vec(), combine };
     let mut sort = MultiSort::new();
     if let Some(primary) = model.sort.clone() {
         sort = sort.then(primary);
     }
-    for &(key, asc) in extra_sorts {
-        sort = sort.then(if asc { Sort::asc(key) } else { Sort::desc(key) });
+    for (key, asc) in extra_sorts {
+        sort = sort.then(if *asc { Sort::asc(key.clone()) } else { Sort::desc(key.clone()) });
     }
     let aggregates =
         cols.iter().filter_map(|c| c.aggregate.map(|a| (c.key.to_string(), a))).collect();
@@ -47,23 +46,23 @@ pub fn build_grid_query<T: 'static, S: std::hash::BuildHasher>(
 pub(super) fn restore_layout<T: 'static>(
     columns: &[GridColumn<T>],
     initial: Option<&GridLayout>,
-) -> (HashSet<&'static str>, HashSet<&'static str>, HashMap<&'static str, f64>) {
+) -> (HashSet<Key>, HashSet<Key>, HashMap<Key, f64>) {
     let mut hidden = HashSet::new();
     let mut pinned = HashSet::new();
     let mut widths = HashMap::new();
     for col in columns {
         if let Some(px) = col.width_px {
-            widths.insert(col.key, px);
+            widths.insert(col.key.clone(), px);
         }
         if let Some(lay) = initial {
-            if lay.is_hidden(col.key) {
-                hidden.insert(col.key);
+            if lay.is_hidden(col.key.as_ref()) {
+                hidden.insert(col.key.clone());
             }
-            if lay.is_pinned(col.key) {
-                pinned.insert(col.key);
+            if lay.is_pinned(col.key.as_ref()) {
+                pinned.insert(col.key.clone());
             }
-            if let Some(px) = lay.width_of(col.key) {
-                widths.insert(col.key, px);
+            if let Some(px) = lay.width_of(col.key.as_ref()) {
+                widths.insert(col.key.clone(), px);
             }
         }
     }

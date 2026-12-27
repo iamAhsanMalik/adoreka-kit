@@ -4,7 +4,7 @@ use std::rc::Rc;
 
 use adoreka_kit::data_grid::{
     Aggregate, Body, Cell, ColumnFilter, EditableCell, Empty, FilterChips, FilterOp, Footer,
-    GridAlign, GridColumn, Header, HeaderCell, Pagination, Root, Row, Search, Table, Toolbar,
+    GridAlign, GridColumn, Header, HeaderCell, Key, Pagination, Root, Row, Search, Table, Toolbar,
     TotalsRow, Viewport, use_data_grid_rows,
 };
 use dioxus::prelude::*;
@@ -88,14 +88,14 @@ pub fn DataGridCompoundPage() -> Element {
                             Table {
                                 Header {
                                     tr { role: "row",
-                                        HeaderCell { column_key: Some("name"), sortable: true, "Name" }
-                                        HeaderCell { column_key: Some("department"), sortable: true, "Department" }
-                                        HeaderCell { column_key: Some("arr_k"), sortable: true, align: GridAlign::Right, "ARR ($k)" }
+                                        HeaderCell { column_key: Some("name".into()), sortable: true, "Name" }
+                                        HeaderCell { column_key: Some("department".into()), sortable: true, "Department" }
+                                        HeaderCell { column_key: Some("arr_k".into()), sortable: true, align: GridAlign::Right, "ARR ($k)" }
                                     }
                                 }
                                 CompoundRowsBody { rows }
                                 Footer {
-                                    TotalsRow { column_keys: vec!["name", "department", "arr_k"] }
+                                    TotalsRow { column_keys: vec!["name".into(), "department".into(), "arr_k".into()] }
                                 }
                             }
                         }
@@ -125,7 +125,7 @@ fn CompoundRowsBody(mut rows: Signal<Vec<TeamMember>>) -> Element {
                             value: member.name.clone(),
                             row_index: idx,
                             col_index: 0,
-                            on_commit: move |(id, _col, val): (String, &'static str, String)| {
+                            on_commit: move |(id, _col, val): (String, Key, String)| {
                                 rows.with_mut(|list| {
                                     if let Some(m) = list.iter_mut().find(|r| r.id.to_string() == id) {
                                         m.name = val;

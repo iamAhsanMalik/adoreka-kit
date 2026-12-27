@@ -1,6 +1,6 @@
 //! Column definitions, alignment, and vertical density presets for `adoreka-grid`.
 
-use adoreka_grid_core::{Aggregate, ColumnDef};
+use adoreka_grid_core::{Aggregate, ColumnDef, Key};
 use dioxus::prelude::Element;
 
 /// Text projection function for sorting, filtering, and CSV export.
@@ -70,15 +70,17 @@ impl GridAlign {
 /// Column definition shared by [`crate::Root`], compound parts, and [`crate::DataGrid`].
 pub struct GridColumn<T: 'static> {
     /// Stable column identifier used for sorting, filtering, pinning, and layout persistence.
-    pub key: &'static str,
+    pub key: Key,
     /// Human-readable column header label.
-    pub label: &'static str,
+    pub label: Key,
     /// Cell renderer callback.
     pub render: CellRenderFn<T>,
     /// Optional text sort/filter/export projection.
     pub sort_key: Option<SortKeyFn<T>>,
     /// Optional numeric sort/filter/aggregate projection.
     pub sort_num: Option<SortNumFn<T>>,
+    /// Optional explicit CSV cell projection (takes precedence over `sort_key` and `sort_num`).
+    pub csv: Option<SortKeyFn<T>>,
     /// Optional footer aggregate calculation.
     pub aggregate: Option<Aggregate>,
     /// Optional initial value extractor enabling inline editing on this column.
@@ -92,11 +94,12 @@ pub struct GridColumn<T: 'static> {
 impl<T: 'static> Clone for GridColumn<T> {
     fn clone(&self) -> Self {
         Self {
-            key: self.key,
-            label: self.label,
+            key: self.key.clone(),
+            label: self.label.clone(),
             render: self.render,
             sort_key: self.sort_key,
             sort_num: self.sort_num,
+            csv: self.csv,
             aggregate: self.aggregate,
             edit_seed: self.edit_seed,
             align: self.align,
@@ -119,19 +122,21 @@ impl<T: 'static> PartialEq for GridColumn<T> {
             && same_width
             && self.sort_key.is_some() == other.sort_key.is_some()
             && self.sort_num.is_some() == other.sort_num.is_some()
+            && self.csv.is_some() == other.csv.is_some()
             && self.edit_seed.is_some() == other.edit_seed.is_some()
     }
 }
 
 impl<T: 'static> GridColumn<T> {
     /// Creates a new column definition with a key, header label, and cell renderer.
-    pub const fn new(key: &'static str, label: &'static str, render: CellRenderFn<T>) -> Self {
+    pub fn new(key: impl Into<Key>, label: impl Into<Key>, render: CellRenderFn<T>) -> Self {
         Self {
-            key,
-            label,
+            key: key.into(),
+            label: label.into(),
             render,
             sort_key: None,
             sort_num: None,
+            csv: None,
             aggregate: None,
             edit_seed: None,
             align: GridAlign::Left,
@@ -150,6 +155,13 @@ impl<T: 'static> GridColumn<T> {
     #[must_use]
     pub const fn sortable_num(mut self, proj: SortNumFn<T>) -> Self {
         self.sort_num = Some(proj);
+        self
+    }
+
+    /// Attaches an explicit CSV cell projection overriding `sort_key` and `sort_num` during export.
+    #[must_use]
+    pub const fn csv(mut self, proj: SortKeyFn<T>) -> Self {
+        self.csv = Some(proj);
         self
     }
 
@@ -195,7 +207,7 @@ impl<T: 'static> GridColumn<T> {
 
     /// Converts this UI column metadata into a pure-Rust [`ColumnDef`].
     pub fn to_column_def(&self) -> ColumnDef<T> {
-        let mut def = ColumnDef::new(self.key);
+        let mut def = ColumnDef::new(self.key.clone());
         if let Some(sk) = self.sort_key {
             def = def.sortable(sk);
         }

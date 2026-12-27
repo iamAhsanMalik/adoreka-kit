@@ -173,7 +173,7 @@ fn typed_value_sort_matches_legacy_and_wins_precedence() {
     assert_eq!(names(&desc), ["Dave", "Carol", "Bob", "alice"]);
 
     let mixed_cols = vec![ColumnDef {
-        key: "mixed",
+        key: "mixed".into(),
         value: Some(|r: &Member| CellValue::Number(r.score)),
         sort_key: Some(|r: &Member| r.name.clone()),
         sort_num: None,

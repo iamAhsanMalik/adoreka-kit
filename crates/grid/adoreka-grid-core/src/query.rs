@@ -87,7 +87,7 @@ impl QueryModel {
 /// Projection precedence is `value` (typed [`CellValue`]) → `sort_num` → `sort_key`.
 pub struct ColumnDef<T> {
     /// Stable column identifier matching [`Sort::key`] and filter keys.
-    pub key: &'static str,
+    pub key: Key,
     /// Preferred typed [`CellValue`] projection (allocation-light comparisons).
     pub value: Option<fn(&T) -> CellValue>,
     /// Legacy case-insensitive string projection.
@@ -98,8 +98,8 @@ pub struct ColumnDef<T> {
 
 impl<T> ColumnDef<T> {
     /// Creates a column definition with no projections attached.
-    pub const fn new(key: &'static str) -> Self {
-        Self { key, value: None, sort_key: None, sort_num: None }
+    pub fn new(key: impl Into<Key>) -> Self {
+        Self { key: key.into(), value: None, sort_key: None, sort_num: None }
     }
 
     /// Attaches a typed [`CellValue`] projection (takes precedence over legacy keys).
@@ -144,7 +144,12 @@ impl<T> ColumnDef<T> {
 
 impl<T> Clone for ColumnDef<T> {
     fn clone(&self) -> Self {
-        Self { key: self.key, value: self.value, sort_key: self.sort_key, sort_num: self.sort_num }
+        Self {
+            key: self.key.clone(),
+            value: self.value,
+            sort_key: self.sort_key,
+            sort_num: self.sort_num,
+        }
     }
 }
 
@@ -217,7 +222,7 @@ impl<T: Clone> DataSource<T> for ClientSource<T> {
         };
 
         if let Some(Sort { key, ascending }) = &model.sort
-            && let Some(col) = self.columns.iter().find(|c| c.key == key.as_ref())
+            && let Some(col) = self.columns.iter().find(|c| c.key.as_ref() == key.as_ref())
         {
             if let Some(val) = col.value {
                 rows.sort_by_key(val);

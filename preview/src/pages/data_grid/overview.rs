@@ -2,7 +2,7 @@
 
 use std::rc::Rc;
 
-use adoreka_kit::data_grid::{Aggregate, DataGrid, GridAlign, GridColumn, GridDensity};
+use adoreka_kit::data_grid::{Aggregate, DataGrid, GridAlign, GridColumn, GridDensity, Key};
 use dioxus::prelude::*;
 use dx_docs_kit::prelude::*;
 
@@ -144,8 +144,8 @@ pub fn DataGridPage() -> Element {
                         selectable: is_selectable,
                         search_text: Some(search_member as fn(&TeamMember) -> String),
                         export_csv_filename: Some("adoreka-team.csv"),
-                        on_cell_edit: move |(id, col, val): (String, &'static str, String)| {
-                            if col == "name" {
+                        on_cell_edit: move |(id, col, val): (String, Key, String)| {
+                            if col.as_ref() == "name" {
                                 let trimmed = val.trim().to_string();
                                 if !trimmed.is_empty() {
                                     rows.with_mut(|list| {

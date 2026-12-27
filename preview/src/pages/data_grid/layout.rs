@@ -139,10 +139,10 @@ fn LayoutTableBody(grouped: bool) -> Element {
         Table {
             Header {
                 tr { role: "row",
-                    HeaderCell { column_key: Some("name"), sortable: true, "Name" }
-                    if show_role { HeaderCell { column_key: Some("role"), "Role" } }
-                    HeaderCell { column_key: Some("department"), "Department" }
-                    HeaderCell { column_key: Some("arr_k"), align: GridAlign::Right, "ARR ($k)" }
+                    HeaderCell { column_key: Some("name".into()), sortable: true, "Name" }
+                    if show_role { HeaderCell { column_key: Some("role".into()), "Role" } }
+                    HeaderCell { column_key: Some("department".into()), "Department" }
+                    HeaderCell { column_key: Some("arr_k".into()), align: GridAlign::Right, "ARR ($k)" }
                 }
             }
             Body {

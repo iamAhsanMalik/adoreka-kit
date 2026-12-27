@@ -68,13 +68,32 @@ impl PartialEq for VirtualBodyProps {
 #[component]
 pub fn VirtualBody(props: VirtualBodyProps) -> Element {
     let ctx = use_data_grid_context();
-    let row_count = props.row_count;
-    let row_height = props.row_height;
-    let viewport_height = props.viewport_height;
-    let overscan = props.overscan;
-    // Memoize the visible window so sub-row pixel scroll deltas do not re-render rows.
+    let mut row_count_sig = use_signal(|| props.row_count);
+    let mut row_height_sig = use_signal(|| props.row_height);
+    let mut viewport_height_sig = use_signal(|| props.viewport_height);
+    let mut overscan_sig = use_signal(|| props.overscan);
+    if *row_count_sig.peek() != props.row_count {
+        row_count_sig.set(props.row_count);
+    }
+    if (*row_height_sig.peek() - props.row_height).abs() >= f64::EPSILON {
+        row_height_sig.set(props.row_height);
+    }
+    if (*viewport_height_sig.peek() - props.viewport_height).abs() >= f64::EPSILON {
+        viewport_height_sig.set(props.viewport_height);
+    }
+    if *overscan_sig.peek() != props.overscan {
+        overscan_sig.set(props.overscan);
+    }
+    // Memoize over reactive signals so filtering/paging always recomputes window bounds
+    // while sub-row pixel scroll deltas avoid re-rendering mounted rows.
     let window = use_memo(move || {
-        virtual_window(row_count, row_height, viewport_height, *ctx.scroll_top.read(), overscan)
+        virtual_window(
+            *row_count_sig.read(),
+            *row_height_sig.read(),
+            *viewport_height_sig.read(),
+            *ctx.scroll_top.read(),
+            *overscan_sig.read(),
+        )
     });
     let (start, end, top_px, bottom_px) = *window.read();
     let span = props.col_span.max(1);
@@ -215,6 +234,42 @@ pub fn Empty(props: EmptyProps) -> Element {
             "data-slot": "data-grid-empty",
             ..props.attributes,
             td {
+                colspan: "{props.col_span.max(1)}",
+                {props.children}
+            }
+        }
+    }
+}
+
+/// Props for [`DetailRow`].
+#[derive(Props, Clone, PartialEq)]
+pub struct DetailRowProps {
+    /// Stable row identifier checked against [`crate::DataGridContext::expanded_rows`].
+    pub row_id: String,
+    /// Number of columns to span across the table.
+    #[props(default = 1)]
+    pub col_span: usize,
+    /// Additional HTML attributes applied to `<tr>`.
+    #[props(extends = GlobalAttributes)]
+    pub attributes: Vec<Attribute>,
+    /// Expanded master-detail panel content.
+    pub children: Element,
+}
+
+/// Expandable master-detail row rendered only when `row_id` is expanded in [`crate::DataGridContext`].
+#[component]
+pub fn DetailRow(props: DetailRowProps) -> Element {
+    let ctx = use_data_grid_context();
+    if !ctx.is_row_expanded(&props.row_id) {
+        return rsx! {};
+    }
+    rsx! {
+        tr {
+            role: "row",
+            "data-slot": "data-grid-detail-row",
+            ..props.attributes,
+            td {
+                role: "gridcell",
                 colspan: "{props.col_span.max(1)}",
                 {props.children}
             }

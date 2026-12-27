@@ -1,5 +1,6 @@
 //! Roving-tabindex grid cell and inline-editable cell compound parts.
 
+use adoreka_grid_core::Key as GridKey;
 use dioxus::prelude::keyboard_types::{Key, NamedKey};
 use dioxus::prelude::*;
 
@@ -69,7 +70,8 @@ pub struct EditableCellProps {
     /// Stable row identifier emitted to `on_commit`.
     pub row_id: String,
     /// Column key emitted to `on_commit`.
-    pub column_key: &'static str,
+    #[props(into)]
+    pub column_key: GridKey,
     /// Initial seed value loaded into the inline editor.
     pub value: String,
     /// Zero-based page-relative row index for roving tabindex.
@@ -85,8 +87,11 @@ pub struct EditableCellProps {
     /// Cumulative sticky-left pixel offset when `pinned` is `true`.
     #[props(default)]
     pub pinned_left_px: Option<f64>,
+    /// Optional validator returning `Err(message)` to block invalid commits with `aria-invalid`.
+    #[props(default)]
+    pub validate: Option<Callback<String, Result<(), String>>>,
     /// Fired with `(row_id, column_key, new_value)` when editing commits.
-    pub on_commit: EventHandler<(String, &'static str, String)>,
+    pub on_commit: EventHandler<(String, GridKey, String)>,
     /// Additional HTML attributes applied to `<td>`.
     #[props(extends = GlobalAttributes)]
     pub attributes: Vec<Attribute>,
@@ -100,6 +105,7 @@ pub fn EditableCell(props: EditableCellProps) -> Element {
     let mut ctx = use_data_grid_context();
     let mut editing = use_signal(|| false);
     let mut draft = use_signal(|| props.value.clone());
+    let mut validation_error = use_signal(|| None::<String>);
 
     let is_focused = *ctx.focus_cell.read() == Some((props.row_index, props.col_index));
     let kbd_focused = is_focused && *ctx.kbd_nav.read();
@@ -119,7 +125,12 @@ pub fn EditableCell(props: EditableCellProps) -> Element {
     let orig_blur = props.value;
     let rid_blur = props.row_id.clone();
     let rid_key = props.row_id;
-    let col_key = props.column_key;
+    let col_key_enter = props.column_key.clone();
+    let col_key_blur = props.column_key;
+    let validate_enter = props.validate;
+    let validate_blur = props.validate;
+    let error_text = validation_error.read().clone();
+    let invalid_attr = error_text.as_ref().map(|_| "true");
 
     rsx! {
         td {
@@ -136,6 +147,7 @@ pub fn EditableCell(props: EditableCellProps) -> Element {
             ondoubleclick: move |e: MouseEvent| {
                 e.stop_propagation();
                 draft.set(seed_dbl.clone());
+                validation_error.set(None);
                 editing.set(true);
             },
             onkeydown: move |e: KeyboardEvent| {
@@ -143,6 +155,7 @@ pub fn EditableCell(props: EditableCellProps) -> Element {
                     e.prevent_default();
                     e.stop_propagation();
                     draft.set(seed_key.clone());
+                    validation_error.set(None);
                     editing.set(true);
                 }
             },
@@ -151,22 +164,34 @@ pub fn EditableCell(props: EditableCellProps) -> Element {
                 input {
                     r#type: "text",
                     "data-slot": "data-grid-cell-editor",
+                    "aria-invalid": invalid_attr,
                     autofocus: true,
                     value: "{draft}",
-                    oninput: move |e: FormEvent| draft.set(e.value()),
+                    oninput: move |e: FormEvent| {
+                        validation_error.set(None);
+                        draft.set(e.value());
+                    },
                     onkeydown: move |e: KeyboardEvent| {
                         e.stop_propagation();
                         match e.key() {
                             Key::Named(NamedKey::Enter) => {
                                 e.prevent_default();
-                                editing.set(false);
                                 let next = draft.read().clone();
+                                if let Some(v) = validate_enter
+                                    && let Err(msg) = v.call(next.clone())
+                                {
+                                    validation_error.set(Some(msg));
+                                    return;
+                                }
+                                validation_error.set(None);
+                                editing.set(false);
                                 if next != orig_enter {
-                                    props.on_commit.call((rid_key.clone(), col_key, next));
+                                    props.on_commit.call((rid_key.clone(), col_key_enter.clone(), next));
                                 }
                             }
                             Key::Named(NamedKey::Escape) => {
                                 e.prevent_default();
+                                validation_error.set(None);
                                 editing.set(false);
                             }
                             _ => {}
@@ -174,13 +199,27 @@ pub fn EditableCell(props: EditableCellProps) -> Element {
                     },
                     onblur: move |_| {
                         if *editing.read() {
-                            editing.set(false);
                             let next = draft.read().clone();
+                            if let Some(v) = validate_blur
+                                && let Err(msg) = v.call(next.clone())
+                            {
+                                validation_error.set(Some(msg));
+                                return;
+                            }
+                            validation_error.set(None);
+                            editing.set(false);
                             if next != orig_blur {
-                                props.on_commit.call((rid_blur.clone(), col_key, next));
+                                props.on_commit.call((rid_blur.clone(), col_key_blur.clone(), next));
                             }
                         }
                     },
+                }
+                if let Some(msg) = error_text {
+                    span {
+                        role: "alert",
+                        "data-slot": "data-grid-cell-error",
+                        "{msg}"
+                    }
                 }
             } else {
                 {props.children}

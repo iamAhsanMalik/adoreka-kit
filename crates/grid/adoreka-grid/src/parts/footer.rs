@@ -1,5 +1,6 @@
 //! Footer, aggregate totals row, pagination bar, and indeterminate loading spinner.
 
+use adoreka_grid_core::Key;
 use dioxus::prelude::*;
 
 use crate::context::use_data_grid_context;
@@ -30,7 +31,7 @@ pub fn Footer(props: FooterProps) -> Element {
 #[derive(Props, Clone, PartialEq)]
 pub struct TotalsRowProps {
     /// Ordered visible column keys matching the table columns.
-    pub column_keys: Vec<&'static str>,
+    pub column_keys: Vec<Key>,
     /// Leading empty cells (e.g. `1` when row selection checkboxes are enabled).
     #[props(default = 0)]
     pub leading_cells: usize,
@@ -52,10 +53,10 @@ pub fn TotalsRow(props: TotalsRowProps) -> Element {
             for idx in 0..props.leading_cells {
                 td { key: "lead-{idx}", role: "gridcell" }
             }
-            for col_key in props.column_keys.iter().copied() {
+            for col_key in props.column_keys.iter() {
                 {
                     let label = ctx
-                        .aggregate_for(col_key)
+                        .aggregate_for(col_key.as_ref())
                         .map(|v| v.display())
                         .unwrap_or_default();
                     rsx! {

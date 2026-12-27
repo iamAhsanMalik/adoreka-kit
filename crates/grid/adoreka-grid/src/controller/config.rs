@@ -2,7 +2,7 @@
 
 use std::rc::Rc;
 
-use adoreka_grid_core::{Aggregate, GridPage, ViewMode};
+use adoreka_grid_core::{Aggregate, GridPage, Key, ViewMode};
 
 use crate::column::{SortKeyFn, SortNumFn};
 
@@ -16,11 +16,11 @@ pub struct HeadlessGridConfig<T: Clone + PartialEq + 'static> {
     /// Optional global search projection function.
     pub search_text: Option<fn(&T) -> String>,
     /// String sort/filter projections keyed by column identifier.
-    pub sort_keys: Vec<(&'static str, SortKeyFn<T>)>,
+    pub sort_keys: Vec<(Key, SortKeyFn<T>)>,
     /// Numeric sort/filter/aggregate projections keyed by column identifier.
-    pub sort_nums: Vec<(&'static str, SortNumFn<T>)>,
+    pub sort_nums: Vec<(Key, SortNumFn<T>)>,
     /// Requested footer aggregates.
-    pub aggregates: Vec<(&'static str, Aggregate)>,
+    pub aggregates: Vec<(Key, Aggregate)>,
     /// Rows per page (clamped ≥ 1).
     pub page_size: usize,
     /// Initial list vs. card presentation mode.
@@ -67,22 +67,22 @@ impl<T: Clone + PartialEq + 'static> HeadlessGridConfig<T> {
 
     /// Registers a case-insensitive string sort/filter projection.
     #[must_use]
-    pub fn sort_key(mut self, key: &'static str, f: fn(&T) -> String) -> Self {
-        self.sort_keys.push((key, f));
+    pub fn sort_key(mut self, key: impl Into<Key>, f: fn(&T) -> String) -> Self {
+        self.sort_keys.push((key.into(), f));
         self
     }
 
     /// Registers a numeric sort/filter/aggregate projection.
     #[must_use]
-    pub fn sort_num(mut self, key: &'static str, f: fn(&T) -> f64) -> Self {
-        self.sort_nums.push((key, f));
+    pub fn sort_num(mut self, key: impl Into<Key>, f: fn(&T) -> f64) -> Self {
+        self.sort_nums.push((key.into(), f));
         self
     }
 
     /// Registers a footer aggregate computed over the filtered dataset.
     #[must_use]
-    pub fn aggregate(mut self, key: &'static str, agg: Aggregate) -> Self {
-        self.aggregates.push((key, agg));
+    pub fn aggregate(mut self, key: impl Into<Key>, agg: Aggregate) -> Self {
+        self.aggregates.push((key.into(), agg));
         self
     }
 

@@ -238,7 +238,7 @@ impl<'c, T: Clone + 'static> LocalProvider<'c, T> {
     }
 
     fn project(&self, key: &str) -> Option<BorrowedProjection<'_, T>> {
-        let col = self.columns.iter().find(|c| c.key == key)?;
+        let col = self.columns.iter().find(|c| c.key.as_ref() == key)?;
         if let Some(v) = col.value {
             Some(Box::new(move |r: &T| v(r)))
         } else if let Some(n) = col.sort_num {
