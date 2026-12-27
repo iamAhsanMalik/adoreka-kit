@@ -29,6 +29,7 @@ use self::search::{CompareTable, SearchCompareBar, compare_arcs, compare_callout
 pub fn ChartsWorldMapPage() -> Element {
     let mut scenario = use_signal(|| "search");
     let mut projection = use_signal(|| MapProjection::Globe);
+    let mut renderer = use_signal(|| RendererMode::Svg);
     let scale_mode = use_signal(|| ChoroplethScale::Log);
     let status_filter = use_signal(|| None::<MarkerStatus>);
     let route_mode = use_signal(|| None::<RouteMode>);
@@ -45,6 +46,7 @@ pub fn ChartsWorldMapPage() -> Element {
 
     let active = *scenario.read();
     let is_flat = *projection.read() == MapProjection::Flat;
+    let cur_renderer = *renderer.read();
     let is_styled = *styled.read();
     let cur_scale = *scale_mode.read();
     let cur_status = *status_filter.read();
@@ -103,12 +105,18 @@ pub fn ChartsWorldMapPage() -> Element {
                         DemoControlButton { active: !is_flat, on_click: move |()| projection.set(MapProjection::Globe), label: "3D Globe" }
                         DemoControlButton { active: is_flat, on_click: move |()| projection.set(MapProjection::Flat), label: "2D Flat" }
                     }
+                    DemoControlGroup {
+                        label: Some("Renderer"),
+                        DemoControlButton { active: cur_renderer == RendererMode::Svg, on_click: move |()| renderer.set(RendererMode::Svg), label: "SVG" }
+                        DemoControlButton { active: cur_renderer == RendererMode::Canvas, on_click: move |()| renderer.set(RendererMode::Canvas), label: "Canvas2D" }
+                    }
                 }),
                 ScenarioControls { active, scale_mode, status_filter, route_mode, route_animated, show_labels, wheel_zoom }
                 div { class: if is_styled { "adoreka-styled" } else { "" }, style: "width: 100%;",
                     world_map::Root {
                         initial_projection: MapProjection::Globe,
                         projection: Some(projection),
+                        renderer: cur_renderer,
                         auto_rotate: false,
                         wheel_zoom: wz_on,
                         country_values,

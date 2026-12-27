@@ -27,12 +27,14 @@ pub fn ChartsEnterpriseLabPage() -> Element {
     let mut brush = use_signal(|| None::<(usize, usize)>);
     let mut empty_mode = use_signal(|| false);
     let mut clip_fixed = use_signal(|| true);
+    let mut x_ref_on = use_signal(|| true);
     let mut styled = use_signal(|| true);
     let mut selected = use_signal(|| "Click a bucket to highlight".to_owned());
 
     let active = *tab.read();
     let is_empty = *empty_mode.read();
     let fixed_on = *clip_fixed.read();
+    let show_x_ref = *x_ref_on.read();
     let is_styled = *styled.read();
 
     let (kind, series, y_scale, x_scale, y_domain, ref_lines, ref_bands, y2_fmt) = match active {
@@ -90,8 +92,23 @@ pub fn ChartsEnterpriseLabPage() -> Element {
             YScaleKind::Linear,
             XScaleKind::Time,
             if fixed_on { ScaleDomain::fixed(100.0, 280.0) } else { ScaleDomain::default() },
-            Vec::new(),
-            Vec::new(),
+            if show_x_ref {
+                parse_timestamp_ms("2026-03-15")
+                    .map(|ts| vec![ReferenceLine::new(ts).on_x_axis().with_label("Release")])
+                    .unwrap_or_default()
+            } else {
+                Vec::new()
+            },
+            if show_x_ref {
+                match (parse_timestamp_ms("2026-04-01"), parse_timestamp_ms("2026-05-01")) {
+                    (Some(from), Some(to)) => {
+                        vec![ReferenceBand::new(from, to).on_x_axis().with_label("Freeze")]
+                    }
+                    _ => Vec::new(),
+                }
+            } else {
+                Vec::new()
+            },
             None,
         ),
         _ => (
@@ -151,6 +168,7 @@ pub fn ChartsEnterpriseLabPage() -> Element {
                 div { class: "ak-wm-pill-row",
                     if active == "resilience" {
                         button { r#type: "button", class: "ak-wm-pill", "aria-pressed": if fixed_on { "true" } else { "false" }, onclick: move |_| clip_fixed.set(!fixed_on), "Fixed Domain (100–280)" }
+                        button { r#type: "button", class: "ak-wm-pill", "aria-pressed": if show_x_ref { "true" } else { "false" }, onclick: move |_| x_ref_on.set(!show_x_ref), "Vertical X-Ref" }
                         button { r#type: "button", class: "ak-wm-pill", "aria-pressed": if is_empty { "true" } else { "false" }, onclick: move |_| empty_mode.set(!is_empty), "Empty Dataset State" }
                     }
                     if brush.read().is_some() {
@@ -171,11 +189,20 @@ pub fn ChartsEnterpriseLabPage() -> Element {
                         brush_range: Some(brush),
                         y_formatter: Some(ValueFormatter::new(format_compact_number)),
                         y2_formatter: y2_fmt,
+                        x_axis_title: (active == "dual").then(|| "Month".to_string()),
+                        y_axis_title: (active == "dual").then(|| "Revenue ($k)".to_string()),
+                        y2_axis_title: (active == "dual").then(|| "Margin (%)".to_string()),
                         on_select: move |ev: ChartSelectEvent| {
                             selected.set(ev.label.map_or_else(|| "Cleared".to_owned(), |l| format!("Selected: {l}")));
                         },
                         chart::Header { chart::Title { "Scales & Export Lab" } chart::Legend {} }
                         chart::Canvas {}
+                        if active == "dual" {
+                            chart::BrushSlider {}
+                        }
+                        if active == "resilience" {
+                            chart::Empty {}
+                        }
                         chart::Tooltip {}
                     }
                 }

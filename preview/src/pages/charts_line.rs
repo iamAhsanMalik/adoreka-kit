@@ -17,6 +17,7 @@ pub fn ChartsLinePage() -> Element {
     let mut dual_axis = use_signal(|| false);
     let mut dots_on = use_signal(|| true);
     let mut target_on = use_signal(|| true);
+    let mut titles_on = use_signal(|| true);
     let mut linear_x = use_signal(|| false);
     let mut indicator = use_signal(|| TooltipIndicator::Line);
     let mut tooltip_mode = use_signal(|| TooltipMode::Cursor);
@@ -32,7 +33,9 @@ pub fn ChartsLinePage() -> Element {
     let use_dual = *dual_axis.read();
     let show_dots = *dots_on.read();
     let show_target = *target_on.read();
+    let show_titles = *titles_on.read();
     let use_linear_x = *linear_x.read();
+    let is_composed = cur == "composed";
     let cur_ind = *indicator.read();
     let cur_tmode = *tooltip_mode.read();
     let tf = *timeframe.read();
@@ -44,7 +47,7 @@ pub fn ChartsLinePage() -> Element {
     };
     let (styled_code, headless_code) = chart_snippets(kind);
 
-    let series = line_series(kind, inject_gap, use_dual, use_linear_x);
+    let series = line_series(kind, is_composed, inject_gap, use_dual, use_linear_x);
     let ref_lines = if show_target && kind == ChartKind::Line {
         vec![ReferenceLine::new(200.0).with_label("SLA Target $200k")]
     } else if show_target && kind == ChartKind::Scatter {
@@ -78,6 +81,7 @@ pub fn ChartsLinePage() -> Element {
                     DemoControlGroup {
                         label: Some("Kind"),
                         DemoControlButton { active: cur == "line", on_click: move |()| { mode.set("line"); brush_range.set(None); }, label: "Line" }
+                        DemoControlButton { active: cur == "composed", on_click: move |()| { mode.set("composed"); brush_range.set(None); }, label: "Composed (Bar+Line)" }
                         DemoControlButton { active: cur == "scatter", on_click: move |()| { mode.set("scatter"); brush_range.set(None); }, label: "Scatter" }
                         DemoControlButton { active: cur == "sparkline", on_click: move |()| mode.set("sparkline"), label: "Sparkline (3)" }
                     }
@@ -98,10 +102,13 @@ pub fn ChartsLinePage() -> Element {
                 }),
                 div { class: "ak-wm-pill-row", role: "group", "aria-label": "Line options",
                     if kind == ChartKind::Line {
-                        button { r#type: "button", class: "ak-wm-pill", "aria-pressed": if use_dual { "true" } else { "false" }, onclick: move |_| dual_axis.set(!use_dual), "Dual Y-Axis" }
-                        button { r#type: "button", class: "ak-wm-pill", "aria-pressed": if inject_gap { "true" } else { "false" }, onclick: move |_| gap_on.set(!inject_gap), "NaN Gap" }
+                        if !is_composed {
+                            button { r#type: "button", class: "ak-wm-pill", "aria-pressed": if use_dual { "true" } else { "false" }, onclick: move |_| dual_axis.set(!use_dual), "Dual Y-Axis" }
+                            button { r#type: "button", class: "ak-wm-pill", "aria-pressed": if inject_gap { "true" } else { "false" }, onclick: move |_| gap_on.set(!inject_gap), "NaN Gap" }
+                            button { r#type: "button", class: "ak-wm-pill", "aria-pressed": if show_target { "true" } else { "false" }, onclick: move |_| target_on.set(!show_target), "SLA Line" }
+                        }
+                        button { r#type: "button", class: "ak-wm-pill", "aria-pressed": if show_titles { "true" } else { "false" }, onclick: move |_| titles_on.set(!show_titles), "Axis Titles" }
                         button { r#type: "button", class: "ak-wm-pill", "aria-pressed": if show_dots { "true" } else { "false" }, onclick: move |_| dots_on.set(!show_dots), "Dots" }
-                        button { r#type: "button", class: "ak-wm-pill", "aria-pressed": if show_target { "true" } else { "false" }, onclick: move |_| target_on.set(!show_target), "SLA Line" }
                         button { r#type: "button", class: "ak-wm-pill", onclick: move |_| indicator.set(match cur_ind { TooltipIndicator::Dot => TooltipIndicator::Line, TooltipIndicator::Line => TooltipIndicator::Dashed, _ => TooltipIndicator::Dot }), "Indicator: {cur_ind.as_str()}" }
                         button { r#type: "button", class: "ak-wm-pill", onclick: move |_| tooltip_mode.set(match cur_tmode { TooltipMode::Cursor => TooltipMode::Pinned, TooltipMode::Pinned => TooltipMode::Inline, _ => TooltipMode::Cursor }), "Tooltip: {cur_tmode:?}" }
                     } else if kind == ChartKind::Scatter {
@@ -135,10 +142,13 @@ pub fn ChartsLinePage() -> Element {
                             brush_enabled: kind == ChartKind::Line,
                             brush_range: Some(brush_range),
                             y_formatter: Some(ValueFormatter::new(|v| format!("${v:.0}k"))),
-                            y2_formatter: if use_dual { Some(ValueFormatter::new(|v| format!("{v:.0}%"))) } else { None },
+                            y2_formatter: if use_dual || is_composed { Some(ValueFormatter::new(|v| format!("{v:.0}%"))) } else { None },
+                            x_axis_title: (show_titles && kind == ChartKind::Line).then(|| if is_composed { "Quarter".to_string() } else { "Month".to_string() }),
+                            y_axis_title: (show_titles && kind == ChartKind::Line).then(|| if is_composed { "Revenue ($k)".to_string() } else { "GMV ($k)".to_string() }),
+                            y2_axis_title: (show_titles && kind == ChartKind::Line && (use_dual || is_composed)).then(|| if is_composed { "Margin (%)".to_string() } else { "Conversion (%)".to_string() }),
                             series,
-                            reference_lines: ref_lines,
-                            reference_bands: ref_bands,
+                            reference_lines: if is_composed { Vec::new() } else { ref_lines },
+                            reference_bands: if is_composed { Vec::new() } else { ref_bands },
                             on_select: move |ev: ChartSelectEvent| {
                                 readout.set(ev.label.map_or_else(
                                     || "Selection cleared".to_owned(),
@@ -146,7 +156,15 @@ pub fn ChartsLinePage() -> Element {
                                 ));
                             },
                             chart::Header {
-                                chart::Title { if kind == ChartKind::Scatter { "API Latency Distribution (ms)" } else { "GMV Telemetry & Dual Y-Axis" } }
+                                chart::Title {
+                                    if is_composed {
+                                        "Composed Revenue, Margin & Milestones"
+                                    } else if kind == ChartKind::Scatter {
+                                        "API Latency Distribution (ms)"
+                                    } else {
+                                        "GMV Telemetry & Dual Y-Axis"
+                                    }
+                                }
                                 chart::Legend {}
                             }
                             chart::Canvas {}
@@ -211,10 +229,46 @@ fn SparklineStrip(tf: &'static str, cur_curve: CurveKind, show_dots: bool) -> El
 
 fn line_series(
     kind: ChartKind,
+    is_composed: bool,
     inject_gap: bool,
     use_dual: bool,
     linear_x: bool,
 ) -> Vec<ChartSeries> {
+    if is_composed {
+        return vec![
+            ChartSeries::new(
+                "Revenue ($k)",
+                vec![
+                    DataPoint::new("Q1", 120.0),
+                    DataPoint::new("Q2", 168.0),
+                    DataPoint::new("Q3", 152.0),
+                    DataPoint::new("Q4", 214.0),
+                ],
+            )
+            .with_kind(SeriesKind::Bar),
+            ChartSeries::new(
+                "Margin %",
+                vec![
+                    DataPoint::new("Q1", 21.0),
+                    DataPoint::new("Q2", 26.0),
+                    DataPoint::new("Q3", 24.0),
+                    DataPoint::new("Q4", 31.0),
+                ],
+            )
+            .with_kind(SeriesKind::Line)
+            .with_y_axis(YAxisSide::Right),
+            ChartSeries::new(
+                "Milestones",
+                vec![
+                    DataPoint::new("Q1", 105.0),
+                    DataPoint::new("Q2", 148.0),
+                    DataPoint::new("Q3", 136.0),
+                    DataPoint::new("Q4", 198.0),
+                ],
+            )
+            .with_kind(SeriesKind::Scatter),
+        ];
+    }
     if kind == ChartKind::Scatter {
         let xs = if linear_x {
             ["10", "25", "40", "55", "72", "90"]

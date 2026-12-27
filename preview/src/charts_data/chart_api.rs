@@ -12,6 +12,8 @@ pub const CHART_ANATOMY: &str = r#"chart::SyncGroup {          // Optional cross
             chart::Legend {} // Interactive aria-pressed series toggles
         }
         chart::Canvas {}    // Static SVG/Canvas2D layer + isolated ChartHoverOverlay + a11y table
+        chart::BrushSlider {} // Optional dual-range scrubber synced with brush_range
+        chart::Empty {}     // Optional headless empty-state panel
         chart::Tooltip {}   // role="status" aria-live="polite" readout
     }
 }"#;
@@ -128,6 +130,16 @@ pub const CHART_PARTS: &[PartRow] = &[
         desc: "Renders static SVG Scene IR, isolated ChartHoverOverlay, data-part hooks, and sr-only data table.",
     },
     PartRow {
+        name: "chart::BrushSlider",
+        role: "group / range inputs",
+        desc: "Accessible dual-range scrubber synced with brush_range (hidden when brush_enabled is false); exposes aria-valuetext.",
+    },
+    PartRow {
+        name: "chart::Empty",
+        role: "status / data-chart-empty",
+        desc: "Headless empty-state slot shown when the dataset is empty or force: true is passed.",
+    },
+    PartRow {
         name: "chart::Tooltip",
         role: "status / aria-live=polite",
         desc: "Headless active-point readout with category label, values, rank badge, % delta, and total.",
@@ -237,6 +249,18 @@ pub const CHART_ROOT_PROPS: &[PropRow] = &[
         ty: "bool / Option<EventHandler<ChartBrushEvent>>",
         default: "false / None",
         desc: "Enables touch-safe horizontal drag-to-zoom subrange selection with double-click or reset_zoom().",
+    },
+    PropRow {
+        name: "x_axis_title / y_axis_title / y2_axis_title",
+        ty: "ReadSignal<Option<String>>",
+        default: "None",
+        desc: "Optional titles rendered along the X, primary Y, and secondary Y axes when show_axes is enabled.",
+    },
+    PropRow {
+        name: "ChartSeries::with_kind / ReferenceLine::on_x_axis",
+        ty: "SeriesKind / ReferenceAxis",
+        default: "Line / ReferenceAxis::Y",
+        desc: "Mix Bar, Area, Line, and Scatter marks in one composed chart (zero-anchoring Bars) and draw vertical X-axis lines/bands.",
     },
     PropRow {
         name: "on_hover / on_select",

@@ -128,6 +128,12 @@ pub const WORLD_MAP_ROOT_PROPS: &[PropRow] = &[
         desc: "Interactive callbacks for country/marker/ocean clicks, hover targets, and headless context menu.",
     },
     PropRow {
+        name: "renderer",
+        ty: "ReadSignal<RendererMode>",
+        default: "RendererMode::Svg",
+        desc: "Selects SVG or optional HTML5 Canvas2D backend on wasm32 (skips 177-country SVG VDOM in Canvas2D mode).",
+    },
+    PropRow {
         name: "width / height",
         ty: "f64",
         default: "880.0 / 410.0",
