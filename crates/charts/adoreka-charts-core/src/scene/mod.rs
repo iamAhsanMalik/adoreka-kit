@@ -287,8 +287,7 @@ pub fn build_chart_scene(
     cfg: &SceneConfig,
 ) -> SceneIr {
     if cfg.kind == ChartKind::Candlestick {
-        let w = if cfg.width.is_finite() { cfg.width.max(120.0) } else { 560.0 };
-        let h = if cfg.height.is_finite() { cfg.height.max(60.0) } else { 240.0 };
+        let (w, h) = sanitize_dimensions(cfg);
         #[cfg(feature = "candlestick")]
         {
             candlestick::build_candlestick_scene(candles, series, hidden_series, w, h, cfg)
