@@ -122,16 +122,7 @@ pub fn EditableCell(props: EditableCellProps) -> Element {
 
     let seed_dbl = props.value.clone();
     let seed_key = props.value.clone();
-    let orig_enter = props.value.clone();
-    let orig_blur = props.value;
-    let rid_blur = props.row_id.clone();
-    let rid_key = props.row_id;
-    let col_key_enter = props.column_key.clone();
-    let col_key_blur = props.column_key;
-    let validate_enter = props.validate;
-    let validate_blur = props.validate;
-    let error_text = validation_error.read().clone();
-    let invalid_attr = error_text.as_ref().map(|_| "true");
+    let is_editing = *editing.read();
 
     rsx! {
         td {
@@ -140,8 +131,8 @@ pub fn EditableCell(props: EditableCellProps) -> Element {
             "data-slot": "data-grid-editable-cell",
             "data-align": props.align.as_str(),
             "data-pinned": if props.pinned { Some("left") },
-            "data-editing": data_flag(*editing.read()),
-            "data-kbd-focus": if kbd_focused && !*editing.read() { "true" },
+            "data-editing": data_flag(is_editing),
+            "data-kbd-focus": if kbd_focused && !is_editing { "true" },
             tabindex: "{tab_index}",
             onpointerdown: move |_| ctx.kbd_nav.set(false),
             onfocusin: move |_| ctx.focus_cell.set(Some((props.row_index, props.col_index))),
@@ -163,8 +154,34 @@ pub fn EditableCell(props: EditableCellProps) -> Element {
                 }
             },
             ..props.attributes,
-            if *editing.read() {
-                {render_cell_editor(draft, editing, committed, validation_error, error_text, invalid_attr, orig_enter, orig_blur, rid_key, rid_blur, col_key_enter, col_key_blur, validate_enter, validate_blur, props.on_commit)}
+            if is_editing {
+                {
+                    let orig_enter = props.value.clone();
+                    let orig_blur = props.value;
+                    let rid_blur = props.row_id.clone();
+                    let rid_key = props.row_id;
+                    let col_key_enter = props.column_key.clone();
+                    let col_key_blur = props.column_key;
+                    let error_text = validation_error.read().clone();
+                    let invalid_attr = error_text.as_ref().map(|_| "true");
+                    render_cell_editor(
+                        draft,
+                        editing,
+                        committed,
+                        validation_error,
+                        error_text,
+                        invalid_attr,
+                        orig_enter,
+                        orig_blur,
+                        rid_key,
+                        rid_blur,
+                        col_key_enter,
+                        col_key_blur,
+                        props.validate,
+                        props.validate,
+                        props.on_commit,
+                    )
+                }
             } else {
                 {props.children}
             }

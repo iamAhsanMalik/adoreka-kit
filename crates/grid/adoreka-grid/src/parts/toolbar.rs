@@ -123,7 +123,14 @@ pub fn FilterChips(props: FilterChipsProps) -> Element {
         .read()
         .iter()
         .enumerate()
-        .map(|(i, f)| (i, f.key.to_string(), f.op.label().to_string(), cell_value_label(&f.value)))
+        .map(|(i, f)| {
+            let val_label = if f.op == FilterOp::In && !f.values.is_empty() {
+                f.values.iter().map(cell_value_label).collect::<Vec<_>>().join(", ")
+            } else {
+                cell_value_label(&f.value)
+            };
+            (i, f.key.to_string(), f.op.label().to_string(), val_label)
+        })
         .collect();
     if active.is_empty() {
         return rsx! {};

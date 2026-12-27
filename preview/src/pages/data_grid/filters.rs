@@ -15,7 +15,7 @@ use crate::grid_data::{TeamMember, team_rows};
 const FILTERS_CODE: &str = r#"use adoreka_kit::data_grid::*;
 
 let model = FilterModel::new()
-    .combine(Combine::Any)
+    .any()
     .with(Filter::new("department", FilterOp::Equals, "Platform"))
     .with(Filter::new("arr_k", FilterOp::GreaterOrEqual, "300"));
 "#;

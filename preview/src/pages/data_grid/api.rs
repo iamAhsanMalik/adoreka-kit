@@ -1,4 +1,4 @@
-//! Data Grid Page 3: Zero-live-grid API reference for all 19 compound parts, props, and ARIA.
+//! Data Grid Page 3: Zero-live-grid API reference for all 21 compound parts, props, and ARIA.
 
 use dioxus::prelude::*;
 use dx_docs_kit::prelude::*;
@@ -15,12 +15,12 @@ pub fn DataGridApiPage() -> Element {
             DocHeader {
                 eyebrow: "Data Grid · Reference",
                 title: "Compound Parts, Props & ARIA",
-                description: "Complete API reference for adoreka_kit::data_grid — 19 composable RSX parts, Spinner, CSS tokens, semantic data-* hooks, and WAI-ARIA keyboard shortcuts.",
+                description: "Complete API reference for adoreka_kit::data_grid — 21 composable RSX parts, Spinner, CSS tokens, semantic data-* hooks, and WAI-ARIA keyboard shortcuts.",
             }
         }
 
         section { id: "grid-anatomy", class: "dx-doc-section",
-            h2 { class: "dx-h2", "Anatomy & 19 Compound Parts" }
+            h2 { class: "dx-h2", "Anatomy & 21 Compound Parts" }
             p { class: "dx-p",
                 "Use DataGrid<T> for batteries-included composition, or assemble individual parts inside Root to customize toolbars, group headers, virtualized viewports, and footers."
             }

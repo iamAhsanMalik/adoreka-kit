@@ -1,4 +1,4 @@
-//! Reactive filtering and pagination memos extracted from [`super::Root`].
+//! Reactive filtering, pagination memos, and prop-sync helpers extracted from [`super::Root`].
 
 use std::rc::Rc;
 
@@ -6,12 +6,55 @@ use adoreka_grid_core::{Combine, Filter, GridPage, Key, LocalProvider, QueryMode
 use dioxus::prelude::*;
 
 use super::query::{build_grid_query, engine_columns};
-use crate::column::GridColumn;
+use crate::column::{GridColumn, SortKeyFn, opt_fn_addr_eq};
+
+pub(super) fn sync_rows_prop<T: 'static>(rows: &Rc<[T]>) -> Signal<Rc<[T]>> {
+    let mut sig = use_signal(|| Rc::clone(rows));
+    if !Rc::ptr_eq(&sig.peek(), rows) {
+        sig.set(Rc::clone(rows));
+    }
+    sig
+}
+
+pub(super) fn sync_prop<T: Clone + PartialEq + 'static>(val: &T) -> Signal<T> {
+    let mut sig = use_signal(|| val.clone());
+    if *sig.peek() != *val {
+        sig.set(val.clone());
+    }
+    sig
+}
+
+pub(super) fn sync_fn<T: 'static, R: 'static>(val: fn(&T) -> R) -> Signal<fn(&T) -> R> {
+    let mut sig = use_signal(|| val);
+    if !std::ptr::fn_addr_eq(*sig.peek(), val) {
+        sig.set(val);
+    }
+    sig
+}
+
+type OptFn<T, R> = Option<fn(&T) -> R>;
+
+pub(super) fn sync_opt_fn<T: 'static, R: 'static>(val: OptFn<T, R>) -> Signal<OptFn<T, R>> {
+    let mut sig = use_signal(|| val);
+    if !opt_fn_addr_eq(*sig.peek(), val) {
+        sig.set(val);
+    }
+    sig
+}
+
+/// Tracks external prop changes without clobbering internal mutations on unrelated re-renders.
+pub(super) fn sync_on_change<T: Clone + PartialEq + 'static>(val: &T, mut apply: impl FnMut(&T)) {
+    let mut prev = use_signal(|| val.clone());
+    if *prev.peek() != *val {
+        prev.set(val.clone());
+        apply(val);
+    }
+}
 
 // Helper groups reactive signals cleanly to keep `Root` concise.
 #[allow(clippy::too_many_arguments)]
 pub(super) fn build_filtered_indices_memo<T: Clone + PartialEq + 'static>(
-    remote_mode: bool,
+    remote_mode: Signal<bool>,
     remote_sig: Signal<Option<GridPage<T>>>,
     cols_sig: Signal<Vec<GridColumn<T>>>,
     filters: Signal<Vec<Filter>>,
@@ -19,10 +62,10 @@ pub(super) fn build_filtered_indices_memo<T: Clone + PartialEq + 'static>(
     query_model: Memo<QueryModel>,
     extra_sorts: Signal<Vec<(Key, bool)>>,
     rows_sig: Signal<Rc<[T]>>,
-    search_text: Option<fn(&T) -> String>,
+    search_text: Signal<Option<SortKeyFn<T>>>,
 ) -> Memo<Rc<[usize]>> {
     use_memo(move || -> Rc<[usize]> {
-        if remote_mode || remote_sig.read().is_some() {
+        if *remote_mode.read() || remote_sig.read().is_some() {
             return Rc::from([]);
         }
         let cols = cols_sig.read();
@@ -35,14 +78,14 @@ pub(super) fn build_filtered_indices_memo<T: Clone + PartialEq + 'static>(
         );
         let ecols = engine_columns(&cols);
         let idx = LocalProvider::new(Rc::clone(&rows_sig.read()), &ecols)
-            .search_opt(search_text)
+            .search_opt(*search_text.read())
             .filtered_indices(&q);
         Rc::from(idx)
     })
 }
 
 pub(super) fn build_page_memo<T: Clone + PartialEq + 'static>(
-    remote_mode: bool,
+    remote_mode: Signal<bool>,
     remote_sig: Signal<Option<GridPage<T>>>,
     query_model: Memo<QueryModel>,
     cols_sig: Signal<Vec<GridColumn<T>>>,
@@ -54,7 +97,7 @@ pub(super) fn build_page_memo<T: Clone + PartialEq + 'static>(
             return rp;
         }
         let m = query_model.read();
-        if remote_mode {
+        if *remote_mode.read() {
             return GridPage {
                 rows: Vec::new(),
                 total: 0,
@@ -74,10 +117,10 @@ pub(super) fn build_page_memo<T: Clone + PartialEq + 'static>(
         let total = idx.len();
         let psize = m.page_size.max(1);
         let page_count = total.div_ceil(psize).max(1);
-        let page = m.page.min(page_count - 1);
+        let page = m.page.min(page_count.saturating_sub(1));
         let rows = idx
             .iter()
-            .skip(page * psize)
+            .skip(page.saturating_mul(psize))
             .take(psize)
             .filter_map(|&i| rows_rc.get(i).cloned())
             .collect();

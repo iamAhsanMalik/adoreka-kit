@@ -1,10 +1,10 @@
 //! Headless-first virtualized Data Grid for **Dioxus `0.8`**.
 //!
 //! Combines the pure-Rust [`adoreka_grid_core`] engine with:
-//! - **19 compound RSX parts** ([`Root`], [`Toolbar`], [`Search`], [`ColumnFilter`],
-//!   [`FilterChips`], [`Viewport`], [`Table`], [`Header`], [`HeaderCell`], [`Body`],
-//!   [`VirtualBody`], [`GroupHeader`], [`Row`], [`Cell`], [`EditableCell`], [`Empty`],
-//!   [`Footer`], [`TotalsRow`], [`Pagination`]) plus [`Spinner`].
+//! - **21 compound RSX parts** ([`Root`], [`Toolbar`], [`Search`], [`ColumnFilter`],
+//!   [`FilterChips`], [`ColumnChooser`], [`Viewport`], [`Table`], [`Header`], [`HeaderCell`],
+//!   [`Body`], [`VirtualBody`], [`GroupHeader`], [`Row`], [`DetailRow`], [`Cell`],
+//!   [`EditableCell`], [`Empty`], [`Footer`], [`TotalsRow`], [`Pagination`]) plus [`Spinner`].
 //! - **`use_data_grid` controller hook** for 100% custom consumer-owned layouts.
 //! - **Batteries-included [`DataGrid`] component** wired over those exact compound parts.
 //! - **Zero `document::eval`** — all browser integrations use typed `wasm32` `web_sys` APIs.

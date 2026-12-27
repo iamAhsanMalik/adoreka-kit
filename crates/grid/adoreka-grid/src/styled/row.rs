@@ -1,6 +1,7 @@
 //! Row rendering helper shared by static and virtualized [`super::DataGrid`] bodies.
 
 use adoreka_grid_core::Key;
+use dioxus::prelude::keyboard_types::{Key as KbdKey, NamedKey};
 use dioxus::prelude::*;
 
 use crate::column::GridColumn;
@@ -34,6 +35,7 @@ pub(super) fn render_grid_row<T: Clone + PartialEq + 'static>(
     let is_sel = ctx.is_selected(&id);
     let is_expanded = cfg.render_detail.is_some() && ctx.is_row_expanded(&id);
     let row_for_click = cfg.on_row_click.is_some().then(|| row.clone());
+    let row_for_key = cfg.on_row_click.is_some().then(|| row.clone());
     let detail_el =
         if is_expanded { cfg.render_detail.map(|cb| cb.call(row.clone())) } else { None };
     let on_row_click = cfg.on_row_click;
@@ -49,6 +51,14 @@ pub(super) fn render_grid_row<T: Clone + PartialEq + 'static>(
                     handler.call(item);
                 }
             },
+            onkeydown: move |e: KeyboardEvent| {
+                if e.key() == KbdKey::Named(NamedKey::Enter)
+                    && let (Some(handler), Some(item)) = (on_row_click, row_for_key.clone())
+                {
+                    e.prevent_default();
+                    handler.call(item);
+                }
+            },
             if cfg.render_detail.is_some() {
                 td { role: "gridcell", "data-slot": "data-grid-expand-cell",
                     button {
@@ -59,6 +69,11 @@ pub(super) fn render_grid_row<T: Clone + PartialEq + 'static>(
                         onclick: move |e: MouseEvent| {
                             e.stop_propagation();
                             ctx.toggle_row_expanded(&id_exp);
+                        },
+                        onkeydown: move |e: KeyboardEvent| {
+                            if matches!(e.key(), KbdKey::Named(NamedKey::Enter)) {
+                                e.stop_propagation();
+                            }
                         },
                         if is_expanded { "▾" } else { "▸" }
                     }
@@ -71,6 +86,11 @@ pub(super) fn render_grid_row<T: Clone + PartialEq + 'static>(
                         aria_label: "Select row",
                         checked: is_sel,
                         onclick: move |e: MouseEvent| e.stop_propagation(),
+                        onkeydown: move |e: KeyboardEvent| {
+                            if matches!(e.key(), KbdKey::Character(ref ch) if ch == " ") {
+                                e.stop_propagation();
+                            }
+                        },
                         onchange: move |_| ctx.toggle_row(&id_sel),
                     }
                 }

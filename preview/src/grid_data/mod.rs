@@ -83,12 +83,12 @@ pub fn generate_orders(count: usize) -> Rc<[VirtualOrder]> {
 
     (0..count)
         .map(|i| VirtualOrder {
-            id: i + 1,
-            order_code: format!("ORD-{:05}", i + 1),
-            customer: CUSTOMERS[i % CUSTOMERS.len()].to_string(),
-            region: REGIONS[(i / 3) % REGIONS.len()].to_string(),
-            amount: 120.0 + f64::from(u32::try_from((i * 37) % 1900).unwrap_or(0)),
-            status: STATUSES[(i / 2) % STATUSES.len()].to_string(),
+            id: i.saturating_add(1),
+            order_code: format!("ORD-{:05}", i.saturating_add(1)),
+            customer: CUSTOMERS.get(i % CUSTOMERS.len()).copied().unwrap_or_default().to_string(),
+            region: REGIONS.get((i / 3) % REGIONS.len()).copied().unwrap_or_default().to_string(),
+            amount: 120.0 + f64::from(u32::try_from((i.saturating_mul(37)) % 1900).unwrap_or(0)),
+            status: STATUSES.get((i / 2) % STATUSES.len()).copied().unwrap_or_default().to_string(),
         })
         .collect()
 }

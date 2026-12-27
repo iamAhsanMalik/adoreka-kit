@@ -71,14 +71,17 @@ pub(super) fn DataGridInner<T: Clone + PartialEq + 'static>(
     let ctx = use_data_grid_context();
     let rows_ctx = use_data_grid_rows::<T>();
     let mut sel_initialized = use_signal(|| false);
-    let on_selection = props.on_selection;
+    let mut on_selection = use_signal(|| props.on_selection);
+    if *on_selection.peek() != props.on_selection {
+        on_selection.set(props.on_selection);
+    }
     use_effect(move || {
         let ids: Vec<String> = ctx.selection.read().iter().cloned().collect();
         if !*sel_initialized.peek() {
             sel_initialized.set(true);
             return;
         }
-        if let Some(handler) = on_selection {
+        if let Some(handler) = *on_selection.read() {
             handler.call(ids);
         }
     });
@@ -141,11 +144,11 @@ pub(super) fn DataGridInner<T: Clone + PartialEq + 'static>(
     // Zero-clone virtual rendering in local mode via shared `Rc<[T]>` + `Rc<[usize]>`.
     let rows_rc = Rc::clone(&rows_ctx.rows.read());
     let indices_rc = Rc::clone(&rows_ctx.filtered_indices.read());
-    let page_start = page_idx * page_size;
+    let page_start = page_idx.saturating_mul(page_size);
     let cfg_virt = Rc::clone(&cfg);
     let rows_ctx_virt = rows_ctx.clone();
     let render_virtual = move |row_idx: usize| -> Element {
-        if let Some(&backing) = indices_rc.get(page_start + row_idx)
+        if let Some(&backing) = indices_rc.get(page_start.saturating_add(row_idx))
             && let Some(r) = rows_rc.get(backing)
         {
             return render_grid_row(ctx, &cfg_virt, r, row_idx);

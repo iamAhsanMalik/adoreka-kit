@@ -2,7 +2,7 @@
 
 use dx_docs_kit::prelude::*;
 
-/// All 19 compound RSX parts plus `Spinner`.
+/// All 21 compound RSX parts plus `Spinner`.
 pub const GRID_PARTS: &[PartRow] = &[
     PartRow {
         name: "Root",

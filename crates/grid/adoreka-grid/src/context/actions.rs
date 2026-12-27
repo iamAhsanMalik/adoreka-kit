@@ -33,9 +33,14 @@ impl DataGridContext {
         }
         let mut xs = self.extra_sorts.write();
         match xs.iter().position(|(k, _)| k.as_ref() == key.as_ref()) {
-            Some(i) if xs[i].1 => xs[i].1 = false,
             Some(i) => {
-                xs.remove(i);
+                if xs.get(i).is_some_and(|(_, asc)| *asc) {
+                    if let Some((_, asc)) = xs.get_mut(i) {
+                        *asc = false;
+                    }
+                } else {
+                    xs.remove(i);
+                }
             }
             None => xs.push((key, true)),
         }
@@ -68,8 +73,8 @@ impl DataGridContext {
             }
         } else {
             let next = Filter::new(key, op, val);
-            if let Some(idx) = pos {
-                filters[idx] = next;
+            if let Some(slot) = pos.and_then(|idx| filters.get_mut(idx)) {
+                *slot = next;
             } else {
                 filters.push(next);
             }

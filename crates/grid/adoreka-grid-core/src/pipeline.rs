@@ -128,8 +128,8 @@ impl<T: 'static> QueryStage<T> for MultiSortStage<'_> {
             .map(|row| (keys.iter().map(|(p, _)| p(&row)).collect(), row))
             .collect();
         keyed.sort_by(|(ka, _), (kb, _)| {
-            for (idx, (_, ascending)) in keys.iter().enumerate() {
-                let ord = ka[idx].cmp(&kb[idx]);
+            for ((a, b), (_, ascending)) in ka.iter().zip(kb.iter()).zip(keys.iter()) {
+                let ord = a.cmp(b);
                 let ord = if *ascending { ord } else { ord.reverse() };
                 if ord != Ordering::Equal {
                     return ord;
@@ -214,7 +214,7 @@ pub(crate) fn fold_nums(iter: impl Iterator<Item = f64>, agg: Aggregate) -> AggV
     let mut min = f64::INFINITY;
     let mut max = f64::NEG_INFINITY;
     for val in iter {
-        count += 1;
+        count = count.saturating_add(1);
         sum += val;
         if val < min {
             min = val;
@@ -299,7 +299,7 @@ pub fn paginate<T>(rows: Vec<T>, model: &QueryModel) -> ResultSet<T> {
     let total = rows.len();
     let psize = model.page_size.max(1);
     let page_count = total.div_ceil(psize).max(1);
-    let page = model.page.min(page_count - 1);
-    let page_rows = rows.into_iter().skip(page * psize).take(psize).collect();
+    let page = model.page.min(page_count.saturating_sub(1));
+    let page_rows = rows.into_iter().skip(page.saturating_mul(psize)).take(psize).collect();
     ResultSet { rows: page_rows, total, page, page_count }
 }

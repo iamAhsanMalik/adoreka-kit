@@ -9,6 +9,14 @@ use adoreka_grid_core::{
 
 use crate::column::{SortKeyFn, SortNumFn};
 
+type KeyFnPair<T, R> = (Key, fn(&T) -> R);
+
+/// Compares `(key, fn)` projection lists by key equality and function pointer address.
+pub(super) fn same_fn_pairs<T, R>(a: &[KeyFnPair<T, R>], b: &[KeyFnPair<T, R>]) -> bool {
+    a.len() == b.len()
+        && a.iter().zip(b).all(|((k1, f1), (k2, f2))| k1 == k2 && std::ptr::fn_addr_eq(*f1, *f2))
+}
+
 /// Builds engine [`ColumnDef`] projections from configured string and numeric callbacks.
 pub(super) fn build_column_defs<T>(
     sort_keys: &[(Key, SortKeyFn<T>)],

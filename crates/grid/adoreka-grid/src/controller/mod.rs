@@ -13,9 +13,9 @@ use adoreka_grid_core::{
 use dioxus::prelude::*;
 
 pub use config::HeadlessGridConfig;
-use query::{build_column_defs, build_controller_query};
+use query::{build_column_defs, build_controller_query, same_fn_pairs};
 
-use crate::column::{SortKeyFn, SortNumFn};
+use crate::column::{SortKeyFn, SortNumFn, opt_fn_addr_eq};
 
 /// Reactive controller returned by [`use_data_grid`].
 #[derive(Clone, Copy)]
@@ -25,7 +25,7 @@ pub struct DataGridController<T: Clone + PartialEq + 'static> {
     extra_sorts: Signal<Vec<(Key, bool)>>,
     group_by: Signal<Option<Key>>,
     rows_sig: Signal<Rc<[T]>>,
-    search_text: Option<fn(&T) -> String>,
+    search_text: Signal<Option<SortKeyFn<T>>>,
     sort_keys: Signal<Vec<(Key, SortKeyFn<T>)>>,
     sort_nums: Signal<Vec<(Key, SortNumFn<T>)>>,
     aggregates_cfg: Signal<Vec<(Key, Aggregate)>>,
@@ -106,9 +106,14 @@ impl<T: Clone + PartialEq + 'static> DataGridController<T> {
         }
         let mut xs = self.extra_sorts.write();
         match xs.iter().position(|(k, _)| k.as_ref() == key.as_ref()) {
-            Some(i) if xs[i].1 => xs[i].1 = false,
             Some(i) => {
-                xs.remove(i);
+                if xs.get(i).is_some_and(|(_, asc)| *asc) {
+                    if let Some((_, asc)) = xs.get_mut(i) {
+                        *asc = false;
+                    }
+                } else {
+                    xs.remove(i);
+                }
             }
             None => xs.push((key, true)),
         }
@@ -250,13 +255,14 @@ impl<T: Clone + PartialEq + 'static> DataGridController<T> {
         let rows_rc = Rc::clone(&self.rows_sig.read());
         let cols = build_column_defs(&self.sort_keys.read(), &self.sort_nums.read());
         let indices = LocalProvider::new(Rc::clone(&rows_rc), &cols)
-            .search_opt(self.search_text)
+            .search_opt(*self.search_text.read())
             .filtered_indices(&self.current_query());
         let data = ExportData {
             headers: columns.iter().map(|(h, _)| (*h).to_string()).collect(),
             rows: indices
                 .into_iter()
-                .map(|i| columns.iter().map(|(_, f)| f(&rows_rc[i])).collect())
+                .filter_map(|i| rows_rc.get(i))
+                .map(|row| columns.iter().map(|(_, f)| f(row)).collect())
                 .collect(),
             title: String::new(),
         };
@@ -286,15 +292,27 @@ pub fn use_data_grid<T: Clone + PartialEq + 'static>(
     if !Rc::ptr_eq(&rows_sig.peek(), &config.rows) {
         rows_sig.set(Rc::clone(&config.rows));
     }
-    let sort_keys = use_signal(|| config.sort_keys.clone());
-    let sort_nums = use_signal(|| config.sort_nums.clone());
-    let aggregates_cfg = use_signal(|| config.aggregates.clone());
+    let mut sort_keys = use_signal(|| config.sort_keys.clone());
+    if !same_fn_pairs(&sort_keys.peek(), &config.sort_keys) {
+        sort_keys.set(config.sort_keys.clone());
+    }
+    let mut sort_nums = use_signal(|| config.sort_nums.clone());
+    if !same_fn_pairs(&sort_nums.peek(), &config.sort_nums) {
+        sort_nums.set(config.sort_nums.clone());
+    }
+    let mut aggregates_cfg = use_signal(|| config.aggregates.clone());
+    if *aggregates_cfg.peek() != config.aggregates {
+        aggregates_cfg.set(config.aggregates.clone());
+    }
     let mut remote_sig = use_signal(|| config.remote_page.clone());
     if *remote_sig.peek() != config.remote_page {
         remote_sig.set(config.remote_page.clone());
     }
+    let mut search_text = use_signal(|| config.search_text);
+    if !opt_fn_addr_eq(*search_text.peek(), config.search_text) {
+        search_text.set(config.search_text);
+    }
 
-    let search_text = config.search_text;
     let query_model = use_memo(move || state.read().model().clone());
     let page_memo = use_memo(move || {
         if let Some(rp) = remote_sig.read().clone() {
@@ -309,7 +327,9 @@ pub fn use_data_grid<T: Clone + PartialEq + 'static>(
             &aggregates_cfg.read(),
             gb.as_deref(),
         );
-        LocalProvider::new(Rc::clone(&rows_sig.read()), &cols).search_opt(search_text).query(&q)
+        LocalProvider::new(Rc::clone(&rows_sig.read()), &cols)
+            .search_opt(*search_text.read())
+            .query(&q)
     });
 
     DataGridController {

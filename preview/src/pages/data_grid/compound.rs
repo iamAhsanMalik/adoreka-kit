@@ -23,9 +23,9 @@ rsx! {
         FilterChips {}
         Viewport {
             Table {
-                Header { tr { role: "row", HeaderCell { column_key: Some("name"), sortable: true, "Name" } } }
+                Header { tr { role: "row", HeaderCell { column_key: Some("name".into()), sortable: true, "Name" } } }
                 Body { /* Row, Cell, EditableCell, or Empty */ }
-                Footer { TotalsRow { column_keys: vec!["name", "department", "arr_k"] } }
+                Footer { TotalsRow { column_keys: vec!["name".into(), "department".into(), "arr_k".into()] } }
             }
         }
         Pagination {}
