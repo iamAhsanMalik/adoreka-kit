@@ -17,14 +17,11 @@ use crate::ui_data::snippets::{UI_CORE_HEADLESS_SNIPPET, UI_CORE_STYLED_SNIPPET}
 pub fn UiOverviewPage() -> Element {
     let mut styled = use_signal(|| true);
     let mut compact = use_signal(|| false);
-    let mut dark_preview = use_signal(|| dx_docs_kit::browser::load_theme() == ColorTheme::Dark);
     let clicks = use_signal(|| 0u32);
     let last_action = use_signal(|| "Ready".to_owned());
 
     let is_styled = *styled.read();
     let is_compact = *compact.read();
-    let is_dark = *dark_preview.read();
-    let theme = if is_dark { ThemeMode::Dark } else { ThemeMode::Light };
     let density = if is_compact { UiDensity::Compact } else { UiDensity::Comfortable };
 
     rsx! {
@@ -49,16 +46,11 @@ pub fn UiOverviewPage() -> Element {
                         DemoControlButton { active: !is_compact, on_click: move |()| compact.set(false), label: "Comfortable" }
                         DemoControlButton { active: is_compact, on_click: move |()| compact.set(true), label: "Compact" }
                     }
-                    DemoControlGroup {
-                        label: Some("Preview"),
-                        DemoControlButton { active: !is_dark, on_click: move |()| dark_preview.set(false), label: "Light" }
-                        DemoControlButton { active: is_dark, on_click: move |()| dark_preview.set(true), label: "Dark" }
-                    }
                 }),
                 if is_styled {
                     AdorekaStyles {}
                     AdorekaTheme {
-                        theme,
+                        theme: ThemeMode::System,
                         density,
                         class: "ak-demo-stage",
                         {render_core_samples(clicks, last_action)}

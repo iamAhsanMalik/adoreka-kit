@@ -56,7 +56,7 @@ pub fn UiFormsPage() -> Element {
                 if is_styled {
                     AdorekaStyles {}
                     AdorekaTheme {
-                        theme: ThemeMode::Light,
+                        theme: ThemeMode::System,
                         density: UiDensity::Comfortable,
                         class: "ak-demo-stage",
                         {sample_form}

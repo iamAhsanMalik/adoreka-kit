@@ -132,6 +132,7 @@ fn App() -> Element {
             labels: Some(i18n::shell_labels_for(locale)),
             nav_groups: nav::nav_groups_for(active_pkg),
             nav_items: nav::nav_items_for(active_pkg),
+            nav_icons: nav::nav_icons(),
             active_id: page,
             on_select: move |id| active_page.set(id),
             toc_items: toc::toc_for(page),
