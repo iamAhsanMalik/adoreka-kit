@@ -78,7 +78,7 @@ pub fn nice_ticks(min: f64, max: f64, target_count: usize) -> Vec<f64> {
 
 /// Computes overflow-safe `(lo, inv_span, scale)` normalization factors for one series.
 /// Maps finite values into `[0.0, 1.0]` using a `0.5` pre-scale whenever `hi - lo` overflows.
-fn compute_series_norm(n: usize, y_at: &dyn Fn(usize) -> f64) -> (f64, f64, f64) {
+fn compute_series_norm<F: Fn(usize) -> f64>(n: usize, y_at: &F) -> (f64, f64, f64) {
     let mut lo = f64::INFINITY;
     let mut hi = f64::NEG_INFINITY;
     for i in 0..n {
@@ -115,7 +115,7 @@ fn normalize_sample(v: f64, lo: f64, inv: f64, k: f64) -> f64 {
 
 /// Single-series LTTB inner loop on an all-finite slice (no gap recursion).
 /// Normalizes `y` into `[0.0, 1.0]` so bucket means and triangle areas never overflow on `±1e308`.
-fn lttb_finite_run(n: usize, y_at: &dyn Fn(usize) -> f64, threshold: usize) -> Vec<usize> {
+fn lttb_finite_run<F: Fn(usize) -> f64>(n: usize, y_at: &F, threshold: usize) -> Vec<usize> {
     if threshold == 0 || n == 0 {
         return Vec::new();
     }
@@ -188,7 +188,7 @@ fn lttb_finite_run(n: usize, y_at: &dyn Fn(usize) -> f64, threshold: usize) -> V
 /// Gap-preserving fallback for single-series LTTB when at least one bucket mixes finite
 /// samples and non-finite (`NaN`/`±Inf`) outages. Keeps contiguous finite run endpoints and
 /// at least one non-finite separator per outage within `threshold`.
-fn lttb_by_with_gaps(n: usize, y_at: &dyn Fn(usize) -> f64, threshold: usize) -> Vec<usize> {
+fn lttb_by_with_gaps<F: Fn(usize) -> f64>(n: usize, y_at: &F, threshold: usize) -> Vec<usize> {
     let mut runs: Vec<(usize, usize)> = Vec::new();
     let mut i = 0usize;
     while i < n {
@@ -438,10 +438,10 @@ pub fn lttb_downsample_by(n: usize, y_at: impl Fn(usize) -> f64, threshold: usiz
 }
 
 /// Inner normalized multi-series LTTB loop returning `(indices, had_mixed_gap)`.
-fn lttb_multi_core(
+fn lttb_multi_core<F: Fn(usize, usize) -> f64>(
     n: usize,
     series_count: usize,
-    y_at: &dyn Fn(usize, usize) -> f64,
+    y_at: &F,
     norms: &[(f64, f64, f64)],
     threshold: usize,
 ) -> (Vec<usize>, bool) {

@@ -1,4 +1,3 @@
-// ALLOW_LARGE_FILE: cohesive core module migrated verbatim from adoreka-charts v0.1.0; scheduled for submodule split in follow-up refactor
 //! Shared layout utilities for Cartesian and Candlestick scenes:
 //! - Brush/zoom slicing in sorted raw index space
 //! - Continuous X parsing/sorting (with already-sorted fast path)

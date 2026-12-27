@@ -64,7 +64,7 @@ pub(crate) fn ChartHoverOverlay() -> Element {
                 "data-selected-index": "{sel.index}",
                 "data-selected-label": "{sel.label}",
                 match scene.hit_mode {
-                    HitMode::CartesianX => rsx! {
+                    HitMode::CartesianX | HitMode::Cartesian2D => rsx! {
                         if let Some(bx) = sel.x {
                             rect {
                                 "data-part": "selection-band",
@@ -229,7 +229,7 @@ pub(crate) fn ChartHoverOverlay() -> Element {
             if selected_bucket.is_none_or(|s| s.index != bucket.index) {
                 g { "data-chart-overlay": "",
                     match scene.hit_mode {
-                        HitMode::CartesianX => rsx! {
+                        HitMode::CartesianX | HitMode::Cartesian2D => rsx! {
                             if let Some(bx) = bucket.x {
                                 line {
                                     "data-part": "crosshair",

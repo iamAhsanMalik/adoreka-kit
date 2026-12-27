@@ -366,7 +366,7 @@ fn all_15_chart_kinds_golden_invariants() {
         (ChartKind::StackedBar, HitMode::CartesianX, 4),
         (ChartKind::HorizontalBar, HitMode::CartesianY, 4),
         (ChartKind::DivergingBar, HitMode::CartesianX, 4),
-        (ChartKind::Scatter, HitMode::CartesianX, 4),
+        (ChartKind::Scatter, HitMode::Cartesian2D, 4),
         (ChartKind::Pie, HitMode::PolarSlice, 4),
         (ChartKind::Donut, HitMode::PolarSlice, 4),
         (ChartKind::Radar, HitMode::PolarRadar, 4),

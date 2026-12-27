@@ -382,6 +382,8 @@ pub enum HitMode {
     CartesianX,
     /// `CartesianY` variant.
     CartesianY,
+    /// `Cartesian2D` variant — 2D Euclidean hit-testing over X-sorted buckets (Scatter).
+    Cartesian2D,
     /// `PolarSlice` variant.
     PolarSlice,
     /// `PolarRing` variant.

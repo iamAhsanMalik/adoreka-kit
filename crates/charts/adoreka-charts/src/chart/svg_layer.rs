@@ -8,10 +8,10 @@ use adoreka_charts_core::{Paint, SceneIr, SceneOp, TextKind};
 use dioxus::prelude::*;
 
 #[inline]
-fn scoped_paint(paint: &Paint, sid: &str) -> std::borrow::Cow<'static, str> {
+fn scoped_paint<'a>(paint: &'a Paint, sid: &str) -> std::borrow::Cow<'a, str> {
     match paint {
         Paint::Gradient(id) => std::borrow::Cow::Owned(format!("url(#dx-{sid}-{id})")),
-        other => std::borrow::Cow::Owned(other.as_svg().into_owned()),
+        other => other.as_svg(),
     }
 }
 

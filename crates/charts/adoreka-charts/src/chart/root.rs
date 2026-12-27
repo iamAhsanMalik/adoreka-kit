@@ -41,31 +41,7 @@ pub fn SyncGroup(#[props(default = true)] enabled: ReadSignal<bool>, children: E
 }
 
 #[cfg(all(target_arch = "wasm32", feature = "canvas"))]
-type RafClosureSlot = Rc<std::cell::RefCell<Option<wasm_bindgen::closure::Closure<dyn FnMut()>>>>;
-
-#[cfg(all(target_arch = "wasm32", feature = "canvas"))]
-struct ResizeObserverGuard {
-    observer: Option<web_sys::ResizeObserver>,
-    _cb: Option<wasm_bindgen::closure::Closure<dyn FnMut(js_sys::Array, web_sys::ResizeObserver)>>,
-    raf_id: Rc<std::cell::Cell<Option<i32>>>,
-    _raf_cb: RafClosureSlot,
-}
-
-#[cfg(all(target_arch = "wasm32", feature = "canvas"))]
-impl Drop for ResizeObserverGuard {
-    fn drop(&mut self) {
-        if let Some(obs) = self.observer.take() {
-            obs.disconnect();
-        }
-        if let Some(id) = self.raf_id.take()
-            && let Some(win) = web_sys::window()
-        {
-            let _ = win.cancel_animation_frame(id);
-        }
-        *self._raf_cb.borrow_mut() = None;
-        self._cb = None;
-    }
-}
+use crate::chart::resize_observer::{RafClosureSlot, ResizeObserverGuard};
 
 /// Pure decision helper distinguishing external controlled writes to `selected_bucket` from
 /// live-data updates so caller-driven selections never snap back to old labels.
@@ -370,12 +346,8 @@ pub fn Root(
             );
             if let Ok(obs) = web_sys::ResizeObserver::new(cb.as_ref().unchecked_ref()) {
                 obs.observe(&el);
-                *ro_effect.borrow_mut() = Some(ResizeObserverGuard {
-                    observer: Some(obs),
-                    _cb: Some(cb),
-                    raf_id,
-                    _raf_cb: raf_cb_slot,
-                });
+                *ro_effect.borrow_mut() =
+                    Some(ResizeObserverGuard::new(obs, cb, raf_id, raf_cb_slot));
             }
         });
         ro_holder

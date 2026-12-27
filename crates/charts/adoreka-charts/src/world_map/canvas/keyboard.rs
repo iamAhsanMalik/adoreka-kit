@@ -34,9 +34,9 @@ fn is_activate_key(key: &Key) -> bool {
 }
 
 // Handles all keyboard zoom, pan, callout stepping, activation, and Escape shortcuts in one pass.
-#[allow(clippy::too_many_lines, clippy::needless_pass_by_value)]
+#[allow(clippy::too_many_lines)]
 pub(super) fn handle_map_keydown(
-    evt: KeyboardEvent,
+    evt: &KeyboardEvent,
     mut ctx: WorldMapContext,
     mut active_idx: Signal<Option<usize>>,
 ) {
