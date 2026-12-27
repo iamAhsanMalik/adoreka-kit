@@ -42,7 +42,8 @@ pub(super) struct DataGridInnerProps<T: Clone + PartialEq + 'static> {
 
 impl<T: Clone + PartialEq + 'static> PartialEq for DataGridInnerProps<T> {
     fn eq(&self, other: &Self) -> bool {
-        self.selectable == other.selectable
+        std::ptr::fn_addr_eq(self.row_id, other.row_id)
+            && self.selectable == other.selectable
             && self.loading == other.loading
             && self.virtualize == other.virtualize
             && (self.row_height - other.row_height).abs() < f64::EPSILON
@@ -57,7 +58,7 @@ impl<T: Clone + PartialEq + 'static> PartialEq for DataGridInnerProps<T> {
             && self.loading_slot == other.loading_slot
             && self.footer == other.footer
             && self.toolbar == other.toolbar
-            && self.render_detail.is_some() == other.render_detail.is_some()
+            && self.render_detail == other.render_detail
             && self.search_placeholder == other.search_placeholder
             && self.empty_message == other.empty_message
     }
@@ -89,10 +90,23 @@ pub(super) fn DataGridInner<T: Clone + PartialEq + 'static>(
     let has_detail = props.render_detail.is_some();
     let leading_px = (if props.selectable { SELECT_COL_PX } else { 0.0 })
         + (if has_detail { EXPAND_COL_PX } else { 0.0 });
-    let pinned_offsets: Vec<Option<f64>> = visible_keys
-        .iter()
-        .map(|k| ctx.pinned_left_offset(&visible_keys, k.as_ref(), DEFAULT_PIN_COL_PX, leading_px))
-        .collect();
+    let pinned_offsets: Vec<Option<f64>> = {
+        let pinned = ctx.pinned_cols.read();
+        let widths = ctx.col_widths.read();
+        let mut offset = leading_px;
+        visible_keys
+            .iter()
+            .map(|k| {
+                if pinned.contains(k.as_ref()) {
+                    let cur = offset;
+                    offset += widths.get(k.as_ref()).copied().unwrap_or(DEFAULT_PIN_COL_PX);
+                    Some(cur)
+                } else {
+                    None
+                }
+            })
+            .collect()
+    };
     let has_aggregates = props.show_totals && visible_cols.iter().any(|c| c.aggregate.is_some());
     let selected_count = ctx.selected_count();
     let leading_cells = usize::from(props.selectable) + usize::from(has_detail);

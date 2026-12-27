@@ -100,6 +100,8 @@ impl<T: Clone + PartialEq + 'static> PartialEq for DataGridProps<T> {
     fn eq(&self, other: &Self) -> bool {
         Rc::ptr_eq(&self.rows, &other.rows)
             && self.columns == other.columns
+            && std::ptr::fn_addr_eq(self.row_id, other.row_id)
+            && crate::column::opt_fn_addr_eq(self.search_text, other.search_text)
             && self.page_size == other.page_size
             && self.density == other.density
             && self.selectable == other.selectable
@@ -117,7 +119,7 @@ impl<T: Clone + PartialEq + 'static> PartialEq for DataGridProps<T> {
             && self.loading_slot == other.loading_slot
             && self.footer == other.footer
             && self.toolbar == other.toolbar
-            && self.render_detail.is_some() == other.render_detail.is_some()
+            && self.render_detail == other.render_detail
             && self.search_placeholder == other.search_placeholder
             && self.empty_message == other.empty_message
             && self.remote_page == other.remote_page

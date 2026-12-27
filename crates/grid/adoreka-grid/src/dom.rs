@@ -1,6 +1,6 @@
 //! Browser-safe typed `web_sys` helpers (zero `document::eval`) and CSV encoding.
 
-use adoreka_grid_core::export::{ExportData, to_csv};
+use adoreka_grid_core::export::csv_field;
 use adoreka_grid_core::layout::GridLayout;
 
 /// Converts a boolean flag into a presence-style HTML `data-*` attribute value.
@@ -8,14 +8,26 @@ pub const fn data_flag(active: bool) -> Option<&'static str> {
     if active { Some("true") } else { None }
 }
 
-/// Encodes string headers and body rows into RFC 4180 CSV text.
+/// Encodes string headers and body rows into RFC 4180 CSV text without cloning `rows`.
 pub fn encode_csv(headers: &[&str], rows: &[Vec<String>]) -> String {
-    let data = ExportData {
-        headers: headers.iter().map(|h| (*h).to_string()).collect(),
-        rows: rows.to_vec(),
-        title: String::new(),
-    };
-    to_csv(&data)
+    let mut out = String::with_capacity((rows.len() + 1) * headers.len().max(1) * 12);
+    for (idx, h) in headers.iter().enumerate() {
+        if idx > 0 {
+            out.push(',');
+        }
+        out.push_str(&csv_field(h));
+    }
+    out.push('\n');
+    for row in rows {
+        for (idx, cell) in row.iter().enumerate() {
+            if idx > 0 {
+                out.push(',');
+            }
+            out.push_str(&csv_field(cell));
+        }
+        out.push('\n');
+    }
+    out
 }
 
 /// Focuses the active keyboard-navigated cell inside `#<grid_dom_id>`.
@@ -145,47 +157,36 @@ pub fn export_filtered_csv<T: Clone + PartialEq + 'static>(
 ) {
     use std::rc::Rc;
 
-    use adoreka_grid_core::LocalProvider;
     use dioxus::prelude::ReadableExt;
 
     use crate::column::GridColumn;
-    use crate::root::{build_grid_query, engine_columns};
 
     let cols = rows_ctx.columns.read();
     let visible: Vec<&GridColumn<T>> =
         cols.iter().filter(|c| !ctx.is_column_hidden(c.key.as_ref())).collect();
     let headers: Vec<&str> = visible.iter().map(|c| c.label.as_ref()).collect();
+    let project_row = |row: &T| -> Vec<String> {
+        visible
+            .iter()
+            .map(|c| {
+                if let Some(csv_fn) = c.csv {
+                    csv_fn(row)
+                } else if let Some(sk) = c.sort_key {
+                    sk(row)
+                } else if let Some(sn) = c.sort_num {
+                    sn(row).to_string()
+                } else {
+                    String::new()
+                }
+            })
+            .collect()
+    };
     let rows_rc = Rc::clone(&rows_ctx.rows.read());
-    let ecols = engine_columns(&cols);
-    let query = build_grid_query(
-        &cols,
-        &ctx.filters.read(),
-        *ctx.filter_combine.read(),
-        ctx.state.read().model(),
-        &ctx.extra_sorts.read(),
-    );
-    let indices = LocalProvider::new(Rc::clone(&rows_rc), &ecols)
-        .search_opt(rows_ctx.search_text)
-        .filtered_indices(&query);
-    let body: Vec<Vec<String>> = indices
-        .into_iter()
-        .map(|i| {
-            let row = &rows_rc[i];
-            visible
-                .iter()
-                .map(|c| {
-                    if let Some(csv_fn) = c.csv {
-                        csv_fn(row)
-                    } else if let Some(sk) = c.sort_key {
-                        sk(row)
-                    } else if let Some(sn) = c.sort_num {
-                        sn(row).to_string()
-                    } else {
-                        String::new()
-                    }
-                })
-                .collect()
-        })
-        .collect();
+    let indices_rc = Rc::clone(&rows_ctx.filtered_indices.read());
+    let body: Vec<Vec<String>> = if !indices_rc.is_empty() || *ctx.total.read() == 0 {
+        indices_rc.iter().filter_map(|&i| rows_rc.get(i)).map(project_row).collect()
+    } else {
+        rows_ctx.page.read().rows.iter().map(project_row).collect()
+    };
     download_csv(filename, &encode_csv(&headers, &body));
 }

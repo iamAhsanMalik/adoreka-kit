@@ -104,6 +104,7 @@ pub struct EditableCellProps {
 pub fn EditableCell(props: EditableCellProps) -> Element {
     let mut ctx = use_data_grid_context();
     let mut editing = use_signal(|| false);
+    let mut committed = use_signal(|| false);
     let mut draft = use_signal(|| props.value.clone());
     let mut validation_error = use_signal(|| None::<String>);
 
@@ -148,6 +149,7 @@ pub fn EditableCell(props: EditableCellProps) -> Element {
                 e.stop_propagation();
                 draft.set(seed_dbl.clone());
                 validation_error.set(None);
+                committed.set(false);
                 editing.set(true);
             },
             onkeydown: move |e: KeyboardEvent| {
@@ -156,6 +158,7 @@ pub fn EditableCell(props: EditableCellProps) -> Element {
                     e.stop_propagation();
                     draft.set(seed_key.clone());
                     validation_error.set(None);
+                    committed.set(false);
                     editing.set(true);
                 }
             },
@@ -176,6 +179,9 @@ pub fn EditableCell(props: EditableCellProps) -> Element {
                         match e.key() {
                             Key::Named(NamedKey::Enter) => {
                                 e.prevent_default();
+                                if *committed.peek() {
+                                    return;
+                                }
                                 let next = draft.read().clone();
                                 if let Some(v) = validate_enter
                                     && let Err(msg) = v.call(next.clone())
@@ -183,6 +189,7 @@ pub fn EditableCell(props: EditableCellProps) -> Element {
                                     validation_error.set(Some(msg));
                                     return;
                                 }
+                                committed.set(true);
                                 validation_error.set(None);
                                 editing.set(false);
                                 if next != orig_enter {
@@ -191,6 +198,7 @@ pub fn EditableCell(props: EditableCellProps) -> Element {
                             }
                             Key::Named(NamedKey::Escape) => {
                                 e.prevent_default();
+                                committed.set(true);
                                 validation_error.set(None);
                                 editing.set(false);
                             }
@@ -198,7 +206,7 @@ pub fn EditableCell(props: EditableCellProps) -> Element {
                         }
                     },
                     onblur: move |_| {
-                        if *editing.read() {
+                        if *editing.read() && !*committed.peek() {
                             let next = draft.read().clone();
                             if let Some(v) = validate_blur
                                 && let Err(msg) = v.call(next.clone())
@@ -206,6 +214,7 @@ pub fn EditableCell(props: EditableCellProps) -> Element {
                                 validation_error.set(Some(msg));
                                 return;
                             }
+                            committed.set(true);
                             validation_error.set(None);
                             editing.set(false);
                             if next != orig_blur {

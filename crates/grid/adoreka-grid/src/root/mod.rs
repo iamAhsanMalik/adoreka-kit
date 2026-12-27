@@ -64,6 +64,8 @@ impl<T: Clone + PartialEq + 'static> PartialEq for RootProps<T> {
     fn eq(&self, other: &Self) -> bool {
         Rc::ptr_eq(&self.rows, &other.rows)
             && self.columns == other.columns
+            && std::ptr::fn_addr_eq(self.row_id, other.row_id)
+            && crate::column::opt_fn_addr_eq(self.search_text, other.search_text)
             && self.page_size == other.page_size
             && self.density == other.density
             && self.selectable == other.selectable

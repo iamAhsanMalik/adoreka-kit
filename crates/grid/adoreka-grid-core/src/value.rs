@@ -60,8 +60,8 @@ impl CellValue {
             (Self::Empty, Self::Empty) => Ordering::Equal,
             (Self::Bool(a), Self::Bool(b)) => a.cmp(b),
             (Self::Int(a), Self::Int(b)) => a.cmp(b),
-            (Self::Int(a), Self::Number(b)) => cmp_f64(*a as f64, *b),
-            (Self::Number(a), Self::Int(b)) => cmp_f64(*a, *b as f64),
+            (Self::Int(a), Self::Number(b)) => cmp_i64_f64(*a, *b),
+            (Self::Number(a), Self::Int(b)) => cmp_i64_f64(*b, *a).reverse(),
             (Self::Number(a), Self::Number(b)) => cmp_f64(*a, *b),
             (Self::Text(a), Self::Text(b)) => cmp_ignore_case(a, b),
             _ => self.rank().cmp(&other.rank()),
@@ -69,13 +69,50 @@ impl CellValue {
     }
 }
 
-/// Total floating-point comparison treating `NaN` as equal to `NaN` and greater than all numbers.
+/// Exact comparison between an `i64` and an `f64` without lossy `i64 as f64` rounding.
+///
+/// Treats `-0.0 == 0.0` and sorts `NaN` strictly greater than all integers (matching [`cmp_f64`]).
+pub(crate) fn cmp_i64_f64(i: i64, f: f64) -> Ordering {
+    const MIN_I64_F64: f64 = -9_223_372_036_854_775_808.0; // -2^63 (exact in f64)
+    const MAX_I64_EXCL_F64: f64 = 9_223_372_036_854_775_808.0; // +2^63 (exact in f64)
+
+    if f.is_nan() {
+        return Ordering::Less;
+    }
+    if f < MIN_I64_F64 {
+        return Ordering::Greater;
+    }
+    if f >= MAX_I64_EXCL_F64 {
+        return Ordering::Less;
+    }
+    let trunc = f.trunc() as i64;
+    match i.cmp(&trunc) {
+        Ordering::Equal => {
+            let frac = f.fract();
+            if frac > 0.0 {
+                Ordering::Less
+            } else if frac < 0.0 {
+                Ordering::Greater
+            } else {
+                Ordering::Equal
+            }
+        }
+        ord => ord,
+    }
+}
+
+/// Total floating-point comparison treating `-0.0 == 0.0` and `NaN` as equal to `NaN`
+/// and greater than all finite/infinite numbers.
 pub(crate) fn cmp_f64(a: f64, b: f64) -> Ordering {
     match (a.is_nan(), b.is_nan()) {
         (true, true) => Ordering::Equal,
         (true, false) => Ordering::Greater,
         (false, true) => Ordering::Less,
-        (false, false) => a.total_cmp(&b),
+        (false, false) => {
+            let a_norm = if a == 0.0 { 0.0 } else { a };
+            let b_norm = if b == 0.0 { 0.0 } else { b };
+            a_norm.total_cmp(&b_norm)
+        }
     }
 }
 
