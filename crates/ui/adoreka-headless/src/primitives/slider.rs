@@ -3,7 +3,7 @@
 use dioxus::prelude::keyboard_types::{Key, NamedKey};
 use dioxus::prelude::*;
 
-use crate::core::{Orientation, data_flag, use_controlled};
+use crate::core::{Orientation, data_flag, dom, use_controlled, use_unique_id};
 
 #[derive(Clone, Copy)]
 struct SliderCtx {
@@ -11,6 +11,8 @@ struct SliderCtx {
     set_value: Callback<f64>,
     range: Signal<Option<(f64, f64)>>,
     on_range_change: Callback<(f64, f64)>,
+    track_id: Signal<String>,
+    dragging: Signal<bool>,
     min: f64,
     max: f64,
     step: f64,
@@ -19,6 +21,24 @@ struct SliderCtx {
 }
 
 impl SliderCtx {
+    fn normalize(min: f64, max: f64, step: f64) -> (f64, f64, f64) {
+        let lo = if min.is_finite() { min } else { 0.0 };
+        let hi = if max.is_finite() && max > lo { max } else { lo + 100.0 };
+        let st = if step.is_finite() && step > 0.0 { step } else { 1.0 };
+        (lo, hi, st)
+    }
+
+    fn update_value(&mut self, index: usize, clamped: f64) {
+        let current_range = *self.range.peek();
+        if let Some((lo, hi)) = current_range {
+            let pair = if index == 0 { (clamped.min(hi), hi) } else { (lo, clamped.max(lo)) };
+            self.range.set(Some(pair));
+            self.on_range_change.call(pair);
+        } else {
+            self.set_value.call(clamped);
+        }
+    }
+
     fn clamp(&self, v: f64) -> f64 {
         if v.is_finite() { v.clamp(self.min, self.max) } else { self.min }
     }
@@ -26,6 +46,26 @@ impl SliderCtx {
     fn pct(&self, v: f64) -> f64 {
         let span = self.max - self.min;
         if span <= 0.0 { 0.0 } else { ((v - self.min) / span).clamp(0.0, 1.0) * 100.0 }
+    }
+
+    fn set_from_client(&mut self, client_x: f64, client_y: f64) {
+        let Some((left, top, width, height)) = dom::get_element_rect(&self.track_id.peek()) else {
+            return;
+        };
+        let ratio = if self.horizontal && width > 0.0 {
+            ((client_x - left) / width).clamp(0.0, 1.0)
+        } else if !self.horizontal && height > 0.0 {
+            (1.0 - (client_y - top) / height).clamp(0.0, 1.0)
+        } else {
+            return;
+        };
+        let raw = self.min + ratio * (self.max - self.min);
+        let snapped = self.clamp(((raw - self.min) / self.step).round() * self.step + self.min);
+        let idx = self
+            .range
+            .peek()
+            .map_or(0, |(lo, hi)| usize::from((snapped - lo).abs() > (snapped - hi).abs()));
+        self.update_value(idx, snapped);
     }
 }
 
@@ -65,18 +105,20 @@ pub struct RootProps {
 /// Single-value slider container.
 #[component]
 pub fn Root(props: RootProps) -> Element {
-    let min = if props.min.is_finite() { props.min } else { 0.0 };
-    let max = if props.max.is_finite() && props.max > min { props.max } else { min + 100.0 };
-    let step = if props.step.is_finite() && props.step > 0.0 { props.step } else { 1.0 };
+    let (min, max, step) = SliderCtx::normalize(props.min, props.max, props.step);
     let (value, set_value) =
         use_controlled(props.value, props.default_value.clamp(min, max), props.on_value_change);
     let range = use_signal(|| None::<(f64, f64)>);
+    let track_id = use_unique_id();
+    let dragging = use_signal(|| false);
 
     use_context_provider(|| SliderCtx {
         value,
         set_value,
         range,
         on_range_change: Callback::default(),
+        track_id,
+        dragging,
         min,
         max,
         step,
@@ -131,20 +173,22 @@ pub struct RangeProps {
 /// Dual-thumb range slider container.
 #[component]
 pub fn Range(props: RangeProps) -> Element {
-    let min = if props.min.is_finite() { props.min } else { 0.0 };
-    let max = if props.max.is_finite() && props.max > min { props.max } else { min + 100.0 };
-    let step = if props.step.is_finite() && props.step > 0.0 { props.step } else { 1.0 };
+    let (min, max, step) = SliderCtx::normalize(props.min, props.max, props.step);
     let lo = props.default_value.0.clamp(min, max);
     let hi = props.default_value.1.clamp(lo, max);
     let (value, set_value) =
         use_controlled(ReadSignal::new(use_signal(|| None)), lo, Callback::default());
     let range = use_signal(|| Some((lo, hi)));
+    let track_id = use_unique_id();
+    let dragging = use_signal(|| false);
 
     use_context_provider(|| SliderCtx {
         value,
         set_value,
         range,
         on_range_change: props.on_value_change,
+        track_id,
+        dragging,
         min,
         max,
         step,
@@ -178,12 +222,29 @@ pub struct TrackProps {
 /// Slider rail element wrapping [`Indicator`] and [`Thumb`].
 #[component]
 pub fn Track(props: TrackProps) -> Element {
-    let ctx = use_context::<SliderCtx>();
+    let mut ctx = use_context::<SliderCtx>();
     let orientation = if ctx.horizontal { "horizontal" } else { "vertical" };
+    let tid = ctx.track_id.read().clone();
     rsx! {
         div {
+            id: "{tid}",
             "data-slot": "slider-track",
             "data-orientation": orientation,
+            onpointerdown: move |evt: PointerEvent| {
+                if !(ctx.disabled)() {
+                    ctx.dragging.set(true);
+                    let c = evt.client_coordinates();
+                    ctx.set_from_client(c.x, c.y);
+                }
+            },
+            onpointermove: move |evt: PointerEvent| {
+                if *ctx.dragging.peek() && !(ctx.disabled)() {
+                    let c = evt.client_coordinates();
+                    ctx.set_from_client(c.x, c.y);
+                }
+            },
+            onpointerup: move |_| ctx.dragging.set(false),
+            onpointercancel: move |_| ctx.dragging.set(false),
             ..props.attributes,
             {props.children}
         }
@@ -242,13 +303,8 @@ pub fn Thumb(props: ThumbProps) -> Element {
     let mut ctx = use_context::<SliderCtx>();
     let is_disabled = (ctx.disabled)();
     let current = match *ctx.range.read() {
-        Some((lo, hi)) => {
-            if props.index == 0 {
-                lo
-            } else {
-                hi
-            }
-        }
+        Some((lo, _)) if props.index == 0 => lo,
+        Some((_, hi)) => hi,
         None => (ctx.value)(),
     };
     let orientation = if ctx.horizontal { "horizontal" } else { "vertical" };
@@ -269,9 +325,7 @@ pub fn Thumb(props: ThumbProps) -> Element {
             "data-slot": "slider-thumb",
             style: "{pos_style}",
             onkeydown: move |evt: KeyboardEvent| {
-                if is_disabled {
-                    return;
-                }
+                if is_disabled { return; }
                 let big = ctx.step * 10.0;
                 let next_opt = match evt.key() {
                     Key::Named(NamedKey::ArrowRight | NamedKey::ArrowUp) => Some(current + ctx.step),
@@ -284,19 +338,7 @@ pub fn Thumb(props: ThumbProps) -> Element {
                 };
                 if let Some(raw) = next_opt {
                     evt.prevent_default();
-                    let clamped = ctx.clamp(raw);
-                    let current_range = *ctx.range.read();
-                    if let Some((lo, hi)) = current_range {
-                        let pair = if props.index == 0 {
-                            (clamped.min(hi), hi)
-                        } else {
-                            (lo, clamped.max(lo))
-                        };
-                        ctx.range.set(Some(pair));
-                        ctx.on_range_change.call(pair);
-                    } else {
-                        ctx.set_value.call(clamped);
-                    }
+                    ctx.update_value(props.index, ctx.clamp(raw));
                 }
             },
             ..props.attributes,

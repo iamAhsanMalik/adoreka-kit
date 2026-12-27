@@ -54,4 +54,21 @@ pub(crate) fn check_image_complete(_id: &str, _expected_src: &str) -> ImageLoadS
     ImageLoadStatus::Unsupported
 }
 
+pub(crate) fn add_document_drag_drop_listener(
+    _on_drop: impl FnMut() + 'static,
+    _on_end: impl FnMut() + 'static,
+) -> Option<ListenerGroup> {
+    None
+}
+
 pub(crate) fn focus_element_by_id(_id: &str) {}
+
+pub(crate) fn get_element_rect(_id: &str) -> Option<(f64, f64, f64, f64)> {
+    None
+}
+
+pub(crate) fn get_scroll_top(_id: &str) -> Option<f64> {
+    None
+}
+
+pub(crate) fn schedule_timeout(_ms: u32, _on_fire: impl FnOnce() + 'static) {}

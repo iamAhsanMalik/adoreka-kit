@@ -35,10 +35,12 @@ test.describe("Upstream 32-primitive WAI-ARIA & keyboard parity (#/harness)", ()
     await input.fill("hello");
     await expect(input).toHaveValue("hello");
 
-    // Radio group
+    // Radio group: real DOM focus + auto-select on ArrowDown
     const radios = page.getByTestId("harness-radio-group").getByRole("radio");
     await expect(radios.first()).toHaveAttribute("aria-checked", "true");
-    await radios.nth(1).click();
+    await radios.first().focus();
+    await page.keyboard.press("ArrowDown");
+    await expect(radios.nth(1)).toBeFocused();
     await expect(radios.nth(1)).toHaveAttribute("aria-checked", "true");
 
     // Slider
@@ -50,9 +52,13 @@ test.describe("Upstream 32-primitive WAI-ARIA & keyboard parity (#/harness)", ()
     await sw.click();
     await expect(sw).toHaveAttribute("aria-checked", "true");
 
-    // Tabs
+    // Tabs: roving DOM focus via ArrowRight + click activation
     const tabs = page.getByTestId("harness-tabs");
+    const tab1 = tabs.getByRole("tab", { name: "Tab 1" });
     const tab2 = tabs.getByRole("tab", { name: "Tab 2" });
+    await tab1.focus();
+    await page.keyboard.press("ArrowRight");
+    await expect(tab2).toBeFocused();
     await tab2.click();
     await expect(tab2).toHaveAttribute("aria-selected", "true");
     await expect(tabs.getByText("Second panel")).toBeVisible();
@@ -67,8 +73,12 @@ test.describe("Upstream 32-primitive WAI-ARIA & keyboard parity (#/harness)", ()
     await tg.click();
     await expect(tg).toHaveAttribute("aria-pressed", "true");
 
-    // Toolbar
+    // Toolbar: real roving DOM focus via ArrowRight
+    const toolbarBtns = page.getByTestId("harness-toolbar").getByRole("toolbar").locator("button");
     await expect(page.getByTestId("harness-toolbar").getByRole("toolbar")).toBeVisible();
+    await toolbarBtns.first().focus();
+    await page.keyboard.press("ArrowRight");
+    await expect(toolbarBtns.nth(1)).toBeFocused();
   });
 
   test("calendar, color picker, combobox, select, and tag group", async ({ page }) => {
@@ -76,8 +86,10 @@ test.describe("Upstream 32-primitive WAI-ARIA & keyboard parity (#/harness)", ()
     await expect(page.getByTestId("harness-color-picker").locator('[data-slot="color-swatch"]')).toBeVisible();
 
     const combo = page.getByTestId("harness-combobox").getByRole("combobox");
-    await combo.click();
-    await expect(combo).toBeVisible();
+    await combo.fill("Dio");
+    await expect(page.getByTestId("harness-combobox").getByRole("option", { name: "Dioxus" })).toBeVisible();
+    await combo.press("Enter");
+    await expect(page.getByTestId("harness-combobox").getByRole("listbox")).toBeHidden();
 
     const selectTrigger = page.getByTestId("harness-select").locator("button").first();
     await selectTrigger.click();
@@ -93,11 +105,15 @@ test.describe("Upstream 32-primitive WAI-ARIA & keyboard parity (#/harness)", ()
     await page.keyboard.press("Escape");
     await expect(page.getByRole("alertdialog")).toBeHidden();
 
-    // Dialog
+    // Dialog: focus stays trapped on Tab, closes on Escape
     await page.getByTestId("harness-dialog").getByRole("button", { name: "Open Dialog" }).click();
-    await expect(page.getByRole("dialog", { name: "Settings Dialog" })).toBeVisible();
+    const dlg = page.getByRole("dialog", { name: "Settings Dialog" });
+    await expect(dlg).toBeVisible();
+    await page.keyboard.press("Tab");
+    const focusInsideDialog = await dlg.evaluate((el) => el.contains(document.activeElement));
+    expect(focusInsideDialog).toBe(true);
     await page.keyboard.press("Escape");
-    await expect(page.getByRole("dialog", { name: "Settings Dialog" })).toBeHidden();
+    await expect(dlg).toBeHidden();
 
     // Drawer / Sheet
     await page.getByTestId("harness-drawer").getByRole("button", { name: "Open Sheet" }).click();
@@ -129,9 +145,15 @@ test.describe("Upstream 32-primitive WAI-ARIA & keyboard parity (#/harness)", ()
     await expect(page.getByTestId("harness-navbar")).toBeVisible();
     await expect(page.getByTestId("harness-sidebar").getByRole("navigation")).toBeVisible();
 
-    // Toast, DnD List & Virtual List
+    // Toast, DnD List & Virtual List (with live scroll windowing)
     await expect(page.getByTestId("harness-toast").getByText("Changes persisted.")).toBeVisible();
     await expect(page.getByTestId("harness-dnd-list").getByText("Alpha")).toBeVisible();
-    await expect(page.getByTestId("harness-virtual-list").getByText("Virtual Row 0")).toBeVisible();
+    const vlist = page.getByTestId("harness-virtual-list").locator('[data-slot="virtual-list"]');
+    await expect(vlist.getByText("Virtual Row 0")).toBeVisible();
+    await vlist.evaluate((el) => {
+      el.scrollTop = 400;
+      el.dispatchEvent(new Event("scroll"));
+    });
+    await expect(vlist.getByText("Virtual Row 10")).toBeVisible();
   });
 });

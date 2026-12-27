@@ -2,6 +2,8 @@
 
 use dioxus::prelude::*;
 
+use crate::core::{dom, use_unique_id};
+
 /// Computes `(start, end, top_spacer_px, bottom_spacer_px)` for a fixed-height virtual list.
 pub fn virtual_range(
     total: usize,
@@ -48,6 +50,7 @@ pub struct RootProps {
 /// Scrollable virtual list container rendering only the visible window plus overscan spacers.
 #[component]
 pub fn Root(props: RootProps) -> Element {
+    let list_id = use_unique_id();
     let mut scroll_top = use_signal(|| 0.0f64);
     let (start, end, top_px, bottom_px) = virtual_range(
         props.total_items,
@@ -56,14 +59,20 @@ pub fn Root(props: RootProps) -> Element {
         *scroll_top.read(),
         props.overscan,
     );
-    let _ = &mut scroll_top;
+    let lid = list_id.read().clone();
 
     rsx! {
         div {
+            id: "{lid}",
             role: "list",
             tabindex: "0",
             "data-slot": "virtual-list",
             style: "overflow-y: auto; height: {props.viewport_height}px;",
+            onscroll: move |_| {
+                if let Some(top) = dom::get_scroll_top(&list_id.peek()) {
+                    scroll_top.set(top);
+                }
+            },
             ..props.attributes,
             div { aria_hidden: "true", style: "height: {top_px}px;" }
             for idx in start..end {
