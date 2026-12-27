@@ -112,6 +112,30 @@ jobs:
           cargo check -p adoreka-kit --no-default-features
           cargo check -p adoreka-kit --all-features
 
+  external-consumer:
+    name: External Consumer Check (no patch)
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: dtolnay/rust-toolchain@1.98.1
+      - uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+      - name: Check full feature set from external crate without workspace patches
+        run: |
+          mkdir -p /tmp/adoreka-consumer/src
+          cat > /tmp/adoreka-consumer/Cargo.toml <<EOF
+          [package]
+          name = "adoreka-consumer"
+          version = "0.1.0"
+          edition = "2024"
+
+          [dependencies]
+          dioxus = { version = "=0.8.0-alpha.4", default-features = false, features = ["html", "hooks", "signals", "macro"] }
+          adoreka-kit = { path = "${GITHUB_WORKSPACE}", features = ["full"] }
+          EOF
+          printf 'pub fn check() {}\n' > /tmp/adoreka-consumer/src/lib.rs
+          cargo check --manifest-path /tmp/adoreka-consumer/Cargo.toml
+
   supply-chain:
     name: Supply Chain (cargo-deny)
     runs-on: ubuntu-latest

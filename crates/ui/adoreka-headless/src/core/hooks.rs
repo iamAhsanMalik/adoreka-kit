@@ -199,7 +199,7 @@ impl AnimatedOpen {
     }
 }
 
-/// Defers unmounting until active CSS animations complete after `open` transitions to `false`.
+/// Defers unmounting until exit completes after `open` transitions to `false`.
 pub fn use_animated_open(open: impl Readable<Target = bool> + Copy + 'static) -> AnimatedOpen {
     let mut show_in_dom = use_signal(|| open.cloned());
     let mut mounted: Signal<Option<Rc<MountedData>>> = use_signal(|| None);
@@ -213,11 +213,9 @@ pub fn use_animated_open(open: impl Readable<Target = bool> + Copy + 'static) ->
         if open.cloned() {
             show_in_dom.set(true);
         } else if *show_in_dom.peek() {
-            let element = mounted.peek().clone();
+            // Avoids unreleased `MountedData::await_all_animations` so external crates.io
+            // `dioxus = "=0.8.0-alpha.4"` consumers compile without `[patch.crates-io]`.
             spawn(async move {
-                if let Some(el) = element {
-                    let _ = el.await_all_animations().await;
-                }
                 if !open.cloned() && generation() == current_gen {
                     show_in_dom.set(false);
                     mounted.set(None);

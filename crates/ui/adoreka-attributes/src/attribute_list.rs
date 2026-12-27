@@ -7,17 +7,17 @@ use syn::parse::{Parse, ParseStream};
 use syn::{Expr, Ident, Token, braced};
 
 /// Parsed list of RSX attributes and spread expressions.
-pub struct AttributeList {
+pub(crate) struct AttributeList {
     /// Regular key/value, shorthand, or event-handler attributes.
-    pub attributes: Vec<Attribute>,
+    pub(crate) attributes: Vec<Attribute>,
     /// Spread expressions such as `..existing_attrs`.
-    pub spreads: Vec<SpreadExpr>,
+    pub(crate) spreads: Vec<SpreadExpr>,
 }
 
 /// A spread expression (`..expr`) included in [`AttributeList`].
-pub struct SpreadExpr {
+pub(crate) struct SpreadExpr {
     /// Expression yielding an iterator of attributes.
-    pub expr: Expr,
+    pub(crate) expr: Expr,
 }
 
 impl Parse for AttributeList {
@@ -38,7 +38,9 @@ impl Parse for AttributeList {
             if content.peek(Token![..]) {
                 let _dots = content.parse::<Token![..]>()?;
                 let expr = content.parse::<Expr>()?;
-                let _ = content.parse::<Token![,]>();
+                if !content.is_empty() {
+                    let _ = content.parse::<Token![,]>()?;
+                }
                 spreads.push(SpreadExpr { expr });
                 continue;
             }
@@ -77,9 +79,10 @@ impl ToTokens for AttributeList {
             })
             .collect();
 
+        let capacity = self.attributes.len() + self.spreads.len();
         tokens.extend(quote! {
             {
-                let mut __attrs: Vec<_> = Vec::new();
+                let mut __attrs: Vec<_> = Vec::with_capacity(#capacity);
                 #( #attr_tokens )*
                 #( #spread_tokens )*
                 __attrs

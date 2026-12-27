@@ -61,13 +61,13 @@ pub struct PortalInProps {
 pub fn PortalIn(props: PortalInProps) -> Element {
     let portal_id = props.portal.0;
     let children = props.children.clone();
-    use_effect(move || {
+    use_effect(use_reactive!(|(portal_id, children)| {
         if let Some(mut slot) = try_use_context::<PortalCtx>()
             .and_then(|ctx| ctx.portals.peek().get(&portal_id).copied())
         {
             slot.set(children.clone());
         }
-    });
+    }));
     use_drop(move || {
         if let Some(mut slot) = try_consume_context::<PortalCtx>()
             .and_then(|ctx| ctx.portals.peek().get(&portal_id).copied())
