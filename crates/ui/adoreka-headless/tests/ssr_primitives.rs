@@ -48,12 +48,12 @@ fn merge_attributes_deduplicates_empty_classes() {
 }
 
 #[test]
-fn merge_attributes_last_writer_wins_for_style() {
+fn merge_attributes_concatenates_style() {
     let merged = merge_attributes(vec![
         vec![attr("style", "color: red")],
         vec![attr("style", "background: blue")],
     ]);
-    assert_eq!(find_attr(&merged, "style"), Some("background: blue"));
+    assert_eq!(find_attr(&merged, "style"), Some("color: red; background: blue"));
 }
 
 #[test]

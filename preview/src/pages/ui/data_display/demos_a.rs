@@ -10,14 +10,14 @@ const AVATAR_SVG: &str = "data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/200
 pub fn render_avatar(_s: bool) -> Element {
     rsx! {
         div { style: "display: flex; align-items: center; gap: 1rem; flex-wrap: wrap;",
-            avatar::Root {
+            avatar::Root { aria_label: "Adoreka Kit user avatar",
                 avatar::Image { src: AVATAR_SVG.to_owned(), alt: "Adoreka Kit user avatar".to_owned() }
                 avatar::Fallback { "AK" }
             }
-            avatar::Root {
+            avatar::Root { aria_label: "Muhammad Ahsan avatar",
                 avatar::Fallback { "MA" }
             }
-            avatar::Root {
+            avatar::Root { aria_label: "Dioxus user avatar",
                 avatar::Fallback { "DX" }
             }
         }

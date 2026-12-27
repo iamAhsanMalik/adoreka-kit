@@ -22,6 +22,7 @@ pub(crate) fn fallback_label<T: 'static>(val: &T) -> Option<String> {
 pub(crate) struct ComboboxBaseCtx {
     pub open: Memo<bool>,
     pub set_open: Callback<bool>,
+    pub disabled: ReadSignal<bool>,
     pub query: Signal<String>,
     pub roving: RovingState,
     pub input_id: Signal<String>,

@@ -1,7 +1,24 @@
 //! Browser `wasm32` RAII focus trap helper for [`super::dom_web`].
 
+use std::cell::RefCell;
+use std::sync::atomic::{AtomicUsize, Ordering};
+
 use wasm_bindgen::JsCast;
 use web_sys::{Element, HtmlAnchorElement, HtmlElement, HtmlInputElement, KeyboardEvent, Node};
+
+thread_local! {
+    static FOCUS_TRAP_STACK: RefCell<Vec<usize>> = const { RefCell::new(Vec::new()) };
+}
+
+fn next_trap_id() -> usize {
+    static NEXT_TRAP_ID: AtomicUsize = AtomicUsize::new(1);
+    NEXT_TRAP_ID.fetch_add(1, Ordering::Relaxed)
+}
+
+fn is_top_trap(trap_id: usize) -> bool {
+    FOCUS_TRAP_STACK
+        .with(|stack| stack.try_borrow().ok().and_then(|v| v.last().copied()) == Some(trap_id))
+}
 
 use super::{EventListenerGuard, document, window};
 
@@ -51,8 +68,9 @@ fn focus_first_or_container(container: &Element) {
     }
 }
 
-/// Pure-Rust RAII focus trap restoring focus to the prior element on drop.
+/// Pure-Rust LIFO RAII focus trap restoring focus to the prior element on drop.
 pub(crate) struct FocusTrapGuard {
+    trap_id: usize,
     restore_focus: Option<HtmlElement>,
     _guards: Vec<EventListenerGuard>,
 }
@@ -62,11 +80,20 @@ impl FocusTrapGuard {
         let doc = document()?;
         let container = doc.get_element_by_id(container_id)?;
         let restore_focus = doc.active_element().and_then(|el| el.dyn_into::<HtmlElement>().ok());
+        let trap_id = next_trap_id();
+        FOCUS_TRAP_STACK.with(|stack| {
+            if let Ok(mut list) = stack.try_borrow_mut() {
+                list.push(trap_id);
+            }
+        });
         focus_first_or_container(&container);
         let mut guards = Vec::new();
         let (c_key, d_key) = (container.clone(), doc.clone());
         if let Some(g) =
             EventListenerGuard::new(container.clone().into(), "keydown", false, None, move |evt| {
+                if !is_top_trap(trap_id) {
+                    return;
+                }
                 let Ok(kb) = evt.dyn_into::<KeyboardEvent>() else { return };
                 if kb.key() != "Tab" {
                     return;
@@ -97,6 +124,9 @@ impl FocusTrapGuard {
         }
         let c_focus = container;
         if let Some(g) = EventListenerGuard::new(doc.into(), "focusin", true, None, move |evt| {
+            if !is_top_trap(trap_id) {
+                return;
+            }
             let target = evt.target().and_then(|t| t.dyn_into::<Node>().ok());
             if !c_focus.contains(target.as_ref()) {
                 focus_first_or_container(&c_focus);
@@ -104,13 +134,20 @@ impl FocusTrapGuard {
         }) {
             guards.push(g);
         }
-        Some(Self { restore_focus, _guards: guards })
+        Some(Self { trap_id, restore_focus, _guards: guards })
     }
 }
 
 impl Drop for FocusTrapGuard {
     fn drop(&mut self) {
-        if let Some(el) = self.restore_focus.take()
+        let was_top = is_top_trap(self.trap_id);
+        FOCUS_TRAP_STACK.with(|stack| {
+            if let Ok(mut list) = stack.try_borrow_mut() {
+                list.retain(|&id| id != self.trap_id);
+            }
+        });
+        if was_top
+            && let Some(el) = self.restore_focus.take()
             && el.is_connected()
         {
             let _ = el.focus();

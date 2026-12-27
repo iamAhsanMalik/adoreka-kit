@@ -3,7 +3,7 @@
 use dioxus::prelude::keyboard_types::{Key, NamedKey};
 use dioxus::prelude::*;
 
-use crate::core::{data_flag, use_controlled};
+use crate::core::{aria_bool, data_flag, use_controlled};
 
 #[derive(Clone, Copy)]
 struct NumberFieldCtx {
@@ -114,7 +114,16 @@ pub struct GroupProps {
 /// Visual/semantic grouping container (`role="group"`).
 #[component]
 pub fn Group(props: GroupProps) -> Element {
-    rsx! { div { role: "group", "data-slot": "number-field-group", ..props.attributes, {props.children} } }
+    let ctx = use_context::<NumberFieldCtx>();
+    rsx! {
+        div {
+            role: "group",
+            "data-slot": "number-field-group",
+            "data-disabled": data_flag((ctx.disabled)()),
+            ..props.attributes,
+            {props.children}
+        }
+    }
 }
 
 /// Props for [`Input`].
@@ -148,12 +157,18 @@ pub fn Input(props: InputProps) -> Element {
             disabled: is_disabled,
             value: "{cur}",
             "data-slot": "number-field-input",
+            "data-disabled": data_flag(is_disabled),
             oninput: move |evt| {
-                if let Ok(parsed) = evt.value().trim().parse::<f64>() {
+                if !(ctx.disabled)()
+                    && let Ok(parsed) = evt.value().trim().parse::<f64>()
+                {
                     ctx.set_value.call(ctx.clamp(parsed));
                 }
             },
             onkeydown: move |evt: KeyboardEvent| {
+                if (ctx.disabled)() {
+                    return;
+                }
                 let (lo, hi, step) = (*ctx.min.peek(), *ctx.max.peek(), *ctx.step.peek());
                 match evt.key() {
                     Key::Named(NamedKey::ArrowUp) => {
@@ -213,7 +228,9 @@ pub fn Increment(props: IncrementProps) -> Element {
             r#type: "button",
             aria_label: "{props.aria_label}",
             disabled: is_disabled,
+            aria_disabled: aria_bool(is_disabled),
             "data-slot": "number-field-increment",
+            "data-disabled": data_flag(is_disabled),
             onclick: move |_| ctx.adjust(*ctx.step.peek()),
             ..props.attributes,
             {props.children}
@@ -246,7 +263,9 @@ pub fn Decrement(props: DecrementProps) -> Element {
             r#type: "button",
             aria_label: "{props.aria_label}",
             disabled: is_disabled,
+            aria_disabled: aria_bool(is_disabled),
             "data-slot": "number-field-decrement",
+            "data-disabled": data_flag(is_disabled),
             onclick: move |_| ctx.adjust(-*ctx.step.peek()),
             ..props.attributes,
             {props.children}

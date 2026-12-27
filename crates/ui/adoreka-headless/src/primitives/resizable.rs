@@ -59,11 +59,10 @@ pub struct GroupProps {
 /// Top-level resizable split container.
 #[component]
 pub fn Group(props: GroupProps) -> Element {
-    let min_pct = props.min_size.clamp(0.0, 100.0);
-    let max_pct = props.max_size.clamp(min_pct, 100.0);
+    let (min_pct, max_pct) = normalize_bounds(props.min_size, props.max_size);
     let group_id = use_unique_id();
     let mut dragging = use_signal(|| false);
-    let mut size_pct = use_signal(|| props.default_size.clamp(min_pct, max_pct));
+    let mut size_pct = use_signal(|| clamp_pct(props.default_size, min_pct, max_pct));
     use_context_provider(|| ResizableCtx {
         orientation: props.orientation,
         dragging,
@@ -89,7 +88,7 @@ pub fn Group(props: GroupProps) -> Element {
                         Orientation::Vertical if height > 0.0 => (c.y - top) / height * 100.0,
                         _ => return,
                     };
-                    size_pct.set(pct.clamp(min_pct, max_pct));
+                    size_pct.set(clamp_pct(pct, min_pct, max_pct));
                 }
             },
             onpointerup: move |_| dragging.set(false),
@@ -165,16 +164,28 @@ pub fn Handle(props: HandleProps) -> Element {
                 ctx.dragging.set(true);
             },
             onkeydown: move |evt: KeyboardEvent| {
+                let step = if props.step.is_finite() { props.step } else { 0.0 };
                 let delta = match evt.key() {
-                    Key::Named(NamedKey::ArrowRight | NamedKey::ArrowDown) => props.step,
-                    Key::Named(NamedKey::ArrowLeft | NamedKey::ArrowUp) => -props.step,
+                    Key::Named(NamedKey::ArrowRight | NamedKey::ArrowDown) => step,
+                    Key::Named(NamedKey::ArrowLeft | NamedKey::ArrowUp) => -step,
                     _ => return,
                 };
                 evt.prevent_default();
                 let cur = *ctx.size_pct.read();
-                ctx.size_pct.set((cur + delta).clamp(ctx.min_pct, ctx.max_pct));
+                ctx.size_pct.set(clamp_pct(cur + delta, ctx.min_pct, ctx.max_pct));
             },
             ..props.attributes,
         }
     }
+}
+
+fn normalize_bounds(min_size: f64, max_size: f64) -> (f64, f64) {
+    let min_pct = if min_size.is_finite() { min_size.clamp(0.0, 100.0) } else { 0.0 };
+    let max_raw = if max_size.is_finite() { max_size.clamp(0.0, 100.0) } else { 100.0 };
+    if min_pct <= max_raw { (min_pct, max_raw) } else { (min_pct, min_pct) }
+}
+
+fn clamp_pct(value: f64, min_pct: f64, max_pct: f64) -> f64 {
+    let (lo, hi) = normalize_bounds(min_pct, max_pct);
+    if value.is_finite() { value.clamp(lo, hi) } else { lo }
 }

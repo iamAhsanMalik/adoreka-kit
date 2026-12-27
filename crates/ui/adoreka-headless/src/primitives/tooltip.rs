@@ -3,14 +3,15 @@
 use dioxus::prelude::*;
 
 use crate::core::{
-    ContentAlign, ContentSide, FloatingOptions, use_controlled, use_escape_layer, use_floating,
-    use_unique_id,
+    ContentAlign, ContentSide, FloatingOptions, aria_bool, data_flag, merge_attributes,
+    use_controlled, use_escape_layer, use_floating, use_unique_id,
 };
 
 #[derive(Clone, Copy)]
 struct TooltipCtx {
     open: Memo<bool>,
     set_open: Callback<bool>,
+    disabled: ReadSignal<bool>,
     trigger_id: Signal<String>,
     popup_id: Signal<String>,
     trigger_hovered: Signal<bool>,
@@ -20,8 +21,8 @@ struct TooltipCtx {
 
 impl TooltipCtx {
     fn sync_open(self) {
-        let should_open =
-            *self.trigger_hovered.peek() || *self.popup_hovered.peek() || *self.focused.peek();
+        let should_open = !(self.disabled)()
+            && (*self.trigger_hovered.peek() || *self.popup_hovered.peek() || *self.focused.peek());
         if should_open != (self.open)() {
             self.set_open.call(should_open);
         }
@@ -36,6 +37,9 @@ pub struct RootProps {
     /// Default open state when uncontrolled.
     #[props(default = false)]
     pub default_open: bool,
+    /// Disables hover/focus opening.
+    #[props(default)]
+    pub disabled: ReadSignal<bool>,
     /// Callback fired when open state changes.
     #[props(default)]
     pub on_open_change: Callback<bool>,
@@ -59,6 +63,7 @@ pub fn Root(props: RootProps) -> Element {
     use_context_provider(|| TooltipCtx {
         open,
         set_open,
+        disabled: props.disabled,
         trigger_id,
         popup_id,
         trigger_hovered,
@@ -67,10 +72,12 @@ pub fn Root(props: RootProps) -> Element {
     });
 
     let is_open = open();
+    let is_disabled = (props.disabled)();
     rsx! {
         span {
             "data-slot": "tooltip",
             "data-state": if is_open { "open" } else { "closed" },
+            "data-disabled": aria_bool(is_disabled),
             ..props.attributes,
             {props.children}
         }
@@ -101,6 +108,7 @@ pub fn Trigger(props: TriggerProps) -> Element {
             r#type: "button",
             aria_describedby: if is_open { Some(pid) },
             "data-slot": "tooltip-trigger",
+            "data-state": if is_open { "open" } else { "closed" },
             onpointerenter: move |_| {
                 ctx.trigger_hovered.set(true);
                 ctx.sync_open();
@@ -149,8 +157,16 @@ pub struct PopupProps {
 #[component]
 pub fn Popup(props: PopupProps) -> Element {
     let mut ctx = use_context::<TooltipCtx>();
+    let auto_pos_prop = props.auto_position;
+    let mut auto_pos = use_signal(|| auto_pos_prop);
+    use_effect(use_reactive!(|(auto_pos_prop,)| {
+        if *auto_pos.peek() != auto_pos_prop {
+            auto_pos.set(auto_pos_prop);
+        }
+    }));
+    let float_open = use_memo(move || *auto_pos.read() && (ctx.open)());
     let floating = use_floating(
-        ctx.open,
+        float_open,
         ctx.trigger_id,
         ctx.popup_id,
         FloatingOptions {
@@ -179,15 +195,20 @@ pub fn Popup(props: PopupProps) -> Element {
         None => (props.side.as_str(), props.align.as_str(), None),
     };
 
+    let mut base_attrs = vec![Attribute::new("id", pid, None, false)];
+    if let Some(st) = style_attr {
+        base_attrs.push(Attribute::new("style", st, None, false));
+    }
+    let merged = merge_attributes(vec![props.attributes, base_attrs]);
+
     rsx! {
         div {
-            id: "{pid}",
             role: "tooltip",
             "data-slot": "tooltip-popup",
             "data-state": "open",
+            "data-open": data_flag(true),
             "data-side": side_attr,
             "data-align": align_attr,
-            style: style_attr,
             onpointerenter: move |_| {
                 ctx.popup_hovered.set(true);
                 ctx.sync_open();
@@ -196,7 +217,7 @@ pub fn Popup(props: PopupProps) -> Element {
                 ctx.popup_hovered.set(false);
                 ctx.sync_open();
             },
-            ..props.attributes,
+            ..merged,
             {props.children}
         }
     }

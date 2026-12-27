@@ -14,8 +14,9 @@ pub fn pagination_bounds(
     }
     let total_pages = total_items.div_ceil(page_size).max(1);
     let clamped_page = page.clamp(1, total_pages);
-    let start = (clamped_page - 1) * page_size + 1;
-    let end = (start + page_size - 1).min(total_items);
+    let start =
+        clamped_page.saturating_sub(1).saturating_mul(page_size).saturating_add(1).min(total_items);
+    let end = start.saturating_add(page_size.saturating_sub(1)).min(total_items);
     (total_pages, start, end)
 }
 
@@ -113,7 +114,7 @@ fn render_page_controls(
             button {
                 r#type: "button", disabled: at_end, "aria-label": "Next page",
                 "data-slot": "table-pagination-next",
-                onclick: move |_| { if !at_end && let Some(h) = on_page_change { h.call((current + 1).min(total_pages)); } }, "›"
+                onclick: move |_| { if !at_end && let Some(h) = on_page_change { h.call(current.saturating_add(1).min(total_pages)); } }, "›"
             }
             button {
                 r#type: "button", disabled: at_end, "aria-label": "Last page",

@@ -1,10 +1,9 @@
-//! Accessible tag group primitives (`role="listbox"`, removable chips).
+//! Accessible tag group primitives (`role="grid"`, removable chips).
 
 mod components;
 mod context;
+mod item;
 
-pub use components::{
-    Empty, EmptyProps, Item, ItemProps, Label, LabelProps, List, ListProps, Multi, MultiProps,
-    RemoveButton, RemoveButtonProps, Root, RootProps,
-};
+pub use components::{Label, LabelProps, List, ListProps, Multi, MultiProps, Root, RootProps};
 pub use context::TagGroupCtx;
+pub use item::{Empty, EmptyProps, Item, ItemProps, RemoveButton, RemoveButtonProps};

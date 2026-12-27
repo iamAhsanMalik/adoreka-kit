@@ -1,4 +1,4 @@
-//! Pure-Rust line diff computation and accessible diff viewer primitives.
+//! Pure-Rust line diff computation and accessible unified + split diff viewer primitives.
 
 mod algorithm;
 
@@ -32,8 +32,61 @@ impl DiffMode {
 struct DiffCtx {
     mode: Memo<DiffMode>,
     set_mode: Callback<DiffMode>,
-    added: Signal<usize>,
-    removed: Signal<usize>,
+    lines: Memo<Vec<DiffLine>>,
+    added: Memo<usize>,
+    removed: Memo<usize>,
+}
+
+/// Paired row for side-by-side split diff rendering.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SplitDiffRow {
+    /// Left (original) side line, if present.
+    pub left: Option<DiffLine>,
+    /// Right (modified) side line, if present.
+    pub right: Option<DiffLine>,
+}
+
+/// Pairs unified [`DiffLine`] entries into side-by-side [`SplitDiffRow`] rows.
+pub fn pair_split_rows(lines: &[DiffLine]) -> Vec<SplitDiffRow> {
+    let mut rows = Vec::with_capacity(lines.len());
+    let mut i = 0usize;
+    while i < lines.len() {
+        let line = &lines[i];
+        match line.kind {
+            DiffLineKind::Context => {
+                rows.push(SplitDiffRow { left: Some(line.clone()), right: Some(line.clone()) });
+                i += 1;
+            }
+            DiffLineKind::Removed => {
+                let mut removed = Vec::new();
+                while let Some(cur) = lines.get(i)
+                    && cur.kind == DiffLineKind::Removed
+                {
+                    removed.push(cur.clone());
+                    i += 1;
+                }
+                let mut added = Vec::new();
+                while let Some(cur) = lines.get(i)
+                    && cur.kind == DiffLineKind::Added
+                {
+                    added.push(cur.clone());
+                    i += 1;
+                }
+                let count = removed.len().max(added.len());
+                for k in 0..count {
+                    rows.push(SplitDiffRow {
+                        left: removed.get(k).cloned(),
+                        right: added.get(k).cloned(),
+                    });
+                }
+            }
+            DiffLineKind::Added => {
+                rows.push(SplitDiffRow { left: None, right: Some(line.clone()) });
+                i += 1;
+            }
+        }
+    }
+    rows
 }
 
 /// Props for [`Root`].
@@ -77,25 +130,12 @@ pub fn Root(props: RootProps) -> Element {
             modified_sig.set(mod_prop.clone());
         }
     }));
-    let counts = use_memo(move || {
-        let lines = compute_line_diff(&original_sig.read(), &modified_sig.read());
-        let added = lines.iter().filter(|l| l.kind == DiffLineKind::Added).count();
-        let removed = lines.iter().filter(|l| l.kind == DiffLineKind::Removed).count();
-        (added, removed)
-    });
-    let (init_added, init_removed) = *counts.peek();
-    let mut added_sig = use_signal(|| init_added);
-    let mut removed_sig = use_signal(|| init_removed);
-    use_effect(move || {
-        let (a, r) = *counts.read();
-        if *added_sig.peek() != a {
-            added_sig.set(a);
-        }
-        if *removed_sig.peek() != r {
-            removed_sig.set(r);
-        }
-    });
-    use_context_provider(|| DiffCtx { mode, set_mode, added: added_sig, removed: removed_sig });
+    let lines = use_memo(move || compute_line_diff(&original_sig.read(), &modified_sig.read()));
+    let added =
+        use_memo(move || lines.read().iter().filter(|l| l.kind == DiffLineKind::Added).count());
+    let removed =
+        use_memo(move || lines.read().iter().filter(|l| l.kind == DiffLineKind::Removed).count());
+    use_context_provider(|| DiffCtx { mode, set_mode, lines, added, removed });
     rsx! {
         section {
             aria_label: "Code diff",
@@ -151,8 +191,8 @@ pub struct StatsProps {
 #[component]
 pub fn Stats(props: StatsProps) -> Element {
     let ctx = use_context::<DiffCtx>();
-    let added = *ctx.added.read();
-    let removed = *ctx.removed.read();
+    let added = (ctx.added)();
+    let removed = (ctx.removed)();
     rsx! {
         span {
             "data-slot": "diff-stats",
@@ -191,23 +231,66 @@ pub fn ModeToggle(props: ModeToggleProps) -> Element {
 /// Props for [`Body`].
 #[derive(Props, Clone, PartialEq)]
 pub struct BodyProps {
-    /// Precomputed diff lines.
+    /// Optional precomputed diff lines; when empty, automatically reads lines computed by [`Root`].
+    #[props(default)]
     pub lines: Vec<DiffLine>,
     /// Additional HTML attributes.
     #[props(extends = GlobalAttributes)]
     pub attributes: Vec<Attribute>,
 }
 
-/// Accessible diff output body rendering line prefixes and content.
+/// Accessible diff output body rendering unified or side-by-side split lines.
 #[component]
 pub fn Body(props: BodyProps) -> Element {
+    let ctx = try_use_context::<DiffCtx>();
+    let mode = ctx.map_or(DiffMode::Unified, |c| (c.mode)());
+    let resolved_lines = if props.lines.is_empty() {
+        ctx.map_or_else(Vec::new, |c| c.lines.read().clone())
+    } else {
+        props.lines
+    };
+    if mode == DiffMode::Split {
+        let rows = pair_split_rows(&resolved_lines);
+        return rsx! {
+            div {
+                role: "region",
+                aria_label: "Split diff lines",
+                "data-slot": "diff-body",
+                "data-mode": "split",
+                ..props.attributes,
+                for (idx, row) in rows.iter().enumerate() {
+                    div {
+                        key: "{idx}",
+                        "data-slot": "diff-split-row",
+                        div {
+                            "data-slot": "diff-split-left",
+                            "data-kind": row.left.as_ref().map_or("empty", |l| l.kind.as_str()),
+                            if let Some(left) = &row.left {
+                                span { aria_hidden: "true", "{left.kind.prefix()}" }
+                                code { "{left.text}" }
+                            }
+                        }
+                        div {
+                            "data-slot": "diff-split-right",
+                            "data-kind": row.right.as_ref().map_or("empty", |l| l.kind.as_str()),
+                            if let Some(right) = &row.right {
+                                span { aria_hidden: "true", "{right.kind.prefix()}" }
+                                code { "{right.text}" }
+                            }
+                        }
+                    }
+                }
+            }
+        };
+    }
     rsx! {
         div {
             role: "region",
             aria_label: "Diff lines",
             "data-slot": "diff-body",
+            "data-mode": "unified",
             ..props.attributes,
-            for (idx, line) in props.lines.iter().enumerate() {
+            for (idx, line) in resolved_lines.iter().enumerate() {
                 div {
                     key: "{idx}",
                     "data-slot": "diff-line",

@@ -4,7 +4,10 @@ use dioxus::prelude::keyboard_types::{Key, NamedKey};
 use dioxus::prelude::*;
 
 use super::context::{SelectBaseCtx, SelectItemCtx, SelectValueCtx, fallback_label};
-use crate::core::{ContentAlign, ContentSide, FloatingOptions, aria_bool, data_flag, use_floating};
+use crate::core::{
+    ContentAlign, ContentSide, FloatingOptions, aria_bool, data_flag, merge_attributes,
+    use_floating, use_unique_id,
+};
 
 /// Props for [`Popup`].
 #[derive(Props, Clone, PartialEq)]
@@ -32,8 +35,16 @@ pub struct PopupProps {
 #[component]
 pub fn Popup(props: PopupProps) -> Element {
     let ctx = use_context::<SelectBaseCtx>();
+    let auto_pos_prop = props.auto_position;
+    let mut auto_pos = use_signal(|| auto_pos_prop);
+    use_effect(use_reactive!(|(auto_pos_prop,)| {
+        if *auto_pos.peek() != auto_pos_prop {
+            auto_pos.set(auto_pos_prop);
+        }
+    }));
+    let float_open = use_memo(move || *auto_pos.read() && (ctx.open)());
     let floating = use_floating(
-        ctx.open,
+        float_open,
         ctx.trigger_id,
         ctx.popup_id,
         FloatingOptions {
@@ -52,17 +63,20 @@ pub fn Popup(props: PopupProps) -> Element {
         Some(pos) => (pos.side.as_str(), pos.align.as_str(), Some(pos.style)),
         None => (props.side.as_str(), props.align.as_str(), None),
     };
+    let mut base_attrs = vec![Attribute::new("id", pid, None, false)];
+    if let Some(st) = style_attr {
+        base_attrs.push(Attribute::new("style", st, None, false));
+    }
+    let merged = merge_attributes(vec![props.attributes, base_attrs]);
     rsx! {
         div {
-            id: "{pid}",
             role: "listbox",
             aria_multiselectable: aria_bool(ctx.multiple),
             "data-slot": "select-popup",
             "data-state": "open",
             "data-side": side_attr,
             "data-align": align_attr,
-            style: style_attr,
-            ..props.attributes,
+            ..merged,
             {props.children}
         }
     }
@@ -78,10 +92,26 @@ pub struct GroupProps {
     pub children: Element,
 }
 
+#[derive(Clone, Copy)]
+struct SelectGroupCtx {
+    label_id: Signal<String>,
+}
+
 /// Logical option group (`role="group"`).
 #[component]
 pub fn Group(props: GroupProps) -> Element {
-    rsx! { div { role: "group", "data-slot": "select-group", ..props.attributes, {props.children} } }
+    let label_id = use_unique_id();
+    use_context_provider(|| SelectGroupCtx { label_id });
+    let lid = label_id.read().clone();
+    rsx! {
+        div {
+            role: "group",
+            aria_labelledby: "{lid}",
+            "data-slot": "select-group",
+            ..props.attributes,
+            {props.children}
+        }
+    }
 }
 
 /// Props for [`GroupLabel`].
@@ -97,7 +127,8 @@ pub struct GroupLabelProps {
 /// Non-interactive heading labeling a [`Group`].
 #[component]
 pub fn GroupLabel(props: GroupLabelProps) -> Element {
-    rsx! { div { "data-slot": "select-group-label", ..props.attributes, {props.children} } }
+    let lid = try_use_context::<SelectGroupCtx>().map(|g| g.label_id.read().clone());
+    rsx! { div { id: lid, "data-slot": "select-group-label", ..props.attributes, {props.children} } }
 }
 
 /// Props for [`Item`].
@@ -169,32 +200,38 @@ pub fn Item<T: Clone + PartialEq + 'static>(props: ItemProps<T>) -> Element {
             r#type: "button",
             role: "option",
             aria_selected: aria_bool(is_selected),
+            aria_disabled: is_disabled.then_some("true"),
             disabled: is_disabled,
             tabindex: "{tab_index}",
             "data-slot": "select-item",
             "data-state": if is_selected { "selected" } else { "unselected" },
             "data-disabled": data_flag(is_disabled),
+            onmounted: move |evt| base.roving.register_mounted(props.index, evt.data()),
             onfocus: move |_| base.roving.set_focused(props.index),
             onclick: move |_| {
-                if !is_disabled {
+                if !((base.disabled)() || (props.disabled)()) {
                     val_ctx.select_value(&mut base, val_click.clone(), label_click.clone());
                 }
             },
             onkeydown: move |evt: KeyboardEvent| match evt.key() {
                 Key::Named(NamedKey::ArrowDown) => {
                     evt.prevent_default();
+                    base.typeahead.write().clear();
                     base.roving.focus_move(props.index, 1, true);
                 }
                 Key::Named(NamedKey::ArrowUp) => {
                     evt.prevent_default();
+                    base.typeahead.write().clear();
                     base.roving.focus_move(props.index, -1, true);
                 }
                 Key::Named(NamedKey::Home) => {
                     evt.prevent_default();
+                    base.typeahead.write().clear();
                     base.roving.focus_first();
                 }
                 Key::Named(NamedKey::End) => {
                     evt.prevent_default();
+                    base.typeahead.write().clear();
                     base.roving.focus_last();
                 }
                 Key::Character(ch) => {

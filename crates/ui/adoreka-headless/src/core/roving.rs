@@ -1,6 +1,9 @@
 //! Roving-tabindex keyboard navigation math and DOM focus state shared across composite widgets.
 
+use std::rc::Rc;
+
 use dioxus::prelude::*;
+use dioxus_vdom::use_drop;
 
 use crate::core::dom;
 use crate::core::hooks::use_unique_id;
@@ -111,10 +114,17 @@ fn next_enabled_entry(
     cur
 }
 
-#[derive(Clone, PartialEq, Eq)]
+#[derive(Clone)]
 struct RovingEntry {
     id: String,
     disabled: bool,
+    mounted: Option<Rc<MountedData>>,
+}
+
+impl PartialEq for RovingEntry {
+    fn eq(&self, other: &Self) -> bool {
+        self.id == other.id && self.disabled == other.disabled
+    }
 }
 
 /// Reactive roving-tabindex registry tracking item DOM IDs, disabled state, and active focus.
@@ -124,6 +134,7 @@ pub struct RovingState {
     /// Currently active roving tab-stop index.
     pub focused_index: Signal<usize>,
     items: Signal<Vec<RovingEntry>>,
+    tabbable_when_empty: bool,
 }
 
 /// Creates a [`RovingState`] rooted at `initial_index`.
@@ -131,7 +142,7 @@ pub fn use_roving_state(initial_index: usize) -> RovingState {
     let base_id = use_unique_id();
     let focused_index = use_signal(|| initial_index);
     let items = use_signal(Vec::new);
-    RovingState { base_id, focused_index, items }
+    RovingState { base_id, focused_index, items, tabbable_when_empty: false }
 }
 
 impl RovingState {
@@ -141,40 +152,93 @@ impl RovingState {
         format!("{base}-item-{index}")
     }
 
-    /// Registers or reactively updates item `index` without mutating state during render.
+    /// Allows enabled items to stay tabbable when no valid focused stop exists.
+    #[must_use]
+    pub const fn with_tabbable_when_empty(mut self, enabled: bool) -> Self {
+        self.tabbable_when_empty = enabled;
+        self
+    }
+
+    /// Registers or reactively updates item `index` and cleans up its slot on unmount.
     pub fn register(mut self, index: usize, id: String, disabled: bool) {
+        let mut last_reg = use_hook(|| CopyValue::new(None::<(usize, String)>));
         use_effect(use_reactive!(|(index, id, disabled)| {
-            let entry = RovingEntry { id: id.clone(), disabled };
-            let needs_update = self.items.peek().get(index) != Some(&entry);
+            last_reg.set(Some((index, id.clone())));
+            let needs_update = self
+                .items
+                .peek()
+                .get(index)
+                .is_none_or(|cur| cur.id != id || cur.disabled != disabled);
             if needs_update {
                 let mut list = self.items.write();
                 if list.len() <= index {
                     list.resize_with(index + 1, || RovingEntry {
                         id: String::new(),
                         disabled: true,
+                        mounted: None,
                     });
                 }
                 if let Some(slot) = list.get_mut(index) {
-                    *slot = entry;
+                    slot.id.clone_from(&id);
+                    slot.disabled = disabled;
                 }
             }
         }));
+        use_drop(move || {
+            if let Some((reg_idx, reg_id)) = last_reg.take()
+                && let Ok(mut list) = self.items.try_write()
+                && let Some(slot) = list.get_mut(reg_idx)
+                && slot.id == reg_id
+            {
+                slot.id.clear();
+                slot.disabled = true;
+                slot.mounted = None;
+            }
+        });
+    }
+
+    /// Stores a cross-platform `MountedData` handle for item `index` (Web/Desktop/Blitz focus).
+    pub fn register_mounted(mut self, index: usize, mounted: Rc<MountedData>) {
+        if let Ok(mut list) = self.items.try_write() {
+            if list.len() <= index {
+                list.resize_with(index + 1, || RovingEntry {
+                    id: String::new(),
+                    disabled: true,
+                    mounted: None,
+                });
+            }
+            if let Some(slot) = list.get_mut(index) {
+                slot.mounted = Some(mounted);
+            }
+        }
     }
 
     /// Synchronizes all roving entries in a single hook call (safe when item counts vary dynamically).
     pub fn sync_items(mut self, entries: Vec<(String, bool)>) {
         use_effect(use_reactive!(|(entries,)| {
-            let next: Vec<RovingEntry> =
-                entries.into_iter().map(|(id, disabled)| RovingEntry { id, disabled }).collect();
+            let next: Vec<RovingEntry> = entries
+                .into_iter()
+                .map(|(id, disabled)| RovingEntry { id, disabled, mounted: None })
+                .collect();
             if *self.items.peek() != next {
                 self.items.set(next);
             }
         }));
     }
 
-    /// Returns `true` when `index` is the single active `tabindex="0"` stop.
+    /// Returns `true` when `index` is the active `tabindex="0"` stop (falling back to first enabled).
     pub fn is_tab_stop(self, index: usize) -> bool {
-        *self.focused_index.read() == index
+        let focused = *self.focused_index.read();
+        let items = self.items.read();
+        let active = match items.get(focused) {
+            Some(e) if e.disabled => items.iter().position(|it| !it.disabled),
+            None if !items.is_empty() => items.iter().position(|it| !it.disabled),
+            _ => Some(focused),
+        };
+        match active {
+            Some(idx) => idx == index,
+            None => self.tabbable_when_empty && items.get(index).is_some_and(|e| !e.disabled),
+        }
     }
 
     /// Updates `focused_index` to `index` without forcing DOM focus (use in `onfocus`).
@@ -184,16 +248,19 @@ impl RovingState {
         }
     }
 
-    /// Sets `focused_index` to `index` and moves DOM focus to that item if registered.
+    /// Sets `focused_index` to `index` and moves focus cross-platform via `MountedData` or DOM ID.
     pub fn focus_index(mut self, index: usize) {
         self.focused_index.set(index);
-        let id = self
-            .items
-            .peek()
-            .get(index)
-            .filter(|e| !e.id.is_empty())
-            .map_or_else(|| self.item_id(index), |e| e.id.clone());
-        dom::focus_element_by_id(&id);
+        let (mounted, id) = {
+            let items = self.items.peek();
+            let entry = items.get(index);
+            let m = entry.and_then(|e| e.mounted.clone());
+            let id = entry
+                .filter(|e| !e.id.is_empty())
+                .map_or_else(|| self.item_id(index), |e| e.id.clone());
+            (m, id)
+        };
+        dom::focus_mounted(mounted, &id);
     }
 
     /// Moves focus by `delta`, skipping disabled items, and returns the target index.

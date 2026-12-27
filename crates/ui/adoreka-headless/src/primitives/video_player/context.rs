@@ -13,17 +13,7 @@ pub fn format_media_time(seconds: f64) -> String {
 
 /// Validates a media URL, permitting `http(s)`, `blob:`, and relative paths only.
 pub fn sanitize_media_url(url: &str) -> Option<String> {
-    let t = url.trim();
-    if t.is_empty() {
-        return None;
-    }
-    let lower = t.to_ascii_lowercase();
-    let allowed = lower.starts_with("https://")
-        || lower.starts_with("http://")
-        || lower.starts_with("blob:")
-        || t.starts_with('/')
-        || t.starts_with("./");
-    allowed.then(|| t.to_string())
+    crate::core::sanitize::sanitize_resource_url(url)
 }
 
 /// Chapter marker along the video timeline.

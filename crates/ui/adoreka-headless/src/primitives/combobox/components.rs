@@ -5,8 +5,9 @@ use dioxus::prelude::*;
 
 use super::context::{ComboboxBaseCtx, ComboboxValueCtx, fallback_label};
 use crate::core::{
-    ContentAlign, ContentSide, FloatingOptions, aria_bool, use_controlled, use_escape_layer,
-    use_floating, use_outside_dismiss, use_roving_state, use_unique_id,
+    ContentAlign, ContentSide, FloatingOptions, aria_bool, data_flag, merge_attributes,
+    use_controlled, use_escape_layer, use_floating, use_outside_dismiss_when, use_roving_state,
+    use_unique_id,
 };
 
 /// Props for [`Root`].
@@ -23,6 +24,9 @@ pub struct RootProps<T: Clone + PartialEq + 'static> {
     /// Initial selected value when uncontrolled.
     #[props(default)]
     pub default_value: Option<T>,
+    /// Disables the combobox input and selection.
+    #[props(default)]
+    pub disabled: ReadSignal<bool>,
     /// Callback fired when open state changes.
     #[props(default)]
     pub on_open_change: Callback<bool>,
@@ -66,6 +70,7 @@ pub fn Root<T: Clone + PartialEq + 'static>(props: RootProps<T>) -> Element {
     use_context_provider(|| ComboboxBaseCtx {
         open,
         set_open,
+        disabled: props.disabled,
         query,
         roving,
         input_id,
@@ -74,7 +79,7 @@ pub fn Root<T: Clone + PartialEq + 'static>(props: RootProps<T>) -> Element {
         pending_select,
     });
     use_context_provider(|| ComboboxValueCtx { selected, on_change: props.on_value_change });
-    use_outside_dismiss(root_id, move || {
+    use_outside_dismiss_when(root_id, open, move || {
         if open() {
             set_open.call(false);
         }
@@ -91,6 +96,7 @@ pub fn Root<T: Clone + PartialEq + 'static>(props: RootProps<T>) -> Element {
             id: "{rid}",
             "data-slot": "combobox",
             "data-state": if open() { "open" } else { "closed" },
+            "data-disabled": data_flag((props.disabled)()),
             ..props.attributes,
             {props.children}
         }
@@ -113,8 +119,10 @@ pub struct InputProps {
 pub fn Input(props: InputProps) -> Element {
     let mut ctx = use_context::<ComboboxBaseCtx>();
     let is_open = (ctx.open)();
+    let is_disabled = (ctx.disabled)();
     let iid = ctx.input_id.read().clone();
     let pid = ctx.popup_id.read().clone();
+    let has_matches = !ctx.matched.read().is_empty();
     let active_id = ctx.focused_option_id();
     let val = ctx.query.read().clone();
 
@@ -123,17 +131,25 @@ pub fn Input(props: InputProps) -> Element {
             id: "{iid}",
             r#type: "text",
             role: "combobox",
+            aria_haspopup: "listbox",
             aria_autocomplete: "list",
             aria_expanded: aria_bool(is_open),
             aria_controls: "{pid}",
-            aria_activedescendant: is_open.then_some(active_id),
+            aria_activedescendant: (is_open && has_matches).then_some(active_id),
+            autocomplete: "off",
+            spellcheck: "false",
+            disabled: is_disabled,
             value: "{val}",
             placeholder: "{props.placeholder}",
             "data-slot": "combobox-input",
+            "data-state": if is_open { "open" } else { "closed" },
+            "data-disabled": data_flag(is_disabled),
             oninput: move |evt| {
-                ctx.query.set(evt.value());
-                ctx.roving.set_focused(0);
-                ctx.set_open.call(true);
+                if !(ctx.disabled)() {
+                    ctx.query.set(evt.value());
+                    ctx.roving.set_focused(0);
+                    ctx.set_open.call(true);
+                }
             },
             onkeydown: move |evt: KeyboardEvent| {
                 let mut matches = ctx.matched.peek().clone();
@@ -153,6 +169,9 @@ pub fn Input(props: InputProps) -> Element {
                     }
                     Key::Named(NamedKey::ArrowUp) => {
                         evt.prevent_default();
+                        if !(ctx.open)() {
+                            ctx.set_open.call(true);
+                        }
                         if !matches.is_empty() {
                             let pos = matches.iter().position(|&m| m == cur);
                             let next =
@@ -163,11 +182,13 @@ pub fn Input(props: InputProps) -> Element {
                         }
                     }
                     Key::Named(NamedKey::Home) => {
+                        evt.prevent_default();
                         if let Some(&first) = matches.first() {
                             ctx.roving.set_focused(first);
                         }
                     }
                     Key::Named(NamedKey::End) => {
+                        evt.prevent_default();
                         if let Some(&last) = matches.last() {
                             ctx.roving.set_focused(last);
                         }
@@ -215,8 +236,16 @@ pub struct PopupProps {
 #[component]
 pub fn Popup(props: PopupProps) -> Element {
     let ctx = use_context::<ComboboxBaseCtx>();
+    let auto_pos_prop = props.auto_position;
+    let mut auto_pos = use_signal(|| auto_pos_prop);
+    use_effect(use_reactive!(|(auto_pos_prop,)| {
+        if *auto_pos.peek() != auto_pos_prop {
+            auto_pos.set(auto_pos_prop);
+        }
+    }));
+    let float_open = use_memo(move || *auto_pos.read() && (ctx.open)());
     let floating = use_floating(
-        ctx.open,
+        float_open,
         ctx.input_id,
         ctx.popup_id,
         FloatingOptions {
@@ -235,16 +264,20 @@ pub fn Popup(props: PopupProps) -> Element {
         Some(pos) => (pos.side.as_str(), pos.align.as_str(), Some(pos.style)),
         None => (props.side.as_str(), props.align.as_str(), None),
     };
+    let mut base_attrs = vec![Attribute::new("id", pid, None, false)];
+    if let Some(st) = style_attr {
+        base_attrs.push(Attribute::new("style", st, None, false));
+    }
+    let merged = merge_attributes(vec![props.attributes, base_attrs]);
     rsx! {
         div {
-            id: "{pid}",
             role: "listbox",
             "data-slot": "combobox-popup",
             "data-state": "open",
             "data-side": side_attr,
             "data-align": align_attr,
-            style: style_attr,
-            ..props.attributes,
+            onpointerdown: move |evt| evt.prevent_default(),
+            ..merged,
             {props.children}
         }
     }

@@ -3,17 +3,17 @@
 use dioxus::prelude::keyboard_types::{Key, NamedKey};
 use dioxus::prelude::*;
 
-use crate::core::{Orientation, aria_bool, data_flag, dom, roving_next_index, use_unique_id};
+use crate::core::{
+    Orientation, RovingState, aria_bool, data_flag, use_roving_state, use_unique_id,
+};
 
 #[derive(Clone, Copy)]
 struct ListboxCtx<T: Clone + PartialEq + 'static> {
     selected: Signal<Vec<T>>,
-    multiple: bool,
-    horizontal: bool,
+    multiple: Signal<bool>,
+    horizontal: Signal<bool>,
     disabled: ReadSignal<bool>,
-    focused_index: Signal<usize>,
-    item_count: Signal<usize>,
-    list_id: Signal<String>,
+    roving: RovingState,
     on_change: Callback<Vec<T>>,
 }
 
@@ -46,18 +46,27 @@ pub struct RootProps<T: Clone + PartialEq + 'static> {
 #[component]
 pub fn Root<T: Clone + PartialEq + 'static>(props: RootProps<T>) -> Element {
     let selected = use_signal(|| props.default_value);
-    let focused_index = use_signal(|| 0usize);
-    let item_count = use_signal(|| 0usize);
+    let multiple_prop = props.multiple;
+    let horizontal_prop = props.horizontal;
+    let mut multiple = use_signal(|| multiple_prop);
+    let mut horizontal = use_signal(|| horizontal_prop);
+    use_effect(use_reactive!(|(multiple_prop, horizontal_prop)| {
+        if *multiple.peek() != multiple_prop {
+            multiple.set(multiple_prop);
+        }
+        if *horizontal.peek() != horizontal_prop {
+            horizontal.set(horizontal_prop);
+        }
+    }));
+    let roving = use_roving_state(0);
     let list_id = use_unique_id();
 
     use_context_provider(|| ListboxCtx {
         selected,
-        multiple: props.multiple,
-        horizontal: props.horizontal,
+        multiple,
+        horizontal,
         disabled: props.disabled,
-        focused_index,
-        item_count,
-        list_id,
+        roving,
         on_change: props.on_value_change,
     });
 
@@ -100,16 +109,11 @@ pub struct OptionProps<T: Clone + PartialEq + 'static> {
 #[component]
 pub fn OptionItem<T: Clone + PartialEq + 'static>(props: OptionProps<T>) -> Element {
     let mut ctx = use_context::<ListboxCtx<T>>();
-    use_hook(move || {
-        let next = (*ctx.item_count.peek()).max(props.index + 1);
-        ctx.item_count.set(next);
-    });
-
     let is_selected = ctx.selected.read().contains(&props.value);
     let is_disabled = (ctx.disabled)() || (props.disabled)();
-    let tab_index = if *ctx.focused_index.read() == props.index { 0 } else { -1 };
-    let lid = ctx.list_id.read().clone();
-    let opt_id = format!("{lid}-opt-{}", props.index);
+    let opt_id = ctx.roving.item_id(props.index);
+    ctx.roving.register(props.index, opt_id.clone(), is_disabled);
+    let tab_index = if ctx.roving.is_tab_stop(props.index) { 0 } else { -1 };
     let val = props.value.clone();
 
     rsx! {
@@ -118,18 +122,20 @@ pub fn OptionItem<T: Clone + PartialEq + 'static>(props: OptionProps<T>) -> Elem
             r#type: "button",
             role: "option",
             aria_selected: aria_bool(is_selected),
+            aria_disabled: is_disabled.then_some("true"),
             disabled: is_disabled,
             tabindex: "{tab_index}",
             "data-slot": "listbox-option",
             "data-state": if is_selected { "selected" } else { "unselected" },
             "data-disabled": data_flag(is_disabled),
-            onfocus: move |_| ctx.focused_index.set(props.index),
+            onmounted: move |evt| ctx.roving.register_mounted(props.index, evt.data()),
+            onfocus: move |_| ctx.roving.set_focused(props.index),
             onclick: move |_| {
-                if is_disabled {
+                if (ctx.disabled)() || (props.disabled)() {
                     return;
                 }
                 let mut next = ctx.selected.read().clone();
-                if ctx.multiple {
+                if *ctx.multiple.peek() {
                     if let Some(pos) = next.iter().position(|v| v == &val) {
                         next.remove(pos);
                     } else {
@@ -142,28 +148,33 @@ pub fn OptionItem<T: Clone + PartialEq + 'static>(props: OptionProps<T>) -> Elem
                 ctx.on_change.call(next);
             },
             onkeydown: move |evt: KeyboardEvent| {
-                let count = *ctx.item_count.read();
-                let next = match evt.key() {
-                    Key::Named(NamedKey::ArrowDown) if !ctx.horizontal => {
-                        Some(roving_next_index(props.index, count, 1, true))
+                let horiz = *ctx.horizontal.peek();
+                match evt.key() {
+                    Key::Named(NamedKey::ArrowDown) if !horiz => {
+                        evt.prevent_default();
+                        ctx.roving.focus_move(props.index, 1, true);
                     }
-                    Key::Named(NamedKey::ArrowUp) if !ctx.horizontal => {
-                        Some(roving_next_index(props.index, count, -1, true))
+                    Key::Named(NamedKey::ArrowUp) if !horiz => {
+                        evt.prevent_default();
+                        ctx.roving.focus_move(props.index, -1, true);
                     }
-                    Key::Named(NamedKey::ArrowRight) if ctx.horizontal => {
-                        Some(roving_next_index(props.index, count, 1, true))
+                    Key::Named(NamedKey::ArrowRight) if horiz => {
+                        evt.prevent_default();
+                        ctx.roving.focus_move(props.index, 1, true);
                     }
-                    Key::Named(NamedKey::ArrowLeft) if ctx.horizontal => {
-                        Some(roving_next_index(props.index, count, -1, true))
+                    Key::Named(NamedKey::ArrowLeft) if horiz => {
+                        evt.prevent_default();
+                        ctx.roving.focus_move(props.index, -1, true);
                     }
-                    Key::Named(NamedKey::Home) => Some(0),
-                    Key::Named(NamedKey::End) => Some(count.saturating_sub(1)),
-                    _ => None,
-                };
-                if let Some(target) = next {
-                    evt.prevent_default();
-                    ctx.focused_index.set(target);
-                    dom::focus_element_by_id(&format!("{lid}-opt-{target}"));
+                    Key::Named(NamedKey::Home) => {
+                        evt.prevent_default();
+                        ctx.roving.focus_first();
+                    }
+                    Key::Named(NamedKey::End) => {
+                        evt.prevent_default();
+                        ctx.roving.focus_last();
+                    }
+                    _ => {}
                 }
             },
             ..props.attributes,

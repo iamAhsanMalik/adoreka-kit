@@ -1,8 +1,16 @@
-//! Accessible multi-step questionnaire and survey primitives.
+//! Accessible multi-step questionnaire and survey primitives preserving answers across steps.
+
+use std::collections::HashMap;
 
 use dioxus::prelude::*;
 
+mod navigation;
+
 use crate::core::{aria_bool, data_flag, use_controlled};
+
+pub use navigation::{
+    Navigation, NavigationProps, Next, NextProps, Prev, PrevProps, Submit, SubmitProps,
+};
 
 /// Toggles `option` inside `selected` in single- or multi-choice mode.
 pub fn toggle_answer(selected: &[String], option: &str, multiple: bool) -> Vec<String> {
@@ -19,17 +27,23 @@ pub fn toggle_answer(selected: &[String], option: &str, multiple: bool) -> Vec<S
 }
 
 #[derive(Clone, Copy)]
-struct QuestionnaireCtx {
-    step: Memo<usize>,
-    set_step: Callback<usize>,
-    total_steps: usize,
-    on_submit: Callback<()>,
+pub(super) struct QuestionnaireCtx {
+    pub step: Memo<usize>,
+    pub set_step: Callback<usize>,
+    pub total_steps: Signal<usize>,
+    answers: Signal<HashMap<String, Vec<String>>>,
 }
 
 #[derive(Clone, Copy)]
+struct StepCtx {
+    index: usize,
+}
+
+#[derive(Clone)]
 struct QuestionCtx {
+    key: String,
     multiple: bool,
-    selected: Signal<Vec<String>>,
+    fallback: Signal<Vec<String>>,
 }
 
 /// Props for [`Root`].
@@ -46,7 +60,7 @@ pub struct RootProps {
     /// Callback fired when step changes.
     #[props(default)]
     pub on_step_change: Callback<usize>,
-    /// Callback fired when submitted.
+    /// Callback fired once when submitted.
     #[props(default)]
     pub on_submit: Callback<()>,
     /// Additional HTML attributes.
@@ -59,15 +73,17 @@ pub struct RootProps {
 /// Top-level questionnaire coordinator (`<form>`).
 #[component]
 pub fn Root(props: RootProps) -> Element {
-    let total_steps = props.total_steps.max(1);
+    let total_prop = props.total_steps.max(1);
+    let mut total_steps = use_signal(|| total_prop);
+    use_effect(use_reactive!(|(total_prop,)| {
+        if *total_steps.peek() != total_prop {
+            total_steps.set(total_prop);
+        }
+    }));
     let (step, set_step) =
-        use_controlled(props.step, props.default_step.min(total_steps - 1), props.on_step_change);
-    use_context_provider(|| QuestionnaireCtx {
-        step,
-        set_step,
-        total_steps,
-        on_submit: props.on_submit,
-    });
+        use_controlled(props.step, props.default_step.min(total_prop - 1), props.on_step_change);
+    let answers = use_signal(HashMap::<String, Vec<String>>::new);
+    use_context_provider(|| QuestionnaireCtx { step, set_step, total_steps, answers });
     rsx! {
         form {
             "data-slot": "questionnaire",
@@ -141,13 +157,14 @@ pub struct ProgressProps {
 #[component]
 pub fn Progress(props: ProgressProps) -> Element {
     let ctx = use_context::<QuestionnaireCtx>();
-    let cur = ((ctx.step)() + 1).min(ctx.total_steps);
-    let pct = (cur as f64 / ctx.total_steps as f64) * 100.0;
+    let total = (*ctx.total_steps.read()).max(1);
+    let cur = ((ctx.step)() + 1).min(total);
+    let pct = (cur as f64 / total as f64) * 100.0;
     rsx! {
         div {
             role: "progressbar",
             aria_valuemin: "1",
-            aria_valuemax: "{ctx.total_steps}",
+            aria_valuemax: "{total}",
             aria_valuenow: "{cur}",
             "data-slot": "questionnaire-progress",
             ..props.attributes,
@@ -172,6 +189,7 @@ pub struct StepProps {
 #[component]
 pub fn Step(props: StepProps) -> Element {
     let ctx = use_context::<QuestionnaireCtx>();
+    use_context_provider(|| StepCtx { index: props.index });
     if (ctx.step)() != props.index {
         return rsx! {};
     }
@@ -181,6 +199,9 @@ pub fn Step(props: StepProps) -> Element {
 /// Props for [`Question`].
 #[derive(Props, Clone, PartialEq)]
 pub struct QuestionProps {
+    /// Optional stable answer key (defaults to the enclosing step index).
+    #[props(default)]
+    pub name: Option<String>,
     /// Allows selecting multiple answers when `true`.
     #[props(default = false)]
     pub multiple: bool,
@@ -194,11 +215,13 @@ pub struct QuestionProps {
     pub children: Element,
 }
 
-/// Question group (`role="group"` or `role="radiogroup"`).
+/// Question group (`role="group"` or `role="radiogroup"`) with persisted cross-step answers.
 #[component]
 pub fn Question(props: QuestionProps) -> Element {
-    let selected = use_signal(|| props.default_value);
-    use_context_provider(|| QuestionCtx { multiple: props.multiple, selected });
+    let step_idx = try_use_context::<StepCtx>().map_or(0, |s| s.index);
+    let key = props.name.unwrap_or_else(|| format!("step-{step_idx}"));
+    let fallback = use_signal(|| props.default_value);
+    use_context_provider(|| QuestionCtx { key, multiple: props.multiple, fallback });
     rsx! {
         div {
             role: if props.multiple { "group" } else { "radiogroup" },
@@ -225,8 +248,12 @@ pub struct OptionProps {
 #[component]
 pub fn OptionItem(props: OptionProps) -> Element {
     let mut qctx = use_context::<QuestionCtx>();
-    let is_selected = qctx.selected.read().contains(&props.value);
+    let root_ctx = try_use_context::<QuestionnaireCtx>();
+    let is_selected = root_ctx
+        .and_then(|r| r.answers.read().get(&qctx.key).map(|v| v.contains(&props.value)))
+        .unwrap_or_else(|| qctx.fallback.read().contains(&props.value));
     let val = props.value.clone();
+    let key = qctx.key.clone();
     rsx! {
         button {
             r#type: "button",
@@ -235,8 +262,19 @@ pub fn OptionItem(props: OptionProps) -> Element {
             "data-slot": "questionnaire-option",
             "data-selected": data_flag(is_selected),
             onclick: move |_| {
-                let next = toggle_answer(&qctx.selected.read(), &val, qctx.multiple);
-                qctx.selected.set(next);
+                if let Some(mut root) = root_ctx {
+                    let current = root
+                        .answers
+                        .read()
+                        .get(&key)
+                        .cloned()
+                        .unwrap_or_else(|| qctx.fallback.read().clone());
+                    let next = toggle_answer(&current, &val, qctx.multiple);
+                    root.answers.write().insert(key.clone(), next);
+                } else {
+                    let next = toggle_answer(&qctx.fallback.read(), &val, qctx.multiple);
+                    qctx.fallback.set(next);
+                }
             },
             ..props.attributes,
             {props.children}
@@ -246,99 +284,3 @@ pub fn OptionItem(props: OptionProps) -> Element {
 
 /// Alias matching upstream naming (`Questionnaire::Option`).
 pub use OptionItem as Option;
-
-/// Props for [`Navigation`].
-#[derive(Props, Clone, PartialEq)]
-pub struct NavigationProps {
-    /// Additional HTML attributes.
-    #[props(extends = GlobalAttributes)]
-    pub attributes: Vec<Attribute>,
-    /// Navigation buttons.
-    pub children: Element,
-}
-
-/// Footer container for step navigation buttons.
-#[component]
-pub fn Navigation(props: NavigationProps) -> Element {
-    rsx! { div { "data-slot": "questionnaire-nav", ..props.attributes, {props.children} } }
-}
-
-/// Props for [`Prev`].
-#[derive(Props, Clone, PartialEq)]
-pub struct PrevProps {
-    /// Additional HTML attributes.
-    #[props(extends = GlobalAttributes)]
-    pub attributes: Vec<Attribute>,
-    /// Button label.
-    pub children: Element,
-}
-
-/// Moves backward one questionnaire step.
-#[component]
-pub fn Prev(props: PrevProps) -> Element {
-    let ctx = use_context::<QuestionnaireCtx>();
-    let cur = (ctx.step)();
-    rsx! {
-        button {
-            r#type: "button",
-            disabled: cur == 0,
-            "data-slot": "questionnaire-prev",
-            onclick: move |_| ctx.set_step.call(cur.saturating_sub(1)),
-            ..props.attributes,
-            {props.children}
-        }
-    }
-}
-
-/// Props for [`Next`].
-#[derive(Props, Clone, PartialEq)]
-pub struct NextProps {
-    /// Additional HTML attributes.
-    #[props(extends = GlobalAttributes)]
-    pub attributes: Vec<Attribute>,
-    /// Button label.
-    pub children: Element,
-}
-
-/// Moves forward one questionnaire step.
-#[component]
-pub fn Next(props: NextProps) -> Element {
-    let ctx = use_context::<QuestionnaireCtx>();
-    let cur = (ctx.step)();
-    let at_end = cur + 1 >= ctx.total_steps;
-    rsx! {
-        button {
-            r#type: "button",
-            disabled: at_end,
-            "data-slot": "questionnaire-next",
-            onclick: move |_| ctx.set_step.call((cur + 1).min(ctx.total_steps - 1)),
-            ..props.attributes,
-            {props.children}
-        }
-    }
-}
-
-/// Props for [`Submit`].
-#[derive(Props, Clone, PartialEq)]
-pub struct SubmitProps {
-    /// Additional HTML attributes.
-    #[props(extends = GlobalAttributes)]
-    pub attributes: Vec<Attribute>,
-    /// Button label.
-    pub children: Element,
-}
-
-/// Submit button invoking the enclosing questionnaire's `on_submit` callback.
-#[component]
-pub fn Submit(props: SubmitProps) -> Element {
-    let ctx = use_context::<QuestionnaireCtx>();
-    rsx! {
-        button {
-            r#type: "submit",
-            "data-slot": "questionnaire-submit",
-            onclick: move |_| ctx.on_submit.call(()),
-            ..props.attributes,
-            {props.children}
-        }
-    }
-}

@@ -4,8 +4,8 @@ use dioxus::prelude::keyboard_types::{Key, NamedKey};
 use dioxus::prelude::*;
 
 use crate::core::{
-    RovingState, data_flag, use_controlled, use_escape_layer, use_floating_point,
-    use_outside_dismiss, use_roving_state, use_unique_id,
+    RovingState, aria_bool, data_flag, merge_attributes, use_controlled, use_escape_layer,
+    use_floating_point, use_outside_dismiss_when, use_roving_state, use_unique_id,
 };
 
 #[derive(Clone, Copy)]
@@ -45,7 +45,7 @@ pub fn Root(props: RootProps) -> Element {
     let roving = use_roving_state(0);
 
     use_context_provider(|| ContextMenuCtx { open, set_open, position, popup_id, roving });
-    use_outside_dismiss(root_id, move || {
+    use_outside_dismiss_when(root_id, open, move || {
         if open() {
             set_open.call(false);
         }
@@ -83,9 +83,11 @@ pub struct TriggerProps {
 #[component]
 pub fn Trigger(props: TriggerProps) -> Element {
     let mut ctx = use_context::<ContextMenuCtx>();
+    let is_open = (ctx.open)();
     rsx! {
         div {
             "data-slot": "context-menu-trigger",
+            "data-state": if is_open { "open" } else { "closed" },
             oncontextmenu: move |evt: MouseEvent| {
                 evt.prevent_default();
                 let coords = evt.client_coordinates();
@@ -119,18 +121,22 @@ pub fn Popup(props: PopupProps) -> Element {
     }
     let (x, y) = *ctx.position.read();
     let style = floating.read().as_ref().map_or_else(
-        || format!("position:fixed;left:{x:.1}px;top:{y:.1}px;z-index:50;"),
+        || format!("position:fixed;left:{x:.1}px;top:{y:.1}px;"),
         |pos| pos.style.clone(),
     );
     let pid = ctx.popup_id.read().clone();
+    let merged = merge_attributes(vec![
+        props.attributes,
+        vec![Attribute::new("id", pid, None, false), Attribute::new("style", style, None, false)],
+    ]);
     rsx! {
         div {
-            id: "{pid}",
             role: "menu",
+            aria_orientation: "vertical",
             "data-slot": "context-menu-popup",
             "data-state": "open",
-            style: "{style}",
-            ..props.attributes,
+            "data-open": data_flag(true),
+            ..merged,
             {props.children}
         }
     }
@@ -169,12 +175,14 @@ pub fn Item(props: ItemProps) -> Element {
             r#type: "button",
             role: "menuitem",
             disabled: is_disabled,
+            aria_disabled: is_disabled.then_some("true"),
             tabindex: "{tab_index}",
             "data-slot": "context-menu-item",
-            "data-disabled": data_flag(is_disabled),
+            "data-disabled": aria_bool(is_disabled),
+            onmounted: move |evt| ctx.roving.register_mounted(props.index, evt.data()),
             onfocus: move |_| ctx.roving.set_focused(props.index),
             onclick: move |_| {
-                if !is_disabled {
+                if !(props.disabled)() {
                     props.on_select.call(());
                     ctx.set_open.call(false);
                 }
@@ -196,6 +204,7 @@ pub fn Item(props: ItemProps) -> Element {
                     evt.prevent_default();
                     ctx.roving.focus_last();
                 }
+                Key::Named(NamedKey::Tab) => ctx.set_open.call(false),
                 _ => {}
             },
             ..props.attributes,

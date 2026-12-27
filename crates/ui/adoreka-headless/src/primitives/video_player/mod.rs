@@ -2,6 +2,7 @@
 
 mod components;
 mod context;
+mod sync;
 
 pub use components::{
     FullscreenTrigger, MuteTrigger, PipTrigger, PlayTrigger, PlaybackRateTrigger, Root, RootProps,

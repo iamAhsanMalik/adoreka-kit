@@ -12,15 +12,33 @@ use super::{FloatingOptions, FloatingPlacement};
 use super::{Rect, compute_floating_position};
 
 #[cfg(target_arch = "wasm32")]
-fn attach_viewport_listeners(mut measure: impl FnMut() + 'static) -> impl FnOnce() + 'static {
+fn attach_viewport_listeners(measure: impl FnMut() + 'static) -> impl FnOnce() + 'static {
+    use std::cell::RefCell;
+    use std::rc::Rc;
+
     use wasm_bindgen::JsCast;
     use wasm_bindgen::closure::Closure;
     use web_sys::{AddEventListenerOptions, Event, EventTarget};
 
-    measure();
+    let measure_cb: Rc<RefCell<dyn FnMut()>> = Rc::new(RefCell::new(measure));
+    if let Ok(mut f) = measure_cb.try_borrow_mut() {
+        f();
+    }
     let handle = web_sys::window().map(|win| {
-        let target: EventTarget = win.into();
-        let on_evt = Closure::<dyn FnMut(Event)>::new(move |_evt: Event| measure());
+        let raf_cb = Rc::clone(&measure_cb);
+        let raf_closure = Closure::<dyn FnMut()>::new(move || {
+            if let Ok(mut f) = raf_cb.try_borrow_mut() {
+                f();
+            }
+        });
+        let raf_id = win.request_animation_frame(raf_closure.as_ref().unchecked_ref()).ok();
+        let target: EventTarget = win.clone().into();
+        let evt_cb = Rc::clone(&measure_cb);
+        let on_evt = Closure::<dyn FnMut(Event)>::new(move |_evt: Event| {
+            if let Ok(mut f) = evt_cb.try_borrow_mut() {
+                f();
+            }
+        });
         let opts_ev = AddEventListenerOptions::new();
         opts_ev.set_capture(true);
         opts_ev.set_passive(true);
@@ -34,11 +52,14 @@ fn attach_viewport_listeners(mut measure: impl FnMut() + 'static) -> impl FnOnce
             on_evt.as_ref().unchecked_ref(),
             &opts_ev,
         );
-        (target, on_evt)
+        (win, target, on_evt, raf_id, raf_closure)
     });
 
     move || {
-        if let Some((target, on_evt)) = handle {
+        if let Some((win, target, on_evt, raf_id, _raf_closure)) = handle {
+            if let Some(id) = raf_id {
+                let _ = win.cancel_animation_frame(id);
+            }
             let _ = target.remove_event_listener_with_callback_and_bool(
                 "scroll",
                 on_evt.as_ref().unchecked_ref(),

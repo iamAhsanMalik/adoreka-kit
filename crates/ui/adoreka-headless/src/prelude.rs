@@ -6,7 +6,7 @@ pub use crate::core::{
     data_flag, merge_attributes, roving_next_index, use_animated_open, use_controlled,
     use_floating, use_floating_point, use_focus_trap, use_global_escape_listener,
     use_global_keydown_listener, use_global_shortcut, use_id_or, use_outside_dismiss,
-    use_outside_scroll_lock, use_unique_id,
+    use_outside_dismiss_when, use_outside_scroll_lock, use_unique_id,
 };
 pub use crate::primitives::alert::AlertVariant;
 pub use crate::primitives::attachment::AttachmentStatus;

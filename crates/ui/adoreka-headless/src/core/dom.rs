@@ -36,12 +36,26 @@ pub fn clamp_point_to_viewport(
 }
 
 const fn clamp_axis(pos: i32, max_pos: i32, margin: i32) -> i32 {
-    if max_pos < margin || pos < 0 {
+    if max_pos < margin || pos < margin {
         margin
     } else if pos > max_pos {
         max_pos
     } else {
         pos
+    }
+}
+
+/// Focuses `mounted` cross-platform (Web/Desktop/Blitz) or falls back to DOM ID lookup on `wasm32`.
+pub(crate) fn focus_mounted(
+    mounted: Option<std::rc::Rc<dioxus::prelude::MountedData>>,
+    fallback_id: &str,
+) {
+    if let Some(node) = mounted {
+        dioxus::prelude::spawn(async move {
+            let _ = node.set_focus(true).await;
+        });
+    } else {
+        focus_element_by_id(fallback_id);
     }
 }
 
@@ -75,5 +89,19 @@ pub fn copy_text_to_clipboard(text: &str) -> bool {
     {
         let _ = text;
         false
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn clamp_axis_enforces_positive_margin_floor() {
+        assert_eq!(clamp_axis(5, 500, 16), 16);
+        assert_eq!(clamp_axis(-20, 500, 16), 16);
+        assert_eq!(clamp_axis(600, 500, 16), 500);
+        assert_eq!(clamp_axis(120, 500, 16), 120);
+        assert_eq!(clamp_axis(10, 8, 16), 16);
     }
 }

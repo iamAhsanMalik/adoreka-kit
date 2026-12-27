@@ -2,7 +2,9 @@
 
 use dioxus::prelude::*;
 
-use crate::core::{aria_bool, data_flag, use_escape_layer, use_outside_dismiss, use_unique_id};
+use crate::core::{
+    aria_bool, data_flag, use_escape_layer, use_outside_dismiss_when, use_unique_id,
+};
 
 #[derive(Clone, Copy)]
 struct NavbarCtx {
@@ -35,7 +37,11 @@ pub fn Root(props: RootProps) -> Element {
     let root_id = use_unique_id();
     let has_active = use_memo(move || active_nav.read().is_some());
     use_context_provider(|| NavbarCtx { active_nav });
-    use_outside_dismiss(root_id, move || active_nav.set(None));
+    use_outside_dismiss_when(root_id, has_active, move || {
+        if active_nav.peek().is_some() {
+            active_nav.set(None);
+        }
+    });
     use_escape_layer(has_active, move || active_nav.set(None));
 
     let rid = root_id.read().clone();
@@ -109,9 +115,19 @@ pub fn Trigger(props: TriggerProps) -> Element {
             disabled: is_disabled,
             "data-slot": "navbar-trigger",
             "data-state": if is_open { "open" } else { "closed" },
+            onmouseenter: move |_| {
+                let cur = *bar.active_nav.peek();
+                if cur.is_some() && cur != Some(nav.index) && !(props.disabled)() {
+                    bar.active_nav.set(Some(nav.index));
+                }
+            },
             onclick: move |_| {
-                if !is_disabled {
-                    bar.active_nav.set(if is_open { None } else { Some(nav.index) });
+                if !(props.disabled)() {
+                    let cur = *bar.active_nav.peek();
+                    let next = if cur == Some(nav.index) { None } else { Some(nav.index) };
+                    if cur != next {
+                        bar.active_nav.set(next);
+                    }
                 }
             },
             ..props.attributes,
@@ -144,6 +160,7 @@ pub fn Popup(props: PopupProps) -> Element {
             id: "{pid}",
             "data-slot": "navbar-popup",
             "data-state": "open",
+            "data-open": data_flag(true),
             ..props.attributes,
             {props.children}
         }
@@ -196,12 +213,15 @@ pub fn Item(props: ItemProps) -> Element {
             button {
                 r#type: "button",
                 disabled: is_disabled,
+                aria_disabled: is_disabled.then_some("true"),
                 "data-slot": "navbar-item",
-                "data-disabled": data_flag(is_disabled),
+                "data-disabled": aria_bool(is_disabled),
                 onclick: move |_| {
-                    if !is_disabled {
+                    if !(props.disabled)() {
                         props.on_select.call(());
-                        bar.active_nav.set(None);
+                        if bar.active_nav.peek().is_some() {
+                            bar.active_nav.set(None);
+                        }
                     }
                 },
                 ..props.attributes,

@@ -1,15 +1,19 @@
 //! Toast queue context handle and compound RSX components.
 
+use std::collections::HashMap;
+
 use dioxus::prelude::*;
 
 use super::types::{ToastEntry, ToastOptions, ToastPosition, ToastType, ToastUpdate, ToastVariant};
-use crate::core::dom;
+use crate::core::dom::{self, TimeoutGuard};
+use crate::core::{merge_attributes, use_global_keydown_listener, use_unique_id};
 
 /// Reactive handle for pushing, updating, and dismissing toast notifications.
 #[derive(Clone, Copy)]
 pub struct Toasts {
     items: Signal<Vec<ToastEntry>>,
     next_id: Signal<usize>,
+    timers: CopyValue<HashMap<usize, TimeoutGuard>>,
 }
 
 impl Toasts {
@@ -35,10 +39,15 @@ impl Toasts {
             && ms > 0
         {
             let mut items = self.items;
-            dom::schedule_timeout(ms, move || {
-                let Ok(mut list) = items.try_write() else { return };
-                list.retain(|t| t.id != id);
-            });
+            let mut timers = self.timers;
+            if let Some(guard) = dom::schedule_timeout(ms, move || {
+                if let Ok(mut list) = items.try_write() {
+                    list.retain(|t| t.id != id);
+                }
+                let _ = timers.try_write().map(|mut map| map.remove(&id));
+            }) {
+                self.timers.write().insert(id, guard);
+            }
         }
         id
     }
@@ -66,13 +75,15 @@ impl Toasts {
         }
     }
 
-    /// Removes the toast matching `id`.
+    /// Removes the toast matching `id` and cancels its pending auto-dismiss timer.
     pub fn dismiss(&mut self, id: usize) {
+        self.timers.write().remove(&id);
         self.items.write().retain(|t| t.id != id);
     }
 
-    /// Clears all queued toasts.
+    /// Clears all queued toasts and cancels all pending timers.
     pub fn dismiss_all(&mut self) {
+        self.timers.write().clear();
         self.items.write().clear();
     }
 
@@ -132,7 +143,8 @@ pub struct ProviderProps {
 pub fn Provider(props: ProviderProps) -> Element {
     let items = use_signal(Vec::<ToastEntry>::new);
     let next_id = use_signal(|| 1usize);
-    use_context_provider(|| Toasts { items, next_id });
+    let timers = use_hook(|| CopyValue::new(HashMap::new()));
+    use_context_provider(|| Toasts { items, next_id, timers });
     rsx! {
         div {
             "data-slot": "toast-provider",
@@ -161,13 +173,27 @@ pub struct ListProps {
 pub fn List(props: ListProps) -> Element {
     let mut toasts = use_context::<Toasts>();
     let entries = toasts.items.read().clone();
+    let region_id = use_unique_id();
+    let count = entries.len();
+    use_global_keydown_listener("F6", move || {
+        dom::focus_element_by_id(&region_id.peek());
+    });
+    let rid = region_id.read().clone();
+    let merged = merge_attributes(vec![
+        props.attributes,
+        vec![
+            Attribute::new("id", rid, None, false),
+            Attribute::new("style", format!("--toast-count: {count};"), None, false),
+        ],
+    ]);
     rsx! {
         div {
             role: "region",
+            tabindex: "-1",
             aria_label: "{props.aria_label}",
             aria_live: "polite",
             "data-slot": "toast-list",
-            ..props.attributes,
+            ..merged,
             for entry in entries {
                 Root {
                     key: "{entry.id}",

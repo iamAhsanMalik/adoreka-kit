@@ -5,8 +5,9 @@ use dioxus::prelude::keyboard_types::{Key, NamedKey};
 use dioxus::prelude::*;
 
 use crate::core::{
-    ContentAlign, ContentSide, FloatingOptions, RovingState, aria_bool, data_flag, use_controlled,
-    use_escape_layer, use_floating, use_outside_dismiss, use_roving_state, use_unique_id,
+    ContentAlign, ContentSide, FloatingOptions, RovingState, aria_bool, data_flag,
+    merge_attributes, use_controlled, use_escape_layer, use_floating, use_outside_dismiss_when,
+    use_roving_state, use_unique_id,
 };
 
 #[derive(Clone, Copy)]
@@ -70,7 +71,7 @@ pub fn Root(props: RootProps) -> Element {
             id: "{rid}",
             "data-slot": "dropdown-menu",
             "data-state": if is_open { "open" } else { "closed" },
-            "data-disabled": data_flag((props.disabled)()),
+            "data-disabled": aria_bool((props.disabled)()),
             ..props.attributes,
             {props.children}
         }
@@ -116,7 +117,7 @@ pub fn Trigger(props: TriggerProps) -> Element {
                 }
             },
             onkeydown: move |evt: KeyboardEvent| {
-                if matches!(evt.key(), Key::Named(NamedKey::ArrowDown)) && !is_disabled {
+                if matches!(evt.key(), Key::Named(NamedKey::ArrowDown)) && !(ctx.disabled)() {
                     evt.prevent_default();
                     ctx.pending_focus_first.set(true);
                     ctx.set_open.call(true);
@@ -154,8 +155,16 @@ pub struct PopupProps {
 #[component]
 pub fn Popup(props: PopupProps) -> Element {
     let mut ctx = use_context::<DropdownMenuCtx>();
+    let auto_pos_prop = props.auto_position;
+    let mut auto_pos = use_signal(|| auto_pos_prop);
+    use_effect(use_reactive!(|(auto_pos_prop,)| {
+        if *auto_pos.peek() != auto_pos_prop {
+            auto_pos.set(auto_pos_prop);
+        }
+    }));
+    let float_open = use_memo(move || *auto_pos.read() && (ctx.open)());
     let floating = use_floating(
-        ctx.open,
+        float_open,
         ctx.trigger_id,
         ctx.popup_id,
         FloatingOptions {
@@ -173,7 +182,7 @@ pub fn Popup(props: PopupProps) -> Element {
             ctx.roving.focus_first();
         }
     });
-    use_outside_dismiss(ctx.root_id, move || {
+    use_outside_dismiss_when(ctx.root_id, ctx.open, move || {
         if (ctx.open)() {
             ctx.set_open.call(false);
         }
@@ -192,16 +201,20 @@ pub fn Popup(props: PopupProps) -> Element {
         Some(pos) => (pos.side.as_str(), pos.align.as_str(), Some(pos.style)),
         None => (props.side.as_str(), props.align.as_str(), None),
     };
+    let mut base_attrs = vec![Attribute::new("id", pid, None, false)];
+    if let Some(st) = style_attr {
+        base_attrs.push(Attribute::new("style", st, None, false));
+    }
+    let merged = merge_attributes(vec![props.attributes, base_attrs]);
     rsx! {
         div {
-            id: "{pid}",
             role: "menu",
             "data-slot": "dropdown-menu-popup",
             "data-state": "open",
+            "data-open": data_flag(true),
             "data-side": side_attr,
             "data-align": align_attr,
-            style: style_attr,
-            ..props.attributes,
+            ..merged,
             {props.children}
         }
     }
@@ -243,12 +256,14 @@ pub fn Item<T: Clone + PartialEq + 'static>(props: ItemProps<T>) -> Element {
             r#type: "button",
             role: "menuitem",
             disabled: is_disabled,
+            aria_disabled: is_disabled.then_some("true"),
             tabindex: "{tab_index}",
             "data-slot": "dropdown-menu-item",
-            "data-disabled": data_flag(is_disabled),
+            "data-disabled": aria_bool(is_disabled),
+            onmounted: move |evt| ctx.roving.register_mounted(props.index, evt.data()),
             onfocus: move |_| ctx.roving.set_focused(props.index),
             onclick: move |_| {
-                if !is_disabled {
+                if !((ctx.disabled)() || (props.disabled)()) {
                     props.on_select.call(val.clone());
                     ctx.set_open.call(false);
                 }
@@ -270,6 +285,7 @@ pub fn Item<T: Clone + PartialEq + 'static>(props: ItemProps<T>) -> Element {
                     evt.prevent_default();
                     ctx.roving.focus_last();
                 }
+                Key::Named(NamedKey::Tab) => ctx.set_open.call(false),
                 _ => {}
             },
             ..props.attributes,

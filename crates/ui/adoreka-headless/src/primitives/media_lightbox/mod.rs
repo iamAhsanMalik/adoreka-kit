@@ -5,6 +5,7 @@ mod item;
 use dioxus::prelude::keyboard_types::{Key, NamedKey};
 use dioxus::prelude::*;
 
+use crate::core::sanitize::sanitize_resource_url;
 use crate::core::{
     aria_bool, use_escape_layer, use_focus_trap, use_outside_scroll_lock, use_unique_id,
 };
@@ -107,7 +108,7 @@ pub fn MediaLightbox(
                 div {
                     "data-slot": "media-lightbox-header",
                     h2 { id: title_id, "data-slot": "media-lightbox-title", {title_text} }
-                    if let Some(href) = item.download_href.clone() {
+                    if let Some(href) = item.download_href.as_deref().and_then(sanitize_resource_url) {
                         a { href, download: "", "data-slot": "media-lightbox-download", "Download" }
                     }
                     button {
@@ -162,29 +163,38 @@ fn render_lightbox_nav(
 
 fn render_lightbox_stage(item: &LightboxItem) -> Element {
     let alt_text = item.alt.clone().or_else(|| item.title.clone()).unwrap_or_default();
+    let safe_src = sanitize_resource_url(&item.src);
     match item.kind {
         LightboxMediaKind::Image => rsx! {
             div {
                 "data-slot": "media-lightbox-stage",
-                img { src: item.src.clone(), alt: alt_text, "data-slot": "media-lightbox-image" }
+                if let Some(src) = safe_src {
+                    img { src, alt: alt_text, "data-slot": "media-lightbox-image" }
+                }
             }
         },
         LightboxMediaKind::Video => rsx! {
             div {
                 "data-slot": "media-lightbox-stage",
-                video { src: item.src.clone(), controls: true, "data-slot": "media-lightbox-video" }
+                if let Some(src) = safe_src {
+                    video { src, controls: true, "data-slot": "media-lightbox-video" }
+                }
             }
         },
         LightboxMediaKind::Audio => rsx! {
             div {
                 "data-slot": "media-lightbox-stage",
-                audio { src: item.src.clone(), controls: true, "data-slot": "media-lightbox-audio" }
+                if let Some(src) = safe_src {
+                    audio { src, controls: true, "data-slot": "media-lightbox-audio" }
+                }
             }
         },
         LightboxMediaKind::Pdf => rsx! {
             div {
                 "data-slot": "media-lightbox-stage",
-                a { href: item.src.clone(), "data-slot": "media-lightbox-pdf-link", "Open PDF" }
+                if let Some(href) = safe_src {
+                    a { href, "data-slot": "media-lightbox-pdf-link", "Open PDF" }
+                }
             }
         },
         LightboxMediaKind::Code => rsx! {

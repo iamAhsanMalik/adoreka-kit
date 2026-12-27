@@ -1,37 +1,35 @@
 //! Reactive hooks for unique IDs, controlled state, Escape stacks, focus traps, and dismissal.
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use dioxus::prelude::*;
-use dioxus_vdom::use_drop;
+use dioxus_vdom::{provide_root_context, use_drop};
 
 use crate::core::dom;
 
-/// Generates a runtime-unique DOM ID prefixed with `"adk-"`.
-pub fn use_unique_id() -> Signal<String> {
-    static NEXT_ID: AtomicUsize = AtomicUsize::new(1);
+#[derive(Clone)]
+struct RootIdCounter(Rc<Cell<usize>>);
 
+/// Generates a deterministic per-tree DOM ID prefixed with `"adk-"` (SSR-safe across renders).
+pub fn use_unique_id() -> Signal<String> {
     let initial = use_hook(|| {
-        let id = NEXT_ID.fetch_add(1, Ordering::Relaxed);
+        let counter = try_consume_context::<RootIdCounter>()
+            .unwrap_or_else(|| provide_root_context(RootIdCounter(Rc::new(Cell::new(0)))));
+        let id = counter.0.get().saturating_add(1);
+        counter.0.set(id);
         format!("adk-{id}")
     });
     use_signal(|| initial)
 }
 
-/// Prefers a caller-provided ID when present, falling back to `gen_id`.
+/// Prefers a caller-provided ID when present, falling back to `gen_id` without mutating it.
 pub fn use_id_or<T: Clone + PartialEq + 'static>(
-    mut gen_id: Signal<T>,
+    gen_id: Signal<T>,
     user_id: ReadSignal<Option<T>>,
 ) -> Memo<T> {
-    use_effect(move || {
-        if let Some(id) = user_id() {
-            gen_id.set(id);
-        }
-    });
-
-    use_memo(move || user_id().unwrap_or_else(|| gen_id.peek().clone()))
+    use_memo(move || user_id().unwrap_or_else(|| gen_id.read().clone()))
 }
 
 /// Bundles controlled `value`, fallback `default`, and `on_change` callback props.
@@ -84,9 +82,10 @@ where
     });
 }
 
-/// Registers a global Escape listener so open overlays dismiss on Escape regardless of focus.
+/// Registers a global LIFO Escape listener participating in the shared dismissal stack.
 pub fn use_global_escape_listener(on_escape: impl FnMut() + Clone + 'static) {
-    use_global_keydown_listener("Escape", on_escape);
+    let active = use_signal(|| true);
+    use_escape_layer(active, on_escape);
 }
 
 thread_local! {
@@ -106,11 +105,16 @@ pub fn use_escape_layer(
     let layer_id = use_hook(next_layer_id);
     use_effect_with_cleanup(move || {
         let guard = if active.cloned() {
-            DISMISS_STACK.with(|stack| stack.borrow_mut().push(layer_id));
+            DISMISS_STACK.with(|stack| {
+                if let Ok(mut list) = stack.try_borrow_mut() {
+                    list.push(layer_id);
+                }
+            });
             let mut handler = on_escape.clone();
             dom::add_document_keydown_listener("Escape", move || {
-                let is_top =
-                    DISMISS_STACK.with(|stack| stack.borrow().last().copied() == Some(layer_id));
+                let is_top = DISMISS_STACK.with(|stack| {
+                    stack.try_borrow().ok().and_then(|v| v.last().copied()) == Some(layer_id)
+                });
                 if is_top {
                     handler();
                 }
@@ -119,7 +123,11 @@ pub fn use_escape_layer(
             None
         };
         move || {
-            DISMISS_STACK.with(|stack| stack.borrow_mut().retain(|&id| id != layer_id));
+            DISMISS_STACK.with(|stack| {
+                if let Ok(mut list) = stack.try_borrow_mut() {
+                    list.retain(|&id| id != layer_id);
+                }
+            });
             drop(guard);
         }
     });
@@ -157,15 +165,29 @@ pub fn use_focus_trap(
     });
 }
 
-/// Fires `on_dismiss` when pointerdown or focusin lands outside the element matching `id`.
+/// Fires `on_dismiss` when pointerdown or focusin lands outside `id` while `active` is `true`.
+pub fn use_outside_dismiss_when(
+    id: impl Readable<Target = String> + Copy + 'static,
+    active: impl Readable<Target = bool> + Copy + 'static,
+    on_dismiss: impl FnMut() + Clone + 'static,
+) {
+    use_effect_with_cleanup(move || {
+        let guard = if active.cloned() {
+            dom::add_outside_dismiss_listener(id.cloned(), on_dismiss.clone())
+        } else {
+            None
+        };
+        move || drop(guard)
+    });
+}
+
+/// Fires `on_dismiss` unconditionally when pointerdown or focusin lands outside `id`.
 pub fn use_outside_dismiss(
     id: impl Readable<Target = String> + Copy + 'static,
     on_dismiss: impl FnMut() + Clone + 'static,
 ) {
-    use_effect_with_cleanup(move || {
-        let guard = dom::add_outside_dismiss_listener(id.cloned(), on_dismiss.clone());
-        move || drop(guard)
-    });
+    let active = use_signal(|| true);
+    use_outside_dismiss_when(id, active, on_dismiss);
 }
 
 /// Prevents background wheel/touchmove scrolling outside `id` while `active` is `true`.

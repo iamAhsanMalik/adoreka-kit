@@ -1,4 +1,4 @@
-//! Accessible application settings layout and section primitives.
+//! Accessible application settings layout with live search filtering and connected sections.
 
 use dioxus::prelude::*;
 
@@ -36,7 +36,16 @@ pub fn Root(props: RootProps) -> Element {
         use_controlled(props.section, props.default_section, props.on_section_change);
     let search = use_signal(String::new);
     use_context_provider(|| SettingsCtx { active_section, set_section, search });
-    rsx! { div { "data-slot": "settings", ..props.attributes, {props.children} } }
+    let query = search.read().clone();
+    rsx! {
+        div {
+            "data-slot": "settings",
+            "data-active-section": "{active_section()}",
+            "data-searching": aria_bool(!query.trim().is_empty()),
+            ..props.attributes,
+            {props.children}
+        }
+    }
 }
 
 /// Props for [`Search`].
@@ -50,7 +59,7 @@ pub struct SearchProps {
     pub attributes: Vec<Attribute>,
 }
 
-/// Settings filter input (`type="search"`).
+/// Settings filter input (`type="search"`) connected to [`Section`] and [`Item`] visibility.
 #[component]
 pub fn Search(props: SearchProps) -> Element {
     let mut ctx = use_context::<SettingsCtx>();
@@ -142,8 +151,11 @@ pub fn Content(props: ContentProps) -> Element {
 /// Props for [`Section`].
 #[derive(Props, Clone, PartialEq)]
 pub struct SectionProps {
-    /// Section identifier.
+    /// Section identifier matched against the active section in [`Root`].
     pub id: String,
+    /// Optional searchable keywords matched against [`Search`].
+    #[props(default)]
+    pub keywords: Option<String>,
     /// Additional HTML attributes.
     #[props(extends = GlobalAttributes)]
     pub attributes: Vec<Attribute>,
@@ -151,10 +163,35 @@ pub struct SectionProps {
     pub children: Element,
 }
 
-/// Settings category section.
+/// Settings category section connected to active navigation and live search state.
 #[component]
 pub fn Section(props: SectionProps) -> Element {
-    rsx! { section { id: "{props.id}", "data-slot": "settings-section", ..props.attributes, {props.children} } }
+    let ctx = try_use_context::<SettingsCtx>();
+    let (active, visible) = ctx.map_or((true, true), |c| {
+        let active_id = c.active_section.read();
+        let query = c.search.read();
+        let q = query.trim().to_ascii_lowercase();
+        let is_active = active_id.is_empty() || active_id.as_str() == props.id;
+        if q.is_empty() {
+            (is_active, is_active)
+        } else {
+            let id_match = props.id.to_ascii_lowercase().contains(&q);
+            let kw_match =
+                props.keywords.as_deref().is_some_and(|k| k.to_ascii_lowercase().contains(&q));
+            (is_active, id_match || kw_match)
+        }
+    });
+    rsx! {
+        section {
+            id: "{props.id}",
+            hidden: !visible,
+            "data-slot": "settings-section",
+            "data-active": data_flag(active),
+            "data-hidden": data_flag(!visible),
+            ..props.attributes,
+            {props.children}
+        }
+    }
 }
 
 /// Props for [`Group`].
@@ -176,6 +213,9 @@ pub fn Group(props: GroupProps) -> Element {
 /// Props for [`Item`].
 #[derive(Props, Clone, PartialEq)]
 pub struct ItemProps {
+    /// Optional searchable keywords matched against [`Search`].
+    #[props(default)]
+    pub keywords: Option<String>,
     /// Additional HTML attributes.
     #[props(extends = GlobalAttributes)]
     pub attributes: Vec<Attribute>,
@@ -183,10 +223,27 @@ pub struct ItemProps {
     pub children: Element,
 }
 
-/// Single preference row.
+/// Single preference row filtered by [`Search`] when `keywords` is provided.
 #[component]
 pub fn Item(props: ItemProps) -> Element {
-    rsx! { div { "data-slot": "settings-item", ..props.attributes, {props.children} } }
+    let visible = try_use_context::<SettingsCtx>().is_none_or(|c| {
+        let query = c.search.read();
+        let q = query.trim().to_ascii_lowercase();
+        if q.is_empty() {
+            true
+        } else {
+            props.keywords.as_deref().is_none_or(|k| k.to_ascii_lowercase().contains(&q))
+        }
+    });
+    rsx! {
+        div {
+            hidden: !visible,
+            "data-slot": "settings-item",
+            "data-hidden": data_flag(!visible),
+            ..props.attributes,
+            {props.children}
+        }
+    }
 }
 
 /// Props for [`ItemTitle`].
@@ -235,4 +292,34 @@ pub struct ItemControlProps {
 #[component]
 pub fn ItemControl(props: ItemControlProps) -> Element {
     rsx! { div { "data-slot": "settings-item-control", ..props.attributes, {props.children} } }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn section_without_keywords_is_hidden_when_search_does_not_match_id() {
+        #[component]
+        fn Harness() -> Element {
+            let active_section = use_memo(|| "general".to_string());
+            let set_section = Callback::new(|_| {});
+            let search = use_signal(|| "theme".to_string());
+            use_context_provider(|| SettingsCtx { active_section, set_section, search });
+            rsx! {
+                Content {
+                    Section { id: "general".to_string(), keywords: Some("theme dark".to_string()), "Gen" }
+                    Section { id: "alerts".to_string(), "Alerts" }
+                    Section { id: "theme-sync".to_string(), "Sync" }
+                }
+            }
+        }
+
+        let html = dioxus_ssr::render_element(rsx! { Harness {} });
+        assert!(html.contains("id=\"general\"") && html.contains("data-active=\"\""));
+        assert!(html.contains("id=\"theme-sync\""));
+        let alerts_idx = html.find("id=\"alerts\"").expect("alerts section present");
+        let alerts_slice = &html[alerts_idx.saturating_sub(20)..(alerts_idx + 120).min(html.len())];
+        assert!(alerts_slice.contains("data-hidden=\"\""));
+    }
 }
