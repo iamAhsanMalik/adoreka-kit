@@ -87,7 +87,7 @@ pub fn generate_orders(count: usize) -> Rc<[VirtualOrder]> {
             order_code: format!("ORD-{:05}", i + 1),
             customer: CUSTOMERS[i % CUSTOMERS.len()].to_string(),
             region: REGIONS[(i / 3) % REGIONS.len()].to_string(),
-            amount: 120.0 + f64::from(((i * 37) % 1900) as u32),
+            amount: 120.0 + f64::from(u32::try_from((i * 37) % 1900).unwrap_or(0)),
             status: STATUSES[(i / 2) % STATUSES.len()].to_string(),
         })
         .collect()

@@ -6,6 +6,8 @@
 //! `document::eval`).
 
 #![forbid(unsafe_code)]
+// Date math, color conversion, media duration, and pointer geometry intentionally cast numeric types.
+#![allow(clippy::cast_precision_loss, clippy::cast_possible_truncation, clippy::cast_sign_loss)]
 
 mod aliases;
 pub mod core;

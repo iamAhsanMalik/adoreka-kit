@@ -17,7 +17,6 @@ use dioxus::prelude::*;
 use dx_docs_kit::browser;
 use dx_docs_kit::prelude::*;
 
-const CHARTS_CSS: Asset = asset!("/assets/adoreka-charts.css");
 const FAVICON: Asset = asset!("/assets/favicon.svg");
 const GRID_CSS: Asset = asset!("/assets/adoreka-grid.css");
 const LANDING_CSS: Asset = asset!("/assets/landing.css");
@@ -100,7 +99,7 @@ fn App() -> Element {
     let favicon_href = FAVICON_HREF.get_or_init(|| FAVICON.to_string()).as_str();
 
     rsx! {
-        document::Stylesheet { href: CHARTS_CSS }
+        style { {adoreka_kit::styled::CHARTS_CSS} }
         document::Stylesheet { href: GRID_CSS }
         document::Stylesheet { href: LANDING_CSS }
         DocsShell {

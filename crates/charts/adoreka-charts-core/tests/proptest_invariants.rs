@@ -4,6 +4,9 @@
 //! `Scale::{Linear, Log, Time}` map/invert round-trips, `hit_test_scene_index` bounds,
 //! log bar non-zero height, invalid-date fallback, and `StackedBar` negative stacking.
 
+// Property tests cast bounded sample indices to `f64` coordinates.
+#![allow(clippy::cast_precision_loss)]
+
 use std::collections::BTreeSet;
 
 use adoreka_charts_core::{

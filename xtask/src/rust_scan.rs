@@ -138,36 +138,56 @@ fn check_clippy_attributes(
     code_lines: &[&str],
     errors: &mut Vec<String>,
 ) {
-    for (idx, code_line) in code_lines.iter().enumerate() {
-        let compact: String = code_line.chars().filter(|c| !c.is_whitespace()).collect();
+    let mut idx = 0usize;
+    while idx < code_lines.len() {
+        let compact: String = code_lines[idx].chars().filter(|c| !c.is_whitespace()).collect();
         if compact.is_empty() {
+            idx += 1;
             continue;
+        }
+        let attr_start = compact.contains("#[allow(")
+            || compact.contains("#![allow(")
+            || compact.contains("#[expect(")
+            || compact.contains("#![expect(");
+        if !attr_start {
+            idx += 1;
+            continue;
+        }
+        let start_idx = idx;
+        let mut joined = compact;
+        while !joined.contains(']') && idx + 1 < code_lines.len() {
+            idx += 1;
+            for ch in code_lines[idx].chars().filter(|c| !c.is_whitespace()) {
+                joined.push(ch);
+            }
         }
 
         for forbidden in FORBIDDEN_ALLOW_ATTRIBUTES {
-            if compact.contains(&format!("#[{forbidden}"))
-                || compact.contains(&format!("#![{forbidden}"))
+            if joined.contains(&format!("#[{forbidden}"))
+                || joined.contains(&format!("#![{forbidden}"))
             {
                 errors.push(format!(
                     "{rel}:{} uses forbidden blanket lint suppression `{forbidden}`.",
-                    idx + 1
+                    start_idx + 1
                 ));
             }
         }
 
-        let is_clippy_suppress = compact.contains("#[allow(clippy::")
-            || compact.contains("#![allow(clippy::")
-            || compact.contains("#[expect(clippy::")
-            || compact.contains("#![expect(clippy::");
+        let is_clippy_suppress = joined.contains("#[allow(clippy::")
+            || joined.contains("#![allow(clippy::")
+            || joined.contains("#[expect(clippy::")
+            || joined.contains("#![expect(clippy::");
         if is_clippy_suppress {
-            let prev = idx.checked_sub(1).and_then(|i| raw_lines.get(i)).map_or("", |s| s.trim());
+            let prev =
+                start_idx.checked_sub(1).and_then(|i| raw_lines.get(i)).map_or("", |s| s.trim());
             if !prev.starts_with("//") {
                 errors.push(format!(
                     "{rel}:{} has #[allow/expect(clippy::...)] without a `//` rationale comment directly above it.",
-                    idx + 1
+                    start_idx + 1
                 ));
             }
         }
+        idx += 1;
     }
 }
 
@@ -237,5 +257,14 @@ mod tests {
         let code = "chart::Root { a: 1 } world_map::Root\n{ b: 2 } chart::Root::default()";
         assert_eq!(count_component_mounts(code, "chart::Root"), 1);
         assert_eq!(count_component_mounts(code, "world_map::Root"), 1);
+    }
+
+    #[test]
+    fn catches_multiline_forbidden_and_unjustified_allow_attributes() {
+        let raw = vec!["#[allow(", "    clippy::all", ")]", "fn f() {}"];
+        let mut errors = Vec::new();
+        super::check_clippy_attributes("demo.rs", &raw, &raw, &mut errors);
+        assert!(errors.iter().any(|e| e.contains("allow(clippy::all)")));
+        assert!(errors.iter().any(|e| e.contains("rationale comment")));
     }
 }

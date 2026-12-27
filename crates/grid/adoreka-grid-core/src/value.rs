@@ -29,6 +29,8 @@ impl CellValue {
     /// Extracts a numeric `f64` from `Int` or non-`NaN` `Number` values.
     pub fn as_f64(&self) -> Option<f64> {
         match *self {
+            // Explicit floating-point extraction API; callers needing exact integers match `Int`.
+            #[allow(clippy::cast_precision_loss)]
             Self::Int(i) => Some(i as f64),
             Self::Number(n) if !n.is_nan() => Some(n),
             _ => None,
@@ -85,6 +87,8 @@ pub(crate) fn cmp_i64_f64(i: i64, f: f64) -> Ordering {
     if f >= MAX_I64_EXCL_F64 {
         return Ordering::Less;
     }
+    // Range guards above ensure finite `f` is strictly in `[-2^63, 2^63)`, fitting in `i64`.
+    #[allow(clippy::cast_possible_truncation)]
     let trunc = f.trunc() as i64;
     match i.cmp(&trunc) {
         Ordering::Equal => {

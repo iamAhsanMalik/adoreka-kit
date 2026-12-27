@@ -1,5 +1,8 @@
 //! Regression tests for PR #44: `Scale::Time`/`Log` edge handling and `O(N)` indicators.
 
+// Test window lengths and indices are small integers well within `f64` exact precision.
+#![allow(clippy::cast_precision_loss)]
+
 use adoreka_charts_core::{Scale, bollinger_bands, sma};
 
 #[test]

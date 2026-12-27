@@ -1,8 +1,8 @@
 // ALLOW_LARGE_FILE: comprehensive release-hardening test suite migrated verbatim from adoreka-charts
 //! Regression and API contract tests for `adoreka-charts-core` `0.1.0` release hardening.
 
-// Tests assert exact literal round-trip values without floating-point arithmetic.
-#![allow(clippy::float_cmp)]
+// Tests assert exact literal round-trip values and cast small indices to `f64`.
+#![allow(clippy::float_cmp, clippy::cast_precision_loss)]
 
 use std::collections::BTreeSet;
 

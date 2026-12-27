@@ -63,12 +63,22 @@
 //! }
 //! ```
 
+// SVG/Canvas2D viewBox coordinates, HiDPI canvas sizing, and pointer math require numeric casts.
+#![allow(clippy::cast_precision_loss, clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+
 pub mod chart;
 mod viewbox;
 #[cfg(feature = "world-map")]
 pub mod world_map;
 
 pub use adoreka_charts_core as core;
+
+/// Compile-time flag indicating whether opt-in styled chart CSS is bundled.
+pub const IS_STYLED: bool = cfg!(feature = "styled");
+
+/// Opt-in layered stylesheet (`@layer adoreka.tokens, adoreka.components;`) for charts & `WorldMap`.
+#[cfg(feature = "styled")]
+pub const STYLED_CSS: &str = include_str!("../assets/adoreka-charts.css");
 
 /// Re-exported module items.
 pub mod prelude {

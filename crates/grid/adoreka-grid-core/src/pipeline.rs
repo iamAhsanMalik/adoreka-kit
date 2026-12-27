@@ -177,8 +177,11 @@ impl AggValue {
             Self::Num(f) => {
                 if !f.is_finite() {
                     "—".to_string()
-                } else if (f - f.round()).abs() < 1e-9 && f.abs() <= i64::MAX as f64 {
-                    format!("{}", f.round() as i64)
+                } else if (f - f.round()).abs() < 1e-9 && f.abs() <= 9_007_199_254_740_992.0 {
+                    // Range guard above clamps `|f| <= 2^53`, so `f.round()` fits losslessly in `i64`.
+                    #[allow(clippy::cast_possible_truncation)]
+                    let int_val = f.round() as i64;
+                    format!("{int_val}")
                 } else {
                     format!("{f:.2}")
                 }
@@ -225,6 +228,8 @@ pub(crate) fn fold_nums(iter: impl Iterator<Item = f64>, agg: Aggregate) -> AggV
     }
     match agg {
         Aggregate::Sum => AggValue::Num(sum),
+        // Row counts in UI tables are well within `f64`'s 52-bit exact integer mantissa.
+        #[allow(clippy::cast_precision_loss)]
         Aggregate::Avg => AggValue::Num(sum / count as f64),
         Aggregate::Min => AggValue::Num(min),
         Aggregate::Max => AggValue::Num(max),

@@ -45,7 +45,7 @@ impl GridDate {
     /// Returns the day of week with `0 = Sunday` through `6 = Saturday`.
     pub fn weekday(self) -> u32 {
         // 1970-01-01 was Thursday (4 in Sunday-indexed week).
-        (self.days_from_epoch() + 4).rem_euclid(7) as u32
+        u32::try_from((self.days_from_epoch() + 4).rem_euclid(7)).unwrap_or(0)
     }
 
     fn days_from_epoch(self) -> i64 {
@@ -70,7 +70,10 @@ impl GridDate {
         let day = doy - (153 * mp + 2) / 5 + 1;
         let month = if mp < 10 { mp + 3 } else { mp - 9 };
         let year = if month <= 2 { y + 1 } else { y };
-        Self::new(year as i32, month as u32, day as u32)
+        let y_i32 = i32::try_from(year).unwrap_or(if year < 0 { i32::MIN } else { i32::MAX });
+        let m_u32 = u32::try_from(month).unwrap_or(1);
+        let d_u32 = u32::try_from(day).unwrap_or(1);
+        Self::new(y_i32, m_u32, d_u32)
     }
 }
 

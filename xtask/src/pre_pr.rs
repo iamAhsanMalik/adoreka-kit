@@ -26,6 +26,16 @@ const FEATURE_MATRIX: &[&[&str]] = &[
     &["--all-features"],
 ];
 
+const STANDALONE_CRATES: &[&str] = &[
+    "adoreka-charts-core",
+    "adoreka-charts",
+    "adoreka-grid-core",
+    "adoreka-grid",
+    "adoreka-attributes",
+    "adoreka-headless",
+    "adoreka-components",
+];
+
 const FORBIDDEN_PACKAGE_PREFIXES: &[&str] = &[
     ".agents/",
     ".cursor/",
@@ -74,6 +84,9 @@ pub fn run(root: &Path, skip_deny: bool) -> Result<(), String> {
         let mut args = vec!["check", "-p", "adoreka-kit"];
         args.extend_from_slice(flags);
         run_cmd(root, &cargo, &args, &[])?;
+    }
+    for krate in STANDALONE_CRATES {
+        run_cmd(root, &cargo, &["check", "-p", krate, "--no-default-features"], &[])?;
     }
 
     println!("==> [4/8] WASM Target Checks");
@@ -151,13 +164,14 @@ pub fn run(root: &Path, skip_deny: bool) -> Result<(), String> {
 }
 
 fn ensure_wasm_target_installed(root: &Path) -> Result<(), String> {
-    let Ok(output) =
-        Command::new("rustup").args(["target", "list", "--installed"]).current_dir(root).output()
-    else {
-        return Ok(());
-    };
+    let output = Command::new("rustup")
+        .args(["target", "list", "--installed"])
+        .current_dir(root)
+        .output()
+        .map_err(|err| format!("failed to execute `rustup target list --installed`: {err}"))?;
     if !output.status.success() {
-        return Ok(());
+        let stderr = String::from_utf8_lossy(&output.stderr);
+        return Err(format!("`rustup target list --installed` failed: {stderr}"));
     }
     let list = String::from_utf8_lossy(&output.stdout);
     if list.lines().any(|line| line.trim() == "wasm32-unknown-unknown") {

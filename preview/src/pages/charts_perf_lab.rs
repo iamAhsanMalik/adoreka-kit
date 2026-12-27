@@ -211,10 +211,10 @@ fn generate_numeric_series(count: usize, series_count: usize) -> Vec<NumericSeri
     let sample = count.min(20_000);
     (0..series_count)
         .map(|s| {
-            let phase = (s as f64) * 1.1;
+            let phase = f64::from(u32::try_from(s).unwrap_or(0)) * 1.1;
             let vals: Vec<f64> = (0..sample)
                 .map(|i| {
-                    let t = i as f64;
+                    let t = f64::from(u32::try_from(i).unwrap_or(0));
                     (t * 0.04 + phase).sin().mul_add(32.0, (t * 0.005).cos().mul_add(18.0, 100.0))
                 })
                 .collect();
