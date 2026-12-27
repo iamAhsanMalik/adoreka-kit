@@ -1,6 +1,8 @@
 //! Interactive chart surface (`chart::Canvas`) supporting SVG and optional `wasm32` `Canvas2D`,
 //! pointer/keyboard hit-testing, brush zoom, and an isolated accessibility table.
 
+#[cfg(all(target_arch = "wasm32", any(feature = "canvas", feature = "world-map")))]
+mod a11y_throttle;
 mod events;
 #[cfg(all(target_arch = "wasm32", feature = "canvas"))]
 mod render_effect;
@@ -27,22 +29,7 @@ pub fn Canvas(
     let ctx = use_chart();
     let scene = Rc::clone(&ctx.scene.read());
     #[cfg(all(target_arch = "wasm32", any(feature = "canvas", feature = "world-map")))]
-    let a11y_scene = {
-        let mut a11y_sig = use_signal(|| Rc::clone(&scene));
-        let last_a11y_ms = use_hook(|| Rc::new(std::cell::Cell::new(f64::NEG_INFINITY)));
-        let last_a11y_eff = Rc::clone(&last_a11y_ms);
-        use_effect(move || {
-            let cur = Rc::clone(&ctx.scene.read());
-            let now = js_sys::Date::now();
-            if now - last_a11y_eff.get() >= 1000.0 {
-                last_a11y_eff.set(now);
-                if !Rc::ptr_eq(&*a11y_sig.peek(), &cur) {
-                    a11y_sig.set(cur);
-                }
-            }
-        });
-        Rc::clone(&a11y_sig.read())
-    };
+    let a11y_scene = a11y_throttle::use_throttled_a11y_scene(ctx.scene, &scene);
     #[cfg(not(all(target_arch = "wasm32", any(feature = "canvas", feature = "world-map"))))]
     let a11y_scene = Rc::clone(&scene);
 

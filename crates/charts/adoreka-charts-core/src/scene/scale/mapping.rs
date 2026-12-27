@@ -138,8 +138,22 @@ impl Scale {
                 range_start + t * (range_end - range_start)
             }
             Self::Time { domain_min_ms, domain_max_ms, range_start, range_end } => {
-                let d_span = (domain_max_ms - domain_min_ms).max(1.0);
-                let t = (value - domain_min_ms) / d_span;
+                if !value.is_finite() || !domain_min_ms.is_finite() || !domain_max_ms.is_finite() {
+                    return f64::NAN;
+                }
+                let d_span = domain_max_ms - domain_min_ms;
+                if d_span == 0.0 {
+                    return range_start;
+                }
+                let t = if d_span.is_finite() {
+                    (value - domain_min_ms) / d_span
+                } else {
+                    let hd = domain_max_ms * 0.5 - domain_min_ms * 0.5;
+                    if hd == 0.0 || !hd.is_finite() {
+                        return range_start;
+                    }
+                    (value * 0.5 - domain_min_ms * 0.5) / hd
+                };
                 range_start + t * (range_end - range_start)
             }
         }
@@ -181,6 +195,9 @@ impl Scale {
                 }
             }
             Self::Log { base, domain_min, domain_max, range_start, range_end } => {
+                if !px.is_finite() {
+                    return f64::NAN;
+                }
                 let (b, lo, hi) = Self::sanitize_log_params(base, domain_min, domain_max);
                 let r_span = range_end - range_start;
                 if r_span.abs() <= 1e-12 {
@@ -192,12 +209,21 @@ impl Scale {
                 b.powf(log_lo + t * (log_hi - log_lo))
             }
             Self::Time { domain_min_ms, domain_max_ms, range_start, range_end } => {
+                if !px.is_finite() {
+                    return f64::NAN;
+                }
                 let r_span = range_end - range_start;
                 if r_span.abs() <= 1e-12 {
                     return domain_min_ms;
                 }
                 let t = (px - range_start) / r_span;
-                domain_min_ms + t * (domain_max_ms - domain_min_ms)
+                let span = domain_max_ms - domain_min_ms;
+                if span.is_finite() {
+                    domain_min_ms + t * span
+                } else {
+                    let half = domain_max_ms * 0.5 - domain_min_ms * 0.5;
+                    domain_min_ms + (t * 2.0) * half
+                }
             }
         }
     }
