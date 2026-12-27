@@ -322,3 +322,60 @@
   border-color: var(--kit-border-strong, var(--kit-border));
   color: var(--kit-fg);
 }
+
+/* ── Charts Studio & Capability Preset Pills (beat @layer dx-kit.reset) ─── */
+.ak-wm-pill-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 6px;
+  margin-bottom: 10px;
+}
+
+.ak-wm-pill {
+  appearance: none;
+  font-family: inherit;
+  line-height: 1.25;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 2rem;
+  min-height: 2rem;
+  padding: 5px 12px;
+  border-radius: 999px;
+  font-size: 0.75rem;
+  font-weight: 500;
+  cursor: pointer;
+  color: var(--kit-muted, #a1a1aa);
+  background: var(--kit-surface-2, #18181b);
+  border: 1px solid var(--kit-border, rgba(255, 255, 255, 0.14));
+  transition: color 140ms ease, border-color 140ms ease, background-color 140ms ease;
+}
+
+.ak-wm-pill:hover,
+.ak-wm-pill[aria-pressed="true"] {
+  color: var(--kit-fg, #fafafa);
+  border-color: var(--kit-accent-text, #38bdf8);
+  background: var(--kit-accent-soft, rgba(56, 189, 248, 0.14));
+}
+
+:root[data-theme="light"] .ak-wm-pill,
+[data-theme="light"] .ak-wm-pill {
+  color: var(--kit-muted, #3f3f46);
+  background: var(--kit-surface-2, #f4f4f5);
+  border-color: var(--kit-border, rgba(9, 9, 11, 0.16));
+}
+
+:root[data-theme="light"] .ak-wm-pill:hover,
+:root[data-theme="light"] .ak-wm-pill[aria-pressed="true"],
+[data-theme="light"] .ak-wm-pill:hover,
+[data-theme="light"] .ak-wm-pill[aria-pressed="true"] {
+  color: var(--kit-fg, #09090b);
+  border-color: var(--kit-accent-text, #0284c7);
+  background: var(--kit-accent-soft, rgba(2, 132, 199, 0.12));
+}
+
+.ak-wm-pill:focus-visible {
+  outline: 2px solid var(--kit-accent-text, #38bdf8);
+  outline-offset: 2px;
+}
