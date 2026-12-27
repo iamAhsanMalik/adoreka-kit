@@ -4,6 +4,7 @@
 use crate::data::YAxisSide;
 use crate::math::{nice_ticks, rect_path};
 
+use super::config::SceneConfig;
 use super::ir::{Paint, PlotBox, SceneOp, TextAlign, TextKind};
 use super::scale::{ReferenceAxis, ReferenceBand, ReferenceLine, Scale, ScaleDomain, YScaleKind};
 
@@ -217,7 +218,7 @@ pub(crate) fn render_reference_lines(
 }
 
 /// Appends shaded vertical X-axis target bands (`ReferenceAxis::X`), clipped strictly to `plot_box`.
-#[cfg(feature = "cartesian")]
+#[cfg(any(feature = "cartesian", feature = "candlestick"))]
 pub(crate) fn render_x_reference_bands(
     bands: &[ReferenceBand],
     plot_box: PlotBox,
@@ -265,7 +266,7 @@ pub(crate) fn render_x_reference_bands(
 }
 
 /// Appends vertical X-axis threshold lines (`ReferenceAxis::X`), skipping out-of-range values.
-#[cfg(feature = "cartesian")]
+#[cfg(any(feature = "cartesian", feature = "candlestick"))]
 pub(crate) fn render_x_reference_lines(
     lines: &[ReferenceLine],
     plot_box: PlotBox,
@@ -303,6 +304,30 @@ pub(crate) fn render_x_reference_lines(
                 align: TextAlign::Start,
                 kind: TextKind::Axis,
             });
+        }
+    }
+}
+
+/// Appends optional X, primary Y, and secondary Y axis titles onto `ops`.
+#[cfg(any(feature = "cartesian", feature = "candlestick"))]
+pub(crate) fn emit_axis_titles(
+    cfg: &SceneConfig,
+    pad_l: f64,
+    plot_w: f64,
+    pad_t: f64,
+    h: f64,
+    ops: &mut Vec<SceneOp>,
+) {
+    let items = [
+        (&cfg.x_axis_title, pad_l + plot_w * 0.5, h - 4.0, TextAlign::Middle),
+        (&cfg.y_axis_title, pad_l, (pad_t - 8.0).max(11.0), TextAlign::Start),
+        (&cfg.y2_axis_title, pad_l + plot_w, (pad_t - 8.0).max(11.0), TextAlign::End),
+    ];
+    for (title_opt, x, y, align) in items {
+        if let Some(title) = title_opt
+            && !title.is_empty()
+        {
+            ops.push(SceneOp::Text { x, y, text: title.clone(), align, kind: TextKind::Axis });
         }
     }
 }

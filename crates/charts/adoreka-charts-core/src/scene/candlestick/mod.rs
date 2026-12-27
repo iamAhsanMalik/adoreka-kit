@@ -16,7 +16,8 @@ use super::layout::{
     resolve_continuous_x,
 };
 use super::overlays::{
-    build_y_scale, estimate_axis_pad, render_reference_bands, render_reference_lines,
+    build_y_scale, emit_axis_titles, estimate_axis_pad, render_reference_bands,
+    render_reference_lines, render_x_reference_bands, render_x_reference_lines,
 };
 use super::{
     HitMode, Paint, PlotBox, Scale, SceneConfig, SceneIr, SceneOp, SceneStats, YScaleKind,
@@ -205,6 +206,7 @@ pub(crate) fn build_candlestick_scene(
     let mut hit_buckets = Vec::with_capacity(n);
 
     render_reference_bands(&cfg.reference_bands, price_box, &y_scale, None, &mut ops);
+    render_x_reference_bands(&cfg.reference_bands, price_box, &x_scale, &mut ops);
     emit_y_grid_and_ticks(
         &mut ops,
         &y_scale,
@@ -276,6 +278,10 @@ pub(crate) fn build_candlestick_scene(
     }
 
     render_reference_lines(&cfg.reference_lines, price_box, &y_scale, None, &mut ops);
+    render_x_reference_lines(&cfg.reference_lines, price_box, &x_scale, &mut ops);
+    if cfg.show_axes {
+        emit_axis_titles(cfg, pad_l, plot_w, pad_t, h, &mut ops);
+    }
 
     SceneIr {
         width: w,

@@ -88,21 +88,21 @@ pub(super) fn reconcile_selection_state(
                 emit_clear: true,
             }
         }
-    } else if sel >= buckets.len() {
+    } else if let Some(bucket) = buckets.get(sel) {
+        SelectionAction::Update {
+            next_sel: None,
+            update_sel: false,
+            next_last: Some(sel),
+            next_label: Some(bucket.label.clone()),
+            emit_clear: false,
+        }
+    } else {
         SelectionAction::Update {
             next_sel: None,
             update_sel: true,
             next_last: None,
             next_label: None,
             emit_clear: true,
-        }
-    } else {
-        SelectionAction::Update {
-            next_sel: None,
-            update_sel: false,
-            next_last: Some(sel),
-            next_label: Some(buckets[sel].label.clone()),
-            emit_clear: false,
         }
     }
 }

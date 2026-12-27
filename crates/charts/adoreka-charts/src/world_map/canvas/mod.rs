@@ -4,6 +4,8 @@
 mod callouts;
 #[cfg(target_arch = "wasm32")]
 mod canvas2d;
+#[cfg(target_arch = "wasm32")]
+mod canvas2d_theme;
 mod hit_test;
 mod keyboard;
 mod layers;
@@ -56,7 +58,7 @@ pub fn Canvas(
     let active_theme = *ctx.theme.read();
     let is_canvas = ctx.active_renderer() == "canvas";
     #[cfg(target_arch = "wasm32")]
-    canvas2d::use_world_map_canvas_effect(ctx, is_canvas);
+    canvas2d::use_world_map_canvas_effect(ctx);
     let sid = ctx.surface_id.read().clone();
     let (w, h) = (scene.width, scene.height);
     let view_box = format!("0 0 {w} {h}");
@@ -119,7 +121,13 @@ pub fn Canvas(
                     tabindex: "0", role: "group", "aria-roledescription": "interactive world map",
                     "aria-label": "{label}", "aria-describedby": described_by.clone(),
                     style: format!("display:block;width:100%;height:auto;aspect-ratio:{w} / {h};"),
-                    onmounted: on_mounted, onpointerenter: on_enter,
+                    onmounted: move |evt: MountedEvent| async move {
+                        let data = evt.data();
+                        mounted_svg.set(Some(data.clone()));
+                        refresh_svg_rect(&data, svg_rect).await;
+                        #[cfg(target_arch = "wasm32")]
+                        canvas2d::draw_world_map_canvas_initial(ctx);
+                    }, onpointerenter: on_enter,
                     onkeydown: move |evt| handle_map_keydown(&evt, ctx, active_pin_idx),
                     onwheel: move |evt| pointer::handle_wheel(&evt, ptr, &wheel_rect_in_flight),
                     oncontextmenu: move |evt| pointer::handle_context_menu(&evt, &ptr),

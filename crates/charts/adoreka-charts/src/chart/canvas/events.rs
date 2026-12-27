@@ -101,8 +101,11 @@ pub(super) fn handle_keydown(evt: &KeyboardEvent, mut st: CanvasInputState) {
     };
 
     if let Some(idx) = next_idx {
-        let bx = buckets[idx].x.unwrap_or(sc.width * 0.5);
-        let by = buckets[idx].y.unwrap_or(sc.height * 0.3);
+        let Some(bucket) = buckets.get(idx) else {
+            return;
+        };
+        let bx = bucket.x.unwrap_or(sc.width * 0.5);
+        let by = bucket.y.unwrap_or(sc.height * 0.3);
         let tf = ViewBoxTransform::from_rect(*st.surface_rect.peek(), sc.width, sc.height);
         let (cx, cy) = if tf.valid {
             (tf.origin_x + tf.offset_x + bx * tf.scale, tf.origin_y + tf.offset_y + by * tf.scale)

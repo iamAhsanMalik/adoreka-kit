@@ -15,6 +15,7 @@ pub fn Tooltip(
     /// Optional custom tooltip content overriding the default pill.
     #[props(default)]
     children: Option<Element>,
+    #[props(extends = GlobalAttributes)] attributes: Vec<Attribute>,
 ) -> Element {
     let ctx = use_world_map();
     if mode == TooltipMode::Off {
@@ -26,6 +27,7 @@ pub fn Tooltip(
                 class: "{class}",
                 "data-world-map-tooltip": "",
                 "data-mode": mode.as_str(),
+                ..attributes,
                 {custom}
             }
         };
@@ -75,6 +77,7 @@ pub fn Tooltip(
             "data-mode": mode.as_str(),
             "data-active": if is_active { "true" } else { "false" },
             style: "{style}",
+            ..attributes,
             if let Some(ref region) = hovered {
                 "{region}"
             }

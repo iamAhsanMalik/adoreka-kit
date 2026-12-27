@@ -33,9 +33,14 @@ test.describe("Charts & WorldMap interactive E2E parity", () => {
       await expect(legendBtns.first()).toHaveAttribute("aria-pressed", "true");
     }
 
-    // Click highlights selection and Escape clears it while keeping axis labels high-contrast.
+    // Click highlights selection with a sticky tooltip (stays pinned after mouse leaves)
+    // and Escape clears it while keeping axis labels high-contrast.
     await canvas.click();
     await expect(chart).toHaveAttribute("data-has-selection", "true");
+    await page.mouse.move(0, 0);
+    await expect(
+      chart.locator('[data-chart-tooltip][data-active="true"][data-selected="true"]')
+    ).toBeVisible();
     const labelOpacity = await chart
       .locator('text[data-part="label"]')
       .first()
@@ -139,5 +144,73 @@ test.describe("Charts & WorldMap interactive E2E parity", () => {
     await canvasEl.focus();
     await page.keyboard.press("ArrowRight");
     await expect(page.locator('[data-chart-tooltip][data-active="true"]').first()).toBeVisible();
+  });
+
+  test("WorldMap: Svg <-> Canvas2D renderer toggle draws pixels and redraws on theme switch", async ({
+    page,
+  }) => {
+    await page.goto("/#/charts/world-map", { waitUntil: "domcontentloaded" });
+    const map = page.locator("[data-world-map]").first();
+    await expect(map.locator('svg[data-world-map-canvas][data-renderer="svg"]')).toBeVisible();
+
+    await page.getByRole("button", { name: "Canvas2D" }).click();
+    const canvasEl = map.locator('canvas[data-world-map-canvas][data-renderer="canvas"]');
+    await expect(canvasEl).toBeVisible();
+
+    const before = await canvasEl.evaluate((el) => (el as HTMLCanvasElement).toDataURL());
+    expect(before.length).toBeGreaterThan(1000);
+
+    const themeBtn = page.getByRole("button", { name: /Switch to (light|dark) theme/i }).first();
+    await themeBtn.click();
+    await expect
+      .poll(async () => canvasEl.evaluate((el) => (el as HTMLCanvasElement).toDataURL()), {
+        timeout: 5_000,
+      })
+      .not.toBe(before);
+
+    await page.getByRole("button", { name: "SVG" }).click();
+    await expect(map.locator('svg[data-world-map-canvas][data-renderer="svg"]')).toBeVisible();
+  });
+
+  test("SyncGroup: sibling charts synchronize hover overlay and respect enabled toggle", async ({
+    page,
+  }) => {
+    await page.goto("/#/charts/api/sync", { waitUntil: "domcontentloaded" });
+    const group = page.locator("[data-chart-sync-group]");
+    const charts = group.locator("[data-chart]");
+    await expect(charts).toHaveCount(2);
+
+    const firstCanvas = charts.first().locator("[data-chart-canvas]");
+    await firstCanvas.focus();
+    await page.keyboard.press("ArrowRight");
+    await expect(charts.first().locator("[data-chart-overlay]")).toBeVisible();
+    await expect(charts.nth(1).locator("[data-chart-overlay]")).toBeVisible();
+
+    await page.getByRole("button", { name: "Sync: Off" }).click();
+    await expect(group).toHaveAttribute("data-sync-enabled", "false");
+    await expect(charts.nth(1).locator("[data-chart-overlay]")).toHaveCount(0);
+  });
+
+  test("Financial Candlestick: OHLC toggle, support/resistance lines, and click sticky tooltip", async ({
+    page,
+  }) => {
+    await page.goto("/#/charts/financial", { waitUntil: "domcontentloaded" });
+    const chart = page.locator('[data-chart][data-kind="candlestick"]').first();
+    const canvas = chart.locator("[data-chart-canvas]");
+    await expect(canvas).toBeVisible();
+
+    await page.getByRole("button", { name: "Volatile" }).click();
+    await page.getByRole("button", { name: "Support / Resistance" }).click();
+    await expect(canvas).toContainText("Support $103");
+    await expect(canvas).toContainText("Resistance $124");
+
+    await page.getByRole("button", { name: "OHLC Bar" }).click();
+    await canvas.click();
+    await expect(chart).toHaveAttribute("data-has-selection", "true");
+    await page.mouse.move(0, 0);
+    await expect(
+      chart.locator('[data-chart-tooltip][data-active="true"][data-selected="true"]')
+    ).toBeVisible();
+    await expect(page.getByText(/Selected candle:/)).toBeVisible();
   });
 });

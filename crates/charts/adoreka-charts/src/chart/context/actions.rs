@@ -11,7 +11,10 @@ use dioxus::prelude::*;
 use crate::chart::canvas2d::export_scene_rc_to_png_data_url;
 
 use super::ChartContext;
-use super::brush_math::{compute_pan_range, compute_zoom_range};
+use super::brush_math::{
+    compute_pan_range, compute_zoom_range, raw_visible_len_categorical, raw_visible_len_numeric,
+    raw_visible_len_series,
+};
 use super::types::{
     BrushAnchorState, ChartBrushEvent, ChartHoverEvent, HoverBucketState, HoverState,
 };
@@ -20,24 +23,21 @@ impl ChartContext {
     /// Returns the raw point/bucket count of the primary active dataset.
     #[must_use]
     pub fn raw_dataset_len(&self) -> usize {
-        if *self.join_by_label.peek() && self.brush_range.peek().is_none() {
-            let joined = self.scene.peek().hit_buckets.len();
-            if joined > 0 {
-                return joined;
-            }
-        }
         if *self.kind.peek() == ChartKind::Candlestick {
             return self.candles.peek().len();
         }
+        let join = *self.join_by_label.peek();
+        let hidden = self.hidden_series.peek();
         let num = self.numeric_series.peek();
         if !num.is_empty() {
-            return num.iter().map(adoreka_charts_core::NumericSeries::len).max().unwrap_or(0);
+            return raw_visible_len_numeric(&num, &hidden, join);
         }
         let cat = self.categorical_series.peek();
         if !cat.is_empty() {
-            return cat.iter().map(adoreka_charts_core::CategoricalSeries::len).max().unwrap_or(0);
+            return raw_visible_len_categorical(&cat, &hidden, join);
         }
-        self.series.peek().iter().map(|s| s.points.len()).max().unwrap_or(0)
+        let series = self.series.peek();
+        raw_visible_len_series(&series, &hidden, join)
     }
 
     fn resolve_exact_brush_labels(&self, next: Option<(usize, usize)>) -> Option<(String, String)> {

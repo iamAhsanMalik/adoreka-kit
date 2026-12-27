@@ -23,6 +23,7 @@ pub fn CountryCard(
     #[props(default = true)] show_custom_fields: bool,
     #[props(default)] class: String,
     #[props(default)] children: Option<Element>,
+    #[props(extends = GlobalAttributes)] attributes: Vec<Attribute>,
 ) -> Element {
     let mut ctx = use_world_map();
     let selected = ctx.selected_info();
@@ -45,6 +46,7 @@ pub fn CountryCard(
                 "data-placement": placement.as_str(),
                 style: "{pos_style}",
                 class: "{class}",
+                ..attributes,
                 {custom_children}
             }
         };
@@ -58,6 +60,7 @@ pub fn CountryCard(
             "aria-label": "Selected location details",
             style: "{pos_style}",
             class: "{class}",
+            ..attributes,
             if let Some(info) = selected {
                 CountryDetails {
                     info,

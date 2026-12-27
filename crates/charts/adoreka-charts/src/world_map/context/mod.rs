@@ -10,7 +10,7 @@ use std::rc::Rc;
 use adoreka_charts_core::RendererMode;
 use adoreka_charts_core::world_map::{
     ChoroplethScale, CountryInfo, CountryLabelConfig, MapCamera, MapMarker, MapProjection,
-    MapRegion, MapRoute, MapTheme, PinnedCountryCallout, ProjectedWorldScene,
+    MapRegion, MapRoute, MapTheme, PinnedCountryCallout, ProjectedWorldScene, country_geom_index,
     fit_bounds as core_fit_bounds, resolve_country_info,
 };
 use dioxus::prelude::*;
@@ -220,7 +220,7 @@ impl WorldMapContext {
     /// Resolves full static + extensible [`CountryInfo`] for any Natural Earth country name.
     #[must_use]
     pub fn country_info(&self, name: &str) -> Option<CountryInfo> {
-        let metric = self.country_values.read().get(name).copied();
+        let metric = lookup_country_metric(&self.country_values.read(), name);
         let custom = self.custom_metadata.read().get(name).cloned().unwrap_or_default();
         resolve_country_info(name, metric, custom)
     }
@@ -228,7 +228,7 @@ impl WorldMapContext {
     /// Non-subscribing variant of [`Self::country_info`] for event handlers.
     #[must_use]
     pub(crate) fn country_info_peek(&self, name: &str) -> Option<CountryInfo> {
-        let metric = self.country_values.peek().get(name).copied();
+        let metric = lookup_country_metric(&self.country_values.peek(), name);
         let custom = self.custom_metadata.peek().get(name).cloned().unwrap_or_default();
         resolve_country_info(name, metric, custom)
     }
@@ -300,6 +300,14 @@ impl WorldMapContext {
 /// Escape-hatch hook to read or control the nearest ancestor `world_map::Root`.
 pub fn use_world_map() -> WorldMapContext {
     use_context::<WorldMapContext>()
+}
+
+fn lookup_country_metric(map: &HashMap<String, f64>, name: &str) -> Option<f64> {
+    if let Some(&v) = map.get(name) {
+        return Some(v);
+    }
+    let idx = country_geom_index(name)?;
+    map.iter().find_map(|(k, &v)| (country_geom_index(k) == Some(idx)).then_some(v))
 }
 
 pub(crate) fn resolve_initial_camera(

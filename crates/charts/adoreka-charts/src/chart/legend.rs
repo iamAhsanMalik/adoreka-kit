@@ -7,9 +7,13 @@ use crate::chart::context::{ChartContext, use_chart};
 
 /// Flex header container pairing `chart::Title` and `chart::Legend`.
 #[component]
-pub fn Header(#[props(default)] class: String, children: Element) -> Element {
+pub fn Header(
+    #[props(default)] class: String,
+    #[props(extends = GlobalAttributes)] attributes: Vec<Attribute>,
+    children: Element,
+) -> Element {
     rsx! {
-        div { "data-chart-header": "", class: "{class}", {children} }
+        div { "data-chart-header": "", class: "{class}", ..attributes, {children} }
     }
 }
 
@@ -19,6 +23,7 @@ pub fn Header(#[props(default)] class: String, children: Element) -> Element {
 pub fn Title(
     #[props(default)] class: String,
     #[props(default)] description: Option<String>,
+    #[props(extends = GlobalAttributes)] attributes: Vec<Attribute>,
     children: Element,
 ) -> Element {
     let ctx = use_chart();
@@ -33,7 +38,7 @@ pub fn Title(
         let _ = has_title.try_write().map(|mut w| *w = false);
     });
     rsx! {
-        div { "data-chart-title-wrap": "", class: "{class}",
+        div { "data-chart-title-wrap": "", class: "{class}", ..attributes,
             h3 { id: "{title_id}", "data-chart-title": "", {children} }
             if let Some(desc) = description {
                 p { "data-chart-description": "", "{desc}" }

@@ -13,6 +13,17 @@
     --chart-negative: #fb7185;
     --chart-radius: 12px;
     --chart-shadow: var(--kit-popover-shadow, 0 12px 28px -8px rgba(0, 0, 0, 0.55));
+    --dx-accent: var(--chart-accent);
+    --dx-chart-grid: var(--chart-border);
+    --dx-chart-grid-strong: var(--kit-border-strong, rgba(255, 255, 255, 0.24));
+    --dx-chart-candle-up: var(--chart-positive);
+    --dx-chart-candle-down: var(--chart-negative);
+    --dx-map-border: var(--chart-border);
+    --dx-map-ocean: var(--kit-surface-0, #0b1220);
+    --dx-map-land: var(--kit-surface-2, #1e293b);
+    --dx-map-land-stroke: var(--kit-border-strong, #475569);
+    --dx-map-label-fg: var(--chart-text);
+    --dx-map-label-halo: var(--chart-surface);
   }
 
   :root[data-theme="light"] .adoreka-styled,
@@ -27,6 +38,17 @@
     --chart-positive: #059669;
     --chart-negative: #e11d48;
     --chart-shadow: var(--kit-popover-shadow, 0 12px 28px -8px rgba(9, 9, 11, 0.14));
+    --dx-accent: var(--chart-accent);
+    --dx-chart-grid: var(--chart-border);
+    --dx-chart-grid-strong: var(--kit-border-strong, rgba(9, 9, 11, 0.26));
+    --dx-chart-candle-up: var(--chart-positive);
+    --dx-chart-candle-down: var(--chart-negative);
+    --dx-map-border: var(--chart-border);
+    --dx-map-ocean: var(--kit-surface-0, #e0f2fe);
+    --dx-map-land: var(--kit-surface-2, #f1f5f9);
+    --dx-map-land-stroke: var(--kit-border-strong, #94a3b8);
+    --dx-map-label-fg: var(--chart-text);
+    --dx-map-label-halo: var(--chart-surface);
   }
 }
 
@@ -255,6 +277,7 @@
     font-variant-numeric: tabular-nums;
   }
 
+  .adoreka-styled [data-tooltip-footer],
   .adoreka-styled [data-tooltip-total] {
     display: flex;
     align-items: center;

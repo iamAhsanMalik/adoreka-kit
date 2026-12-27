@@ -11,6 +11,7 @@ use crate::chart::context::use_chart;
 pub fn BrushSlider(
     #[props(default)] class: String,
     #[props(default = true)] show_reset: bool,
+    #[props(extends = GlobalAttributes)] attributes: Vec<Attribute>,
 ) -> Element {
     let mut ctx = use_chart();
     if !*ctx.brush_enabled.read() {
@@ -38,6 +39,7 @@ pub fn BrushSlider(
             "data-chart-brush-slider": "",
             "data-zoomed": if active.is_some() { "true" } else { "false" },
             class: "{class}",
+            ..attributes,
             div {
                 "data-chart-brush-track": "",
                 style: "position:relative;height:8px;border-radius:4px;background:var(--dx-chart-grid, rgba(148,163,184,0.25));margin-bottom:6px;",

@@ -23,8 +23,8 @@ pub use geodesy::{
     estimated_transit_hours, great_circle_arc, initial_bearing_deg, nearest_country,
 };
 pub use meta::{
-    Continent, CountryInfo, CountryMeta, MapTheme, country_center, country_meta, country_names,
-    infer_continent, iso2_to_flag, port_presets, resolve_country_info,
+    Continent, CountryInfo, CountryMeta, MapTheme, country_center, country_geom_index,
+    country_meta, country_names, infer_continent, iso2_to_flag, port_presets, resolve_country_info,
 };
 pub use projection::{
     MapCamera, MapProjection, MapRegion, ProjectedPoint, append_projected_ring, fit_bounds,
