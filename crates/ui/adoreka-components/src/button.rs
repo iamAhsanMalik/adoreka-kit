@@ -84,6 +84,18 @@ pub fn Button(
     /// Optional click handler.
     #[props(default)]
     onclick: Option<EventHandler<MouseEvent>>,
+    /// Optional HTML `name` attribute for form submissions.
+    #[props(default)]
+    name: Option<String>,
+    /// Optional HTML `value` attribute for form submissions.
+    #[props(default)]
+    value: Option<String>,
+    /// Optional HTML `form` owner id.
+    #[props(default)]
+    form: Option<String>,
+    /// Requests autofocus on mount when `true`.
+    #[props(default = false)]
+    autofocus: bool,
     /// Additional attributes forwarded to the `<button>` element.
     #[props(extends = GlobalAttributes)]
     attributes: Vec<Attribute>,
@@ -95,6 +107,10 @@ pub fn Button(
     rsx! {
         button {
             r#type,
+            name,
+            value,
+            form,
+            autofocus,
             class,
             disabled: is_disabled,
             "data-slot": "button",
@@ -139,6 +155,18 @@ pub fn IconButton(
     /// Optional click handler.
     #[props(default)]
     onclick: Option<EventHandler<MouseEvent>>,
+    /// Optional HTML `name` attribute for form submissions.
+    #[props(default)]
+    name: Option<String>,
+    /// Optional HTML `value` attribute for form submissions.
+    #[props(default)]
+    value: Option<String>,
+    /// Optional HTML `form` owner id.
+    #[props(default)]
+    form: Option<String>,
+    /// Requests autofocus on mount when `true`.
+    #[props(default = false)]
+    autofocus: bool,
     /// Additional attributes forwarded to the `<button>` element.
     #[props(extends = GlobalAttributes)]
     attributes: Vec<Attribute>,
@@ -150,6 +178,10 @@ pub fn IconButton(
     rsx! {
         button {
             r#type,
+            name,
+            value,
+            form,
+            autofocus,
             class,
             disabled: is_disabled,
             "aria-label": aria_label,

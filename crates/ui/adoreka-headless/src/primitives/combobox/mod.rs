@@ -2,9 +2,8 @@
 
 mod components;
 mod context;
+mod items;
 
-pub use components::{
-    Empty, EmptyProps, Input, InputProps, Item, ItemIndicator, ItemIndicatorProps, ItemProps,
-    Popup, PopupProps, Root, RootProps,
-};
+pub use components::{Input, InputProps, Popup, PopupProps, Root, RootProps};
 pub use context::default_combobox_filter;
+pub use items::{Empty, EmptyProps, Item, ItemIndicator, ItemIndicatorProps, ItemProps};

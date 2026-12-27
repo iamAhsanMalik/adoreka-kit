@@ -3,7 +3,9 @@
 use dioxus::prelude::keyboard_types::{Key, NamedKey};
 use dioxus::prelude::*;
 
-use crate::core::{aria_bool, data_flag, use_global_escape_listener, use_unique_id};
+use crate::core::{
+    aria_bool, data_flag, use_escape_layer, use_focus_trap, use_outside_scroll_lock, use_unique_id,
+};
 
 /// Semantic intent tone emitted via `data-tone` on [`ConfirmDialog`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -66,6 +68,7 @@ pub fn ConfirmDialog(
 ) -> Element {
     let title_id = use_unique_id()();
     let desc_id = use_unique_id()();
+    let dialog_id = use_unique_id();
     let mut open_sig = use_signal(|| open);
     let mut loading_sig = use_signal(|| loading);
     if *open_sig.peek() != open {
@@ -74,7 +77,7 @@ pub fn ConfirmDialog(
     if *loading_sig.peek() != loading {
         loading_sig.set(loading);
     }
-    use_global_escape_listener(move || {
+    use_escape_layer(open_sig, move || {
         if open_sig()
             && !loading_sig()
             && let Some(handler) = on_cancel
@@ -82,10 +85,13 @@ pub fn ConfirmDialog(
             handler.call(());
         }
     });
+    use_focus_trap(dialog_id, open_sig);
+    use_outside_scroll_lock(dialog_id, open_sig);
 
     if !open {
         return rsx! {};
     }
+    let did = dialog_id.read().clone();
 
     let has_desc = description.is_some();
     let confirm_text = confirm_label.unwrap_or_else(|| "Confirm".to_owned());
@@ -113,6 +119,7 @@ pub fn ConfirmDialog(
                 },
             }
             div {
+                id: "{did}",
                 role: "alertdialog",
                 aria_modal: aria_bool(true),
                 aria_labelledby: title_id.clone(),

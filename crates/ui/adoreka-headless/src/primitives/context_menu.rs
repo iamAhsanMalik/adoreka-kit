@@ -4,7 +4,7 @@ use dioxus::prelude::keyboard_types::{Key, NamedKey};
 use dioxus::prelude::*;
 
 use crate::core::{
-    clamp_point_to_viewport, data_flag, dom, roving_next_index, use_controlled, use_escape_layer,
+    data_flag, dom, roving_next_index, use_controlled, use_escape_layer, use_floating_point,
     use_outside_dismiss, use_unique_id,
 };
 
@@ -12,7 +12,7 @@ use crate::core::{
 struct ContextMenuCtx {
     open: Memo<bool>,
     set_open: Callback<bool>,
-    position: Signal<(i32, i32)>,
+    position: Signal<(f64, f64)>,
     popup_id: Signal<String>,
     focused_index: Signal<usize>,
     item_count: Signal<usize>,
@@ -40,7 +40,7 @@ pub struct RootProps {
 #[component]
 pub fn Root(props: RootProps) -> Element {
     let (open, set_open) = use_controlled(props.open, props.default_open, props.on_open_change);
-    let position = use_signal(|| (0i32, 0i32));
+    let position = use_signal(|| (0.0_f64, 0.0_f64));
     let root_id = use_unique_id();
     let popup_id = use_unique_id();
     let focused_index = use_signal(|| 0usize);
@@ -98,16 +98,7 @@ pub fn Trigger(props: TriggerProps) -> Element {
             oncontextmenu: move |evt: MouseEvent| {
                 evt.prevent_default();
                 let coords = evt.client_coordinates();
-                let clamped = clamp_point_to_viewport(
-                    coords.x as i32,
-                    coords.y as i32,
-                    180.0,
-                    160.0,
-                    1280.0,
-                    800.0,
-                    8,
-                );
-                ctx.position.set(clamped);
+                ctx.position.set((coords.x, coords.y));
                 ctx.focused_index.set(0);
                 ctx.set_open.call(true);
             },
@@ -127,14 +118,19 @@ pub struct PopupProps {
     pub children: Element,
 }
 
-/// Floating context menu panel positioned at the clamped pointer location.
+/// Floating context menu panel positioned at the viewport-clamped pointer location.
 #[component]
 pub fn Popup(props: PopupProps) -> Element {
     let ctx = use_context::<ContextMenuCtx>();
+    let floating = use_floating_point(ctx.open, ctx.position, ctx.popup_id, 8.0);
     if !(ctx.open)() {
         return rsx! {};
     }
     let (x, y) = *ctx.position.read();
+    let style = floating.read().as_ref().map_or_else(
+        || format!("position:fixed;left:{x:.1}px;top:{y:.1}px;z-index:50;"),
+        |pos| pos.style.clone(),
+    );
     let pid = ctx.popup_id.read().clone();
     rsx! {
         div {
@@ -142,7 +138,7 @@ pub fn Popup(props: PopupProps) -> Element {
             role: "menu",
             "data-slot": "context-menu-popup",
             "data-state": "open",
-            style: "position: fixed; left: {x}px; top: {y}px;",
+            style: "{style}",
             ..props.attributes,
             {props.children}
         }

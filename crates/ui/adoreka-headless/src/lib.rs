@@ -19,8 +19,8 @@ pub use core::{
     ImageLoadStatus, Orientation, Rect, aria_bool, clamp_point_to_viewport,
     compute_floating_position, copy_text_to_clipboard, data_flag, merge_attributes,
     roving_next_index, use_animated_open, use_controlled, use_effect_with_cleanup, use_floating,
-    use_focus_trap, use_global_escape_listener, use_global_keydown_listener, use_global_shortcut,
-    use_id_or, use_outside_dismiss, use_outside_scroll_lock, use_unique_id,
+    use_floating_point, use_focus_trap, use_global_escape_listener, use_global_keydown_listener,
+    use_global_shortcut, use_id_or, use_outside_dismiss, use_outside_scroll_lock, use_unique_id,
 };
 
 pub use primitives::{
@@ -31,12 +31,12 @@ pub use primitives::{
     editor, empty_state, field, fieldset, file_dropzone, filter_toolbar, form_field, grid_layout,
     hover_card, image, kbd, label, language_switcher, list, listbox, loading_state, markdown,
     marker, media_lightbox, menubar, message, message_scroller, meter, mobile_bottom_nav, navbar,
-    notifications, number_field, otp_input, page_header, password_input, pdf_viewer, popover,
-    portal, pricing, progress, qr_code, questionnaire, radio_group, rating, resizable, scroll_area,
-    search_field, select, separator, settings, sidebar_frame, slider, sound, spinner, split_button,
-    stat_card, status_bar, stepper, switch, switcher, table_pagination, tabs, tag_group, tag_input,
-    text_view, theme, theme_toggle, time_field, timeline, toast, toggle, toggle_group, toolbar,
-    tooltip, topbar_frame, tree_view, user_menu, video_player, virtual_list,
+    notifications, number_field, otp_input, page_header, pagination, password_input, pdf_viewer,
+    popover, portal, pricing, progress, qr_code, questionnaire, radio_group, rating, resizable,
+    scroll_area, search_field, select, separator, settings, sidebar_frame, slider, sound, spinner,
+    split_button, stat_card, status_bar, stepper, switch, switcher, table_pagination, tabs,
+    tag_group, tag_input, text_view, theme, theme_toggle, time_field, timeline, toast, toggle,
+    toggle_group, toolbar, tooltip, topbar_frame, tree_view, user_menu, video_player, virtual_list,
 };
 
 pub use primitives::attachment::AttachmentStatus;

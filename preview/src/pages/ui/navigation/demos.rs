@@ -169,6 +169,54 @@ fn SwitcherDemo() -> Element {
     }
 }
 
+pub fn render_pagination(_s: bool) -> Element {
+    rsx! { NumberedPaginationDemo {} }
+}
+
+#[component]
+fn NumberedPaginationDemo() -> Element {
+    use adoreka_kit::ui::pagination::{self, PaginationToken};
+    let mut page = use_signal(|| 5_usize);
+    let current = *page.read();
+    let total = 12_usize;
+    let tokens = pagination::pagination_pages(current, total, 1);
+
+    rsx! {
+        pagination::Root {
+            pagination::Content {
+                pagination::Item {
+                    pagination::Previous {
+                        disabled: current <= 1,
+                        on_select: move |()| page.set(current.saturating_sub(1).max(1)),
+                    }
+                }
+                for (idx, tok) in tokens.into_iter().enumerate() {
+                    pagination::Item { key: "{idx}",
+                        match tok {
+                            PaginationToken::Page(p) => rsx! {
+                                pagination::Link {
+                                    active: p == current,
+                                    on_select: move |()| page.set(p),
+                                    "{p}"
+                                }
+                            },
+                            PaginationToken::Ellipsis => rsx! {
+                                pagination::Ellipsis {}
+                            },
+                        }
+                    }
+                }
+                pagination::Item {
+                    pagination::Next {
+                        disabled: current >= total,
+                        on_select: move |()| page.set((current + 1).min(total)),
+                    }
+                }
+            }
+        }
+    }
+}
+
 pub fn render_table_pagination(_s: bool) -> Element {
     rsx! { PaginationDemo {} }
 }

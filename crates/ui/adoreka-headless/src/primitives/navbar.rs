@@ -2,9 +2,7 @@
 
 use dioxus::prelude::*;
 
-use crate::core::{
-    aria_bool, data_flag, use_global_escape_listener, use_outside_dismiss, use_unique_id,
-};
+use crate::core::{aria_bool, data_flag, use_escape_layer, use_outside_dismiss, use_unique_id};
 
 #[derive(Clone, Copy)]
 struct NavbarCtx {
@@ -35,9 +33,10 @@ pub struct RootProps {
 pub fn Root(props: RootProps) -> Element {
     let mut active_nav = use_signal(|| None::<usize>);
     let root_id = use_unique_id();
+    let has_active = use_memo(move || active_nav.read().is_some());
     use_context_provider(|| NavbarCtx { active_nav });
     use_outside_dismiss(root_id, move || active_nav.set(None));
-    use_global_escape_listener(move || active_nav.set(None));
+    use_escape_layer(has_active, move || active_nav.set(None));
 
     let rid = root_id.read().clone();
     rsx! {

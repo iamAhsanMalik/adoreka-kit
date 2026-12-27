@@ -10,6 +10,7 @@ pub(crate) struct DatePickerCtx {
     pub open: Memo<bool>,
     pub set_open: Callback<bool>,
     pub disabled: ReadSignal<bool>,
+    pub trigger_id: Signal<String>,
     pub popup_id: Signal<String>,
     pub on_change: Callback<CalendarDate>,
 }

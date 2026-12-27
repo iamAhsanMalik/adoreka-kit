@@ -66,6 +66,7 @@ const UI_NAV_ICONS: &[(&str, NavIcon)] = &[
     ("ui-menubar", NavIcon::Menu),
     ("ui-mobile-bottom-nav", NavIcon::Compass),
     ("ui-navbar", NavIcon::Menu),
+    ("ui-pagination", NavIcon::Hash),
     ("ui-stepper", NavIcon::GitBranch),
     ("ui-switcher", NavIcon::Compass),
     ("ui-table-pagination", NavIcon::MoreHorizontal),

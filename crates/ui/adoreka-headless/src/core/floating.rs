@@ -1,8 +1,12 @@
 //! Viewport-aware floating element positioning (flip + shift collision avoidance).
 //!
 //! Provides pure-Rust [`compute_floating_position`] usable across SSR, WASM, Desktop, and Blitz,
-//! paired with [`use_floating`] which measures anchor/popup rects on `wasm32` via typed
-//! `web_sys` APIs (zero `document::eval`).
+//! paired with [`use_floating`] and [`use_floating_point`] which measure rects on `wasm32` via
+//! typed `web_sys` APIs (zero `document::eval`).
+
+#[cfg(test)]
+#[path = "floating_tests.rs"]
+mod tests;
 
 use dioxus::prelude::*;
 
@@ -179,6 +183,48 @@ pub fn compute_floating_position(
     FloatingPlacement { x, y, side, align: opts.align, style }
 }
 
+#[cfg(target_arch = "wasm32")]
+fn attach_viewport_listeners(mut measure: impl FnMut() + 'static) -> impl FnOnce() + 'static {
+    use wasm_bindgen::JsCast;
+    use wasm_bindgen::closure::Closure;
+    use web_sys::{AddEventListenerOptions, Event, EventTarget};
+
+    measure();
+    let handle = web_sys::window().map(|win| {
+        let target: EventTarget = win.into();
+        let on_evt = Closure::<dyn FnMut(Event)>::new(move |_evt: Event| measure());
+        let opts_ev = AddEventListenerOptions::new();
+        opts_ev.set_capture(true);
+        opts_ev.set_passive(true);
+        let _ = target.add_event_listener_with_callback_and_add_event_listener_options(
+            "scroll",
+            on_evt.as_ref().unchecked_ref(),
+            &opts_ev,
+        );
+        let _ = target.add_event_listener_with_callback_and_add_event_listener_options(
+            "resize",
+            on_evt.as_ref().unchecked_ref(),
+            &opts_ev,
+        );
+        (target, on_evt)
+    });
+
+    move || {
+        if let Some((target, on_evt)) = handle {
+            let _ = target.remove_event_listener_with_callback_and_bool(
+                "scroll",
+                on_evt.as_ref().unchecked_ref(),
+                true,
+            );
+            let _ = target.remove_event_listener_with_callback_and_bool(
+                "resize",
+                on_evt.as_ref().unchecked_ref(),
+                true,
+            );
+        }
+    }
+}
+
 /// Measures `anchor_id` and `popup_id` on `wasm32` when `open()` is true and updates on
 /// window `resize` and capture-phase `scroll` events. Returns `None` on SSR/native/Blitz.
 pub fn use_floating(
@@ -194,76 +240,41 @@ pub fn use_floating(
 
     #[cfg(target_arch = "wasm32")]
     use_effect_with_cleanup(move || {
-        use wasm_bindgen::JsCast;
-        use wasm_bindgen::closure::Closure;
-        use web_sys::{AddEventListenerOptions, Event, EventTarget};
-
         let is_open = open();
         let a_id = anchor_id.read().clone();
         let p_id = popup_id.read().clone();
-
-        let mut measure = move || {
-            let Some(win) = web_sys::window() else { return };
-            let Some(doc) = win.document() else { return };
-            let (Some(a_el), Some(p_el)) =
-                (doc.get_element_by_id(&a_id), doc.get_element_by_id(&p_id))
-            else {
-                return;
-            };
-            let ar = a_el.get_bounding_client_rect();
-            let pr = p_el.get_bounding_client_rect();
-            let vw = win.inner_width().ok().and_then(|v| v.as_f64()).unwrap_or(1024.0);
-            let vh = win.inner_height().ok().and_then(|v| v.as_f64()).unwrap_or(768.0);
-            let next = compute_floating_position(
-                Rect { x: ar.left(), y: ar.top(), width: ar.width(), height: ar.height() },
-                Rect { x: pr.left(), y: pr.top(), width: pr.width(), height: pr.height() },
-                Rect { x: 0.0, y: 0.0, width: vw, height: vh },
-                opts,
-            );
-            if placement.peek().as_ref() != Some(&next) {
-                placement.set(Some(next));
-            }
-        };
-
-        let handle: Option<(EventTarget, Closure<dyn FnMut(Event)>)> = if !is_open {
+        let cleanup = if !is_open {
             if placement.peek().is_some() {
                 placement.set(None);
             }
             None
         } else {
-            measure();
-            web_sys::window().map(|win| {
-                let target: EventTarget = win.into();
-                let on_evt = Closure::<dyn FnMut(Event)>::new(move |_evt: Event| measure());
-                let opts_ev = AddEventListenerOptions::new();
-                opts_ev.set_capture(true);
-                opts_ev.set_passive(true);
-                let _ = target.add_event_listener_with_callback_and_add_event_listener_options(
-                    "scroll",
-                    on_evt.as_ref().unchecked_ref(),
-                    &opts_ev,
+            Some(attach_viewport_listeners(move || {
+                let Some(win) = web_sys::window() else { return };
+                let Some(doc) = win.document() else { return };
+                let (Some(a_el), Some(p_el)) =
+                    (doc.get_element_by_id(&a_id), doc.get_element_by_id(&p_id))
+                else {
+                    return;
+                };
+                let ar = a_el.get_bounding_client_rect();
+                let pr = p_el.get_bounding_client_rect();
+                let vw = win.inner_width().ok().and_then(|v| v.as_f64()).unwrap_or(1024.0);
+                let vh = win.inner_height().ok().and_then(|v| v.as_f64()).unwrap_or(768.0);
+                let next = compute_floating_position(
+                    Rect { x: ar.left(), y: ar.top(), width: ar.width(), height: ar.height() },
+                    Rect { x: pr.left(), y: pr.top(), width: pr.width(), height: pr.height() },
+                    Rect { x: 0.0, y: 0.0, width: vw, height: vh },
+                    opts,
                 );
-                let _ = target.add_event_listener_with_callback_and_add_event_listener_options(
-                    "resize",
-                    on_evt.as_ref().unchecked_ref(),
-                    &opts_ev,
-                );
-                (target, on_evt)
-            })
+                if placement.peek().as_ref() != Some(&next) {
+                    placement.set(Some(next));
+                }
+            }))
         };
-
         move || {
-            if let Some((target, on_evt)) = handle {
-                let _ = target.remove_event_listener_with_callback_and_bool(
-                    "scroll",
-                    on_evt.as_ref().unchecked_ref(),
-                    true,
-                );
-                let _ = target.remove_event_listener_with_callback_and_bool(
-                    "resize",
-                    on_evt.as_ref().unchecked_ref(),
-                    true,
-                );
+            if let Some(c) = cleanup {
+                c();
             }
         }
     });
@@ -274,75 +285,66 @@ pub fn use_floating(
     placement
 }
 
-#[cfg(test)]
-// Tests assert exact computed pixel coordinates from deterministic rect inputs.
-#[allow(clippy::float_cmp)]
-mod tests {
-    use super::*;
+/// Measures `popup_id` against the real viewport on `wasm32` using a virtual 0×0 anchor at
+/// `point` (ideal for right-click context menus). Returns `None` on SSR/native/Blitz.
+pub fn use_floating_point(
+    open: Memo<bool>,
+    point: Signal<(f64, f64)>,
+    popup_id: Signal<String>,
+    collision_padding: f64,
+) -> Signal<Option<FloatingPlacement>> {
+    #[cfg(target_arch = "wasm32")]
+    let mut placement = use_signal(|| None::<FloatingPlacement>);
+    #[cfg(not(target_arch = "wasm32"))]
+    let placement = use_signal(|| None::<FloatingPlacement>);
 
-    fn vp() -> Rect {
-        Rect { x: 0.0, y: 0.0, width: 800.0, height: 600.0 }
-    }
+    #[cfg(target_arch = "wasm32")]
+    use_effect_with_cleanup(move || {
+        let is_open = open();
+        let (px, py) = *point.read();
+        let p_id = popup_id.read().clone();
+        let cleanup = if !is_open {
+            if placement.peek().is_some() {
+                placement.set(None);
+            }
+            None
+        } else {
+            let opts = FloatingOptions {
+                side: ContentSide::Bottom,
+                align: ContentAlign::Start,
+                side_offset: 0.0,
+                align_offset: 0.0,
+                collision_padding,
+                flip: true,
+                shift: true,
+            };
+            Some(attach_viewport_listeners(move || {
+                let Some(win) = web_sys::window() else { return };
+                let Some(doc) = win.document() else { return };
+                let Some(p_el) = doc.get_element_by_id(&p_id) else { return };
+                let pr = p_el.get_bounding_client_rect();
+                let vw = win.inner_width().ok().and_then(|v| v.as_f64()).unwrap_or(1024.0);
+                let vh = win.inner_height().ok().and_then(|v| v.as_f64()).unwrap_or(768.0);
+                let next = compute_floating_position(
+                    Rect { x: px, y: py, width: 0.0, height: 0.0 },
+                    Rect { x: pr.left(), y: pr.top(), width: pr.width(), height: pr.height() },
+                    Rect { x: 0.0, y: 0.0, width: vw, height: vh },
+                    opts,
+                );
+                if placement.peek().as_ref() != Some(&next) {
+                    placement.set(Some(next));
+                }
+            }))
+        };
+        move || {
+            if let Some(c) = cleanup {
+                c();
+            }
+        }
+    });
 
-    #[test]
-    fn flips_bottom_to_top_when_near_bottom_edge() {
-        let anchor = Rect { x: 300.0, y: 550.0, width: 100.0, height: 32.0 };
-        let popup = Rect { x: 0.0, y: 0.0, width: 160.0, height: 120.0 };
-        let res = compute_floating_position(anchor, popup, vp(), FloatingOptions::default());
-        assert_eq!(res.side, ContentSide::Top);
-        assert_eq!(res.y, 424.0);
-        assert_eq!(res.x, 270.0);
-    }
+    #[cfg(not(target_arch = "wasm32"))]
+    let _ = (open, point, popup_id, collision_padding);
 
-    #[test]
-    fn flips_top_to_bottom_when_near_top_edge() {
-        let anchor = Rect { x: 300.0, y: 12.0, width: 100.0, height: 32.0 };
-        let popup = Rect { x: 0.0, y: 0.0, width: 160.0, height: 120.0 };
-        let opts = FloatingOptions { side: ContentSide::Top, ..FloatingOptions::default() };
-        let res = compute_floating_position(anchor, popup, vp(), opts);
-        assert_eq!(res.side, ContentSide::Bottom);
-        assert_eq!(res.y, 50.0);
-    }
-
-    #[test]
-    fn flips_left_to_right_when_near_left_edge() {
-        let anchor = Rect { x: 10.0, y: 200.0, width: 80.0, height: 32.0 };
-        let popup = Rect { x: 0.0, y: 0.0, width: 160.0, height: 60.0 };
-        let opts = FloatingOptions { side: ContentSide::Left, ..FloatingOptions::default() };
-        let res = compute_floating_position(anchor, popup, vp(), opts);
-        assert_eq!(res.side, ContentSide::Right);
-        assert_eq!(res.x, 96.0);
-    }
-
-    #[test]
-    fn aligns_start_center_end_and_shifts_inside_viewport() {
-        let anchor = Rect { x: 20.0, y: 100.0, width: 80.0, height: 30.0 };
-        let popup = Rect { x: 0.0, y: 0.0, width: 200.0, height: 40.0 };
-        let start = compute_floating_position(
-            anchor,
-            popup,
-            vp(),
-            FloatingOptions { align: ContentAlign::Start, ..FloatingOptions::default() },
-        );
-        assert_eq!(start.x, 20.0);
-
-        let end = compute_floating_position(
-            anchor,
-            popup,
-            vp(),
-            FloatingOptions { align: ContentAlign::End, ..FloatingOptions::default() },
-        );
-        assert_eq!(end.x, 8.0);
-    }
-
-    #[test]
-    fn tiny_viewport_clamps_without_nan() {
-        let tiny = Rect { x: 0.0, y: 0.0, width: 40.0, height: 40.0 };
-        let anchor = Rect { x: 10.0, y: 10.0, width: 20.0, height: 20.0 };
-        let popup = Rect { x: 0.0, y: 0.0, width: 200.0, height: 200.0 };
-        let res = compute_floating_position(anchor, popup, tiny, FloatingOptions::default());
-        assert!(res.x.is_finite() && res.y.is_finite());
-        assert_eq!(res.x, 8.0);
-        assert_eq!(res.y, 8.0);
-    }
+    placement
 }

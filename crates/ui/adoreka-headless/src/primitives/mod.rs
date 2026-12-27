@@ -60,6 +60,7 @@ pub mod notifications;
 pub mod number_field;
 pub mod otp_input;
 pub mod page_header;
+pub mod pagination;
 pub mod password_input;
 pub mod pdf_viewer;
 pub mod popover;

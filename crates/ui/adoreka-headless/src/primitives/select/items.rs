@@ -4,11 +4,23 @@ use dioxus::prelude::keyboard_types::{Key, NamedKey};
 use dioxus::prelude::*;
 
 use super::context::{SelectBaseCtx, SelectItemCtx, SelectValueCtx, fallback_label};
-use crate::core::{aria_bool, data_flag};
+use crate::core::{ContentAlign, ContentSide, FloatingOptions, aria_bool, data_flag, use_floating};
 
 /// Props for [`Popup`].
 #[derive(Props, Clone, PartialEq)]
 pub struct PopupProps {
+    /// Preferred side relative to the trigger.
+    #[props(default)]
+    pub side: ContentSide,
+    /// Alignment along the trigger axis.
+    #[props(default = ContentAlign::Start)]
+    pub align: ContentAlign,
+    /// Offset gap between trigger and listbox popup in pixels.
+    #[props(default = 6.0)]
+    pub side_offset: f64,
+    /// Automatically flip/shift within the viewport using `use_floating` on `wasm32`.
+    #[props(default = true)]
+    pub auto_position: bool,
     /// Additional HTML attributes.
     #[props(extends = GlobalAttributes)]
     pub attributes: Vec<Attribute>,
@@ -20,10 +32,26 @@ pub struct PopupProps {
 #[component]
 pub fn Popup(props: PopupProps) -> Element {
     let ctx = use_context::<SelectBaseCtx>();
+    let floating = use_floating(
+        ctx.open,
+        ctx.trigger_id,
+        ctx.popup_id,
+        FloatingOptions {
+            side: props.side,
+            align: props.align,
+            side_offset: props.side_offset,
+            ..FloatingOptions::default()
+        },
+    );
     if !(ctx.open)() {
         return rsx! {};
     }
     let pid = ctx.popup_id.read().clone();
+    let placement = if props.auto_position { floating.read().clone() } else { None };
+    let (side_attr, align_attr, style_attr) = match placement {
+        Some(pos) => (pos.side.as_str(), pos.align.as_str(), Some(pos.style)),
+        None => (props.side.as_str(), props.align.as_str(), None),
+    };
     rsx! {
         div {
             id: "{pid}",
@@ -31,6 +59,9 @@ pub fn Popup(props: PopupProps) -> Element {
             aria_multiselectable: aria_bool(ctx.multiple),
             "data-slot": "select-popup",
             "data-state": "open",
+            "data-side": side_attr,
+            "data-align": align_attr,
+            style: style_attr,
             ..props.attributes,
             {props.children}
         }
@@ -161,18 +192,19 @@ pub fn Item<T: Clone + PartialEq + 'static>(props: ItemProps<T>) -> Element {
                     base.roving.focus_last();
                 }
                 Key::Character(ch) => {
+                    let ch_lower = ch.to_lowercase();
                     let mut buf = base.typeahead.write();
-                    buf.push_str(&ch.to_lowercase());
+                    buf.push_str(&ch_lower);
                     let prefix = buf.clone();
                     drop(buf);
-                    let target = base
-                        .item_labels
-                        .peek()
-                        .iter()
-                        .find(|(_, lbl)| lbl.starts_with(&prefix))
-                        .map(|(i, _)| *i);
-                    if let Some(t) = target {
-                        base.roving.focus_index(t);
+                    let labels = base.item_labels.peek();
+                    if let Some((t, _)) = labels.iter().find(|(_, lbl)| lbl.starts_with(&prefix)) {
+                        base.roving.focus_index(*t);
+                    } else if let Some((t, _)) =
+                        labels.iter().find(|(_, lbl)| lbl.starts_with(&ch_lower))
+                    {
+                        *base.typeahead.write() = ch_lower;
+                        base.roving.focus_index(*t);
                     } else {
                         base.typeahead.write().clear();
                     }

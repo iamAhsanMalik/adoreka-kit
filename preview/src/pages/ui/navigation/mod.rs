@@ -89,6 +89,16 @@ pub const NAVIGATION_ENTRIES: &[UiComponentEntry] = &[
         render: demos::render_switcher,
     },
     UiComponentEntry {
+        id: "ui-pagination",
+        hash: "/ui/pagination",
+        label: "Pagination",
+        group: "Navigation & Menus",
+        badge: Some("Pages"),
+        summary: "Numbered page navigation with pure-Rust ellipsis windowing and aria-current.",
+        spec: &specs_b::PAGINATION_SPEC,
+        render: demos::render_pagination,
+    },
+    UiComponentEntry {
         id: "ui-table-pagination",
         hash: "/ui/table-pagination",
         label: "Table Pagination",

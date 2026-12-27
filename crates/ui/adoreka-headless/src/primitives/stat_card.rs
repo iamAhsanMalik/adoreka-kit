@@ -35,9 +35,7 @@ pub fn sparkline_polyline_points(values: &[f64], width: f64, height: f64) -> Str
     let min_val = values.iter().copied().fold(f64::INFINITY, f64::min);
     let max_val = values.iter().copied().fold(f64::NEG_INFINITY, f64::max);
     let span = (max_val - min_val).max(1e-9);
-    // Count fits comfortably in f64 for any UI sparkline series.
-    #[allow(clippy::cast_precision_loss)]
-    let denom = (values.len() - 1) as f64;
+    let denom = f64::from(u32::try_from(values.len() - 1).unwrap_or(u32::MAX));
     let pad = 2.0;
     let usable_h = (height - pad * 2.0).max(1.0);
 
@@ -45,9 +43,7 @@ pub fn sparkline_polyline_points(values: &[f64], width: f64, height: f64) -> Str
         .iter()
         .enumerate()
         .map(|(idx, &val)| {
-            // Index fits comfortably in f64 for any UI sparkline series.
-            #[allow(clippy::cast_precision_loss)]
-            let x = (idx as f64 / denom) * width;
+            let x = (f64::from(u32::try_from(idx).unwrap_or(u32::MAX)) / denom) * width;
             let norm = (val - min_val) / span;
             let y = height - pad - norm * usable_h;
             format!("{x:.1},{y:.1}")
