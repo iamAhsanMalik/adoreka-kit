@@ -1,10 +1,11 @@
 //! Unified index-based [`DataProvider`] abstraction for local and remote datasets.
 
 use std::cmp::Ordering;
+use std::collections::HashMap;
 use std::rc::Rc;
 
-use crate::filter::{Combine, Filter, FilterModel};
-use crate::pipeline::{AggValue, Aggregate, MultiSort, reduce_nums};
+use crate::filter::{Combine, CompiledFilter, FilterModel};
+use crate::pipeline::{AggValue, Aggregate, MultiSort, fold_nums};
 use crate::query::{ColumnDef, Sort};
 use crate::value::{CellValue, contains_ignore_case};
 
@@ -50,6 +51,28 @@ pub struct GridPage<T> {
     pub aggregates: Vec<(String, AggValue)>,
 }
 
+/// Grouped projection of filtered row indices plus per-group aggregates.
+#[derive(Clone, Debug, PartialEq)]
+pub struct RowGroup {
+    /// Formatted group key label.
+    pub key: String,
+    /// Ordered backing row indices belonging to this group.
+    pub indices: Vec<usize>,
+    /// Computed `(column_key, AggValue)` summaries for this group.
+    pub aggregates: Vec<(String, AggValue)>,
+}
+
+/// Faceted value frequency and numeric range summary for one column.
+#[derive(Clone, Debug, Default, PartialEq)]
+pub struct FacetedSummary {
+    /// Unique stringified cell values paired with occurrence counts, sorted descending by count.
+    pub unique_values: Vec<(String, usize)>,
+    /// Minimum finite numeric value observed, if any.
+    pub min: Option<f64>,
+    /// Maximum finite numeric value observed, if any.
+    pub max: Option<f64>,
+}
+
 /// Synchronous data-provider seam driving a grid renderer from a [`GridQuery`].
 pub trait DataProvider<T> {
     /// Evaluates `query` and returns the resulting [`GridPage`].
@@ -58,8 +81,8 @@ pub trait DataProvider<T> {
 
 /// Index-based in-memory provider over a shared [`Rc<[T]>`] dataset.
 ///
-/// Only the visible page rows are cloned; filtering, sorting, and aggregation run
-/// purely over row indices using hoisted column projections.
+/// Filtering uses pre-compiled predicates, sorting uses O(N) Schwartzian key extraction,
+/// and aggregation uses zero-allocation streaming folds.
 pub struct LocalProvider<'c, T> {
     rows: Rc<[T]>,
     columns: &'c [ColumnDef<T>],
@@ -88,29 +111,106 @@ impl<'c, T: Clone + 'static> LocalProvider<'c, T> {
 
     /// Returns all row indices surviving search and column filters, ordered by `query.sort`.
     ///
-    /// Useful for full-dataset CSV export without cloning unselected or off-page rows.
+    /// Sort keys are extracted exactly once per row (O(N) Schwartzian transform).
     pub fn filtered_indices(&self, query: &GridQuery) -> Vec<usize> {
-        let resolved_filters: Vec<(&Filter, Option<BorrowedProjection<'_, T>>)> =
-            query.filters.filters.iter().map(|f| (f, self.project(&f.key))).collect();
+        let resolved_filters: Vec<(CompiledFilter, Option<BorrowedProjection<'_, T>>)> =
+            query.filters.filters.iter().map(|f| (f.compile(), self.project(&f.key))).collect();
 
         let needle = query.search.trim();
         let mut idx: Vec<usize> = (0..self.rows.len())
             .filter(|&i| self.matches_row(&self.rows[i], needle, &query.filters, &resolved_filters))
             .collect();
 
-        if !query.sort.sorts.is_empty() {
+        if !query.sort.sorts.is_empty() && idx.len() > 1 {
             let keys: Vec<(BorrowedProjection<'_, T>, bool)> = query
                 .sort
                 .sorts
                 .iter()
                 .filter_map(|s: &Sort| self.project(s.key()).map(|p| (p, s.ascending)))
                 .collect();
-            if !keys.is_empty() {
-                idx.sort_by(|&a, &b| cmp_indices(&self.rows, a, b, &keys));
+            if keys.len() == 1 {
+                let (proj, asc) = &keys[0];
+                let mut keyed: Vec<(usize, CellValue)> =
+                    idx.into_iter().map(|i| (i, proj(&self.rows[i]))).collect();
+                keyed.sort_by(|(_, ka), (_, kb)| {
+                    let ord = ka.cmp(kb);
+                    if *asc { ord } else { ord.reverse() }
+                });
+                idx = keyed.into_iter().map(|(i, _)| i).collect();
+            } else if !keys.is_empty() {
+                let mut keyed: Vec<(usize, Vec<CellValue>)> = idx
+                    .into_iter()
+                    .map(|i| (i, keys.iter().map(|(p, _)| p(&self.rows[i])).collect()))
+                    .collect();
+                keyed.sort_by(|(_, ka), (_, kb)| cmp_key_vecs(ka, kb, &keys));
+                idx = keyed.into_iter().map(|(i, _)| i).collect();
             }
         }
 
         idx
+    }
+
+    /// Groups filtered/sorted row indices by `group_key` and computes per-group aggregates.
+    pub fn grouped_indices(&self, query: &GridQuery, group_key: &str) -> Vec<RowGroup> {
+        let idx = self.filtered_indices(query);
+        let Some(proj) = self.project(group_key) else {
+            return Vec::new();
+        };
+        let mut order: Vec<String> = Vec::new();
+        let mut buckets: HashMap<String, Vec<usize>> = HashMap::new();
+        for i in idx {
+            let label = cell_label(&proj(&self.rows[i]));
+            let key_clone = label.clone();
+            buckets.entry(label).and_modify(|list| list.push(i)).or_insert_with(|| {
+                order.push(key_clone);
+                vec![i]
+            });
+        }
+        order
+            .into_iter()
+            .filter_map(|key| {
+                let indices = buckets.remove(&key)?;
+                let aggregates = query
+                    .aggregates
+                    .iter()
+                    .map(|(ak, agg)| (ak.clone(), self.aggregate_indices(&indices, ak, *agg)))
+                    .collect();
+                Some(RowGroup { key, indices, aggregates })
+            })
+            .collect()
+    }
+
+    /// Computes unique value counts and numeric min/max over `col_key` for the filtered set.
+    pub fn faceted_summary(&self, query: &GridQuery, col_key: &str) -> FacetedSummary {
+        let idx = self.filtered_indices(query);
+        let Some(proj) = self.project(col_key) else {
+            return FacetedSummary::default();
+        };
+        let mut counts: HashMap<String, usize> = HashMap::new();
+        let mut min: Option<f64> = None;
+        let mut max: Option<f64> = None;
+        for i in idx {
+            let val = proj(&self.rows[i]);
+            if let Some(n) = val.as_f64().filter(|f| f.is_finite()) {
+                min = Some(min.map_or(n, |cur| cur.min(n)));
+                max = Some(max.map_or(n, |cur| cur.max(n)));
+            }
+            *counts.entry(cell_label(&val)).or_insert(0) += 1;
+        }
+        let mut unique_values: Vec<(String, usize)> = counts.into_iter().collect();
+        unique_values.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
+        FacetedSummary { unique_values, min, max }
+    }
+
+    /// Computes footer aggregates over an already-computed index slice.
+    pub fn aggregates_for_indices(
+        &self,
+        idx: &[usize],
+        reqs: &[(String, Aggregate)],
+    ) -> Vec<(String, AggValue)> {
+        reqs.iter()
+            .map(|(key, agg)| (key.clone(), self.aggregate_indices(idx, key, *agg)))
+            .collect()
     }
 
     fn matches_row(
@@ -118,7 +218,7 @@ impl<'c, T: Clone + 'static> LocalProvider<'c, T> {
         row: &T,
         needle: &str,
         filter_model: &FilterModel,
-        resolved: &[(&Filter, Option<BorrowedProjection<'_, T>>)],
+        resolved: &[(CompiledFilter, Option<BorrowedProjection<'_, T>>)],
     ) -> bool {
         if !needle.is_empty()
             && let Some(hay) = self.search_text
@@ -126,11 +226,11 @@ impl<'c, T: Clone + 'static> LocalProvider<'c, T> {
         {
             return false;
         }
-        let matches_one = |&(f, ref proj): &(&Filter, Option<BorrowedProjection<'_, T>>)| match proj
-        {
-            Some(p) => f.matches_value(&p(row)),
-            None => true,
-        };
+        let matches_one =
+            |(f, proj): &(CompiledFilter, Option<BorrowedProjection<'_, T>>)| match proj {
+                Some(p) => f.matches_value(&p(row)),
+                None => true,
+            };
         match filter_model.combine {
             Combine::All => resolved.iter().all(matches_one),
             Combine::Any => resolved.is_empty() || resolved.iter().any(matches_one),
@@ -157,19 +257,17 @@ impl<'c, T: Clone + 'static> LocalProvider<'c, T> {
         let Some(proj) = self.project(key) else {
             return AggValue::Empty;
         };
-        let nums: Vec<f64> = idx.iter().filter_map(|&i| proj(&self.rows[i]).as_f64()).collect();
-        reduce_nums(&nums, agg)
+        fold_nums(idx.iter().filter_map(|&i| proj(&self.rows[i]).as_f64()), agg)
     }
 }
 
-fn cmp_indices<T>(
-    rows: &[T],
-    a: usize,
-    b: usize,
+fn cmp_key_vecs<T>(
+    ka: &[CellValue],
+    kb: &[CellValue],
     keys: &[(BorrowedProjection<'_, T>, bool)],
 ) -> Ordering {
-    for (proj, ascending) in keys {
-        let ord = proj(&rows[a]).cmp(&proj(&rows[b]));
+    for (idx, (_, ascending)) in keys.iter().enumerate() {
+        let ord = ka[idx].cmp(&kb[idx]);
         let ord = if *ascending { ord } else { ord.reverse() };
         if ord != Ordering::Equal {
             return ord;
@@ -178,23 +276,26 @@ fn cmp_indices<T>(
     Ordering::Equal
 }
 
+fn cell_label(v: &CellValue) -> String {
+    match v {
+        CellValue::Empty => String::new(),
+        CellValue::Text(s) => s.clone(),
+        CellValue::Int(n) => n.to_string(),
+        CellValue::Number(f) => f.to_string(),
+        CellValue::Bool(b) => b.to_string(),
+    }
+}
+
 impl<T: Clone + 'static> DataProvider<T> for LocalProvider<'_, T> {
     fn query(&self, query: &GridQuery) -> GridPage<T> {
         let idx = self.filtered_indices(query);
-
-        let aggregates = query
-            .aggregates
-            .iter()
-            .map(|(key, agg)| (key.clone(), self.aggregate_indices(&idx, key, *agg)))
-            .collect();
-
+        let aggregates = self.aggregates_for_indices(&idx, &query.aggregates);
         let total = idx.len();
         let psize = query.page_size.max(1);
         let page_count = total.div_ceil(psize).max(1);
         let page = query.page.min(page_count - 1);
         let rows =
             idx.into_iter().skip(page * psize).take(psize).map(|i| self.rows[i].clone()).collect();
-
         GridPage { rows, total, page, page_count, aggregates }
     }
 }

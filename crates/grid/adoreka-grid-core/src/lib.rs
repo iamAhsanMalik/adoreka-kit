@@ -42,13 +42,13 @@ pub mod value;
 
 pub use date::{GridDate, days_in_month, is_leap, step_month};
 pub use export::{ExportData, ExportFormat, csv_field, project_export_data, to_csv, to_csv_bytes};
-pub use filter::{Combine, Filter, FilterModel, FilterOp};
+pub use filter::{Combine, CompiledFilter, Filter, FilterModel, FilterOp};
 pub use layout::GridLayout;
 pub use pipeline::{
     AggValue, Aggregate, FilterStage, MultiSort, MultiSortStage, Pipeline, Projection, QueryStage,
     aggregate, paginate,
 };
-pub use provider::{DataProvider, GridPage, GridQuery, LocalProvider};
+pub use provider::{DataProvider, FacetedSummary, GridPage, GridQuery, LocalProvider, RowGroup};
 pub use query::{
     ClientSource, ColumnDef, DataSource, Key, QueryModel, RemoteSource, ResultSet, Sort,
 };
@@ -61,13 +61,15 @@ pub mod prelude {
     pub use crate::export::{
         ExportData, ExportFormat, csv_field, project_export_data, to_csv, to_csv_bytes,
     };
-    pub use crate::filter::{Combine, Filter, FilterModel, FilterOp};
+    pub use crate::filter::{Combine, CompiledFilter, Filter, FilterModel, FilterOp};
     pub use crate::layout::GridLayout;
     pub use crate::pipeline::{
         AggValue, Aggregate, FilterStage, MultiSort, MultiSortStage, Pipeline, Projection,
         QueryStage, aggregate, paginate,
     };
-    pub use crate::provider::{DataProvider, GridPage, GridQuery, LocalProvider};
+    pub use crate::provider::{
+        DataProvider, FacetedSummary, GridPage, GridQuery, LocalProvider, RowGroup,
+    };
     pub use crate::query::{
         ClientSource, ColumnDef, DataSource, Key, QueryModel, RemoteSource, ResultSet, Sort,
     };

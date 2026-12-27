@@ -94,6 +94,7 @@
   [data-slot="data-grid-filter-chip"]:focus-visible,
   [data-slot="data-grid-filter-clear"]:focus-visible,
   [data-slot="data-grid-export-btn"]:focus-visible,
+  [data-slot="data-grid-page-size"]:focus-visible,
   [data-slot="data-grid-pagination-prev"]:focus-visible,
   [data-slot="data-grid-pagination-next"]:focus-visible {
     outline: 2px solid var(--grid-focus);
@@ -125,6 +126,7 @@
   }
 
   [data-slot="data-grid-header-cell"] {
+    position: relative;
     padding: var(--grid-cell-py) var(--grid-cell-px);
     color: var(--grid-fg-muted);
     font-size: 0.75rem;
@@ -133,6 +135,26 @@
     text-transform: uppercase;
     user-select: none;
     white-space: nowrap;
+  }
+
+  [data-slot="data-grid-resize-handle"] {
+    position: absolute;
+    top: 0;
+    right: 0;
+    width: 6px;
+    height: 100%;
+    padding: 0;
+    border: 0;
+    background: transparent;
+    cursor: col-resize;
+    touch-action: none;
+  }
+
+  [data-slot="data-grid-resize-handle"]:hover,
+  [data-slot="data-grid-resize-handle"]:focus-visible {
+    background-color: var(--grid-border);
+    outline: 2px solid var(--grid-focus);
+    outline-offset: -2px;
   }
 
   [data-slot="data-grid-header-cell"][data-sortable="true"] {
@@ -223,6 +245,7 @@
   [data-slot="data-grid-filter-chip"],
   [data-slot="data-grid-filter-clear"],
   [data-slot="data-grid-export-btn"],
+  [data-slot="data-grid-page-size"],
   [data-slot="data-grid-pagination-prev"],
   [data-slot="data-grid-pagination-next"] {
     padding: 0.35rem 0.75rem;
@@ -247,16 +270,21 @@
   [data-slot="data-grid-editable-cell"][data-pinned="left"] {
     position: relative;
     z-index: 1;
-    left: 0;
     background-color: var(--grid-bg);
   }
 
   [data-slot="data-grid-header-cell"][data-pinned="left"] {
-    z-index: 2;
+    z-index: 4;
     background-color: var(--grid-surface-subtle);
   }
 
   @supports (position: sticky) {
+    [data-slot="data-grid-header"] {
+      position: sticky;
+      z-index: 3;
+      top: 0;
+    }
+
     [data-slot="data-grid-header-cell"][data-pinned="left"],
     [data-slot="data-grid-cell"][data-pinned="left"],
     [data-slot="data-grid-editable-cell"][data-pinned="left"] {

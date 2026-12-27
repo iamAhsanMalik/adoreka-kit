@@ -68,14 +68,15 @@ impl PartialEq for VirtualBodyProps {
 #[component]
 pub fn VirtualBody(props: VirtualBodyProps) -> Element {
     let ctx = use_data_grid_context();
-    let scroll_top = *ctx.scroll_top.read();
-    let (start, end, top_px, bottom_px) = virtual_window(
-        props.row_count,
-        props.row_height,
-        props.viewport_height,
-        scroll_top,
-        props.overscan,
-    );
+    let row_count = props.row_count;
+    let row_height = props.row_height;
+    let viewport_height = props.viewport_height;
+    let overscan = props.overscan;
+    // Memoize the visible window so sub-row pixel scroll deltas do not re-render rows.
+    let window = use_memo(move || {
+        virtual_window(row_count, row_height, viewport_height, *ctx.scroll_top.read(), overscan)
+    });
+    let (start, end, top_px, bottom_px) = *window.read();
     let span = props.col_span.max(1);
 
     rsx! {

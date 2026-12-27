@@ -1,5 +1,7 @@
 //! Scroll viewport, WAI-ARIA `grid` table, header section, and sortable column header cells.
 
+use std::fmt::Write as _;
+
 use dioxus::prelude::keyboard_types::{Key, NamedKey};
 use dioxus::prelude::*;
 
@@ -90,11 +92,16 @@ fn handle_grid_keydown(
     if max_row == 0 || max_col == 0 {
         return;
     }
+    let ctrl_or_meta = event.modifiers().ctrl() || event.modifiers().meta();
     let next = match event.key() {
         Key::Named(NamedKey::ArrowDown) => Some(((row + 1).min(max_row - 1), col)),
         Key::Named(NamedKey::ArrowUp) => Some((row.saturating_sub(1), col)),
+        Key::Named(NamedKey::PageDown) => Some(((row + 10).min(max_row - 1), col)),
+        Key::Named(NamedKey::PageUp) => Some((row.saturating_sub(10), col)),
         Key::Named(NamedKey::ArrowRight) => Some((row, (col + 1).min(max_col - 1))),
         Key::Named(NamedKey::ArrowLeft) => Some((row, col.saturating_sub(1))),
+        Key::Named(NamedKey::Home) if ctrl_or_meta => Some((0, 0)),
+        Key::Named(NamedKey::End) if ctrl_or_meta => Some((max_row - 1, max_col - 1)),
         Key::Named(NamedKey::Home) => Some((row, 0)),
         Key::Named(NamedKey::End) => Some((row, max_col - 1)),
         Key::Character(ref ch) if ch == " " && selectable => {
@@ -148,6 +155,9 @@ pub struct HeaderCellProps {
     /// Horizontal text alignment token.
     #[props(default)]
     pub align: GridAlign,
+    /// Cumulative sticky-left pixel offset when this column is pinned.
+    #[props(default)]
+    pub pinned_left_px: Option<f64>,
     /// Additional HTML attributes applied to `<th>`.
     #[props(extends = GlobalAttributes)]
     pub attributes: Vec<Attribute>,
@@ -155,17 +165,19 @@ pub struct HeaderCellProps {
     pub children: Element,
 }
 
-/// WAI-ARIA `th[role="columnheader"]` supporting click, Enter/Space, and Shift multi-sort.
+/// WAI-ARIA `th[role="columnheader"]` supporting click, Enter/Space, Shift multi-sort, and resize.
 #[component]
 pub fn HeaderCell(props: HeaderCellProps) -> Element {
     let mut ctx = use_data_grid_context();
+    let mut drag_start = use_signal(|| None::<(f64, f64)>);
     let sort_dir = props.column_key.and_then(|k| ctx.sort_dir_for(k));
     let is_pinned = props.column_key.is_some_and(|k| ctx.is_column_pinned(k));
-    let width_style = props
-        .column_key
-        .and_then(|k| ctx.column_width(k))
-        .map(|w| format!("width:{w}px;min-width:{w}px;"))
-        .unwrap_or_default();
+    let cur_width = props.column_key.and_then(|k| ctx.column_width(k));
+    let mut style = cur_width.map(|w| format!("width:{w}px;min-width:{w}px;")).unwrap_or_default();
+    if is_pinned {
+        let px = props.pinned_left_px.unwrap_or(0.0);
+        let _ = write!(style, "left:{px}px;");
+    }
     let aria_sort = match sort_dir {
         Some(true) => Some("ascending"),
         Some(false) => Some("descending"),
@@ -177,7 +189,7 @@ pub fn HeaderCell(props: HeaderCellProps) -> Element {
         th {
             role: "columnheader",
             scope: "col",
-            style: "{width_style}",
+            style: "{style}",
             tabindex: if props.sortable { "0" },
             "data-slot": "data-grid-header-cell",
             "data-align": props.align.as_str(),
@@ -214,6 +226,52 @@ pub fn HeaderCell(props: HeaderCellProps) -> Element {
             },
             ..props.attributes,
             {props.children}
+            if let Some(key) = props.column_key {
+                {
+                    let width_now = cur_width.unwrap_or(140.0).round() as i32;
+                    rsx! {
+                        button {
+                            r#type: "button",
+                            role: "separator",
+                            aria_orientation: "vertical",
+                            aria_label: "Resize {key} column",
+                            aria_valuemin: "64",
+                            aria_valuemax: "800",
+                            aria_valuenow: "{width_now}",
+                            "data-slot": "data-grid-resize-handle",
+                    onclick: move |e: MouseEvent| e.stop_propagation(),
+                    onpointerdown: move |e: PointerEvent| {
+                        e.stop_propagation();
+                        drag_start.set(Some((e.client_coordinates().x, cur_width.unwrap_or(140.0))));
+                    },
+                    onpointermove: move |e: PointerEvent| {
+                        if let Some((start_x, start_w)) = *drag_start.peek() {
+                            let next = (start_w + (e.client_coordinates().x - start_x)).clamp(64.0, 800.0);
+                            ctx.set_column_width(key, next);
+                        }
+                    },
+                    onpointerup: move |_| drag_start.set(None),
+                    onpointercancel: move |_| drag_start.set(None),
+                    onkeydown: move |e: KeyboardEvent| {
+                        let base = cur_width.unwrap_or(140.0);
+                        match e.key() {
+                            Key::Named(NamedKey::ArrowRight) => {
+                                e.prevent_default();
+                                e.stop_propagation();
+                                ctx.set_column_width(key, (base + 16.0).clamp(64.0, 800.0));
+                            }
+                            Key::Named(NamedKey::ArrowLeft) => {
+                                e.prevent_default();
+                                e.stop_propagation();
+                                ctx.set_column_width(key, (base - 16.0).clamp(64.0, 800.0));
+                            }
+                            _ => {}
+                        }
+                    },
+                        }
+                    }
+                }
+            }
         }
     }
 }

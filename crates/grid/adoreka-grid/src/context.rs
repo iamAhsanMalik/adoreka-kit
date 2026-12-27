@@ -11,8 +11,12 @@ use crate::column::{GridColumn, GridDensity, SortKeyFn};
 /// Non-generic reactive state context shared by every compound Data Grid part.
 #[derive(Clone, Copy)]
 pub struct DataGridContext {
-    /// Core engine state (search, primary sort, page, page size, selection, view mode).
+    /// Core engine state (search, primary sort, page, page size, view mode).
     pub state: Signal<GridState>,
+    /// Selected row IDs stored in a dedicated signal so selection toggles avoid re-querying.
+    pub selection: Signal<HashSet<String>>,
+    /// External loading flag propagated to `aria-busy` and toolbar spinner.
+    pub loading: ReadSignal<bool>,
     /// Per-column active filter predicates.
     pub filters: Signal<HashMap<&'static str, (FilterOp, String)>>,
     /// Secondary multi-sort clauses (`(column_key, ascending)`).
@@ -152,6 +156,29 @@ impl DataGridContext {
         self.pinned_cols.read().contains(col)
     }
 
+    /// Computes cumulative sticky-left pixel offset for a pinned column inside `visible_keys`.
+    pub fn pinned_left_offset(
+        &self,
+        visible_keys: &[&str],
+        target: &str,
+        default_width_px: f64,
+        leading_px: f64,
+    ) -> Option<f64> {
+        if !self.is_column_pinned(target) {
+            return None;
+        }
+        let mut offset = leading_px;
+        for &key in visible_keys {
+            if key == target {
+                return Some(offset);
+            }
+            if self.is_column_pinned(key) {
+                offset += self.column_width(key).unwrap_or(default_width_px);
+            }
+        }
+        None
+    }
+
     /// Sets a custom width in pixels for `col` (clamped to `48..=2000`).
     pub fn set_column_width(&mut self, col: &'static str, px: f64) {
         if px.is_finite() {
@@ -191,30 +218,46 @@ impl DataGridContext {
 
     /// Toggles selection for a single row ID.
     pub fn toggle_row(&mut self, id: &str) {
-        self.state.write().toggle_row(id);
+        let mut sel = self.selection.write();
+        if !sel.remove(id) {
+            sel.insert(id.to_owned());
+        }
     }
 
     /// Returns `true` when `id` is selected.
     pub fn is_selected(&self, id: &str) -> bool {
-        self.state.read().is_selected(id)
+        self.selection.read().contains(id)
     }
 
     /// Toggles selection for every row visible on the current page.
     pub fn toggle_visible_page(&mut self) {
         let ids = self.visible_row_ids.read().clone();
-        self.state.write().toggle_page(&ids);
+        let all_sel = {
+            let sel = self.selection.read();
+            !ids.is_empty() && ids.iter().all(|id| sel.contains(id))
+        };
+        let mut sel = self.selection.write();
+        if all_sel {
+            for id in &ids {
+                sel.remove(id);
+            }
+        } else {
+            for id in ids {
+                sel.insert(id);
+            }
+        }
     }
 
     /// Returns `true` when every visible row on the active page is selected.
     pub fn all_visible_selected(&self) -> bool {
         let ids = self.visible_row_ids.read();
-        let st = self.state.read();
-        !ids.is_empty() && ids.iter().all(|id| st.is_selected(id))
+        let sel = self.selection.read();
+        !ids.is_empty() && ids.iter().all(|id| sel.contains(id))
     }
 
     /// Returns the total number of selected rows across all pages.
     pub fn selected_count(&self) -> usize {
-        self.state.read().selection_count()
+        self.selection.read().len()
     }
 
     /// Steps back one page if available.
@@ -257,8 +300,10 @@ pub struct DataGridRowsContext<T: Clone + PartialEq + 'static> {
     pub page: Memo<GridPage<T>>,
     /// Active column definitions.
     pub columns: Signal<Vec<GridColumn<T>>>,
-    /// Full backing row slice enabling full-dataset filtered CSV export across all pages.
+    /// Full backing row slice enabling zero-clone virtualization and full CSV export.
     pub rows: Signal<Rc<[T]>>,
+    /// Filtered/sorted row indices in local mode (empty in remote mode).
+    pub filtered_indices: Memo<Rc<[usize]>>,
     /// Optional global search projection function.
     pub search_text: Option<SortKeyFn<T>>,
 }
