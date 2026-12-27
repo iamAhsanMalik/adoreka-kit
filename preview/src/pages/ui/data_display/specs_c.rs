@@ -8,7 +8,7 @@ use crate::pages::ui::doc_shell::ComponentDocSpec;
 pub const STAT_CARD_SPEC: ComponentDocSpec = ComponentDocSpec {
     category: "Data Display · adoreka-headless",
     title: "Stat Card",
-    description: "Semantic KPI `<article>` card displaying metric label, value, delta, `StatTrend` (`Neutral`, `Up`, `Down`), subtitle, icon, and pure-Rust inline SVG sparkline.",
+    description: "Semantic KPI <article> card displaying metric label, value, delta, StatTrend (Neutral, Up, Down), subtitle, icon, and pure-Rust inline SVG sparkline.",
     badge: Some("KPI"),
     styled_code: "use adoreka_kit::ui::stat_card::{StatCard, StatTrend};\nrsx! { StatCard { label: \"Users\".into(), value: \"48,290\".into(), delta: Some(\"+14%\".into()), trend: StatTrend::Up } }",
     headless_code: "// Emits semantic <article> with decorative sparkline SVG.",
@@ -87,7 +87,7 @@ pub const TEXT_VIEW_SPEC: ComponentDocSpec = ComponentDocSpec {
 pub const TIMELINE_SPEC: ComponentDocSpec = ComponentDocSpec {
     category: "Data Display · adoreka-headless",
     title: "Timeline",
-    description: "Ordered activity timeline (`<ol role=\"list\">`) supporting 5 semantic tones (`Neutral`, `Info`, `Success`, `Warning`, `Danger`), actor labels, descriptions, and timestamps.",
+    description: "Ordered activity timeline (<ol role=\"list\">) supporting 5 semantic tones (Neutral, Info, Success, Warning, Danger), actor labels, descriptions, and timestamps.",
     badge: Some("5 tones"),
     styled_code: "use adoreka_kit::ui::timeline::{Timeline, TimelineItem, TimelineTone};\nlet items = vec![TimelineItem::new(\"1\", \"Deployed\", \"2m ago\").tone(TimelineTone::Success)];",
     headless_code: "// Renders ordered list markup with data-tone tokens.",
@@ -126,7 +126,7 @@ pub const TIMELINE_SPEC: ComponentDocSpec = ComponentDocSpec {
 pub const TREE_VIEW_SPEC: ComponentDocSpec = ComponentDocSpec {
     category: "Data Display · adoreka-headless",
     title: "Tree View",
-    description: "Hierarchical WAI-ARIA tree widget (`role=\"tree\"`, `role=\"treeitem\"`) supporting nested levels, expand/collapse state, indicators, and selection callbacks.",
+    description: "Hierarchical WAI-ARIA tree widget (role=\"tree\", role=\"treeitem\") supporting nested levels, expand/collapse state, indicators, and selection callbacks.",
     badge: Some("ARIA"),
     styled_code: "use adoreka_kit::ui::tree_view;\nrsx! { tree_view::Root { aria_label: \"Files\".into(), tree_view::Item { id: \"src\".into(), level: 1, tree_view::Trigger { \"src\" } } } }",
     headless_code: "// Full aria-level / aria-expanded / aria-selected tree semantics.",
@@ -183,7 +183,7 @@ pub const TREE_VIEW_SPEC: ComponentDocSpec = ComponentDocSpec {
 pub const VIRTUAL_LIST_SPEC: ComponentDocSpec = ComponentDocSpec {
     category: "Data Display · adoreka-headless",
     title: "Virtual List",
-    description: "Fixed-row-height virtualized list window computing `(start, end, top_spacer_px, bottom_spacer_px)` for large datasets without DOM bloat.",
+    description: "Fixed-row-height virtualized list window computing (start, end, top_spacer_px, bottom_spacer_px) for large datasets without DOM bloat.",
     badge: Some("Window"),
     styled_code: "use adoreka_kit::ui::virtual_list;\nrsx! { virtual_list::Root { total_items: 5000, item_height: 36.0, viewport_height: 240.0, render_item } }",
     headless_code: "// Renders only visible rows plus overscan spacers.",

@@ -8,7 +8,7 @@ use crate::pages::ui::doc_shell::ComponentDocSpec;
 pub const KBD_SPEC: ComponentDocSpec = ComponentDocSpec {
     category: "Data Display · adoreka-headless",
     title: "Kbd",
-    description: "Semantic `<kbd>` keycap primitives and grouping wrapper for documenting keyboard shortcuts.",
+    description: "Semantic <kbd> keycap primitives and grouping wrapper for documenting keyboard shortcuts.",
     badge: Some("Keys"),
     styled_code: "use adoreka_kit::ui::kbd;\nrsx! { kbd::Group { kbd::Root { \"Ctrl\" } \"+\" kbd::Root { \"K\" } } }",
     headless_code: "// Renders native <kbd> elements with zero CSS.",
@@ -96,7 +96,7 @@ pub const MARKDOWN_SPEC: ComponentDocSpec = ComponentDocSpec {
 pub const MARKER_SPEC: ComponentDocSpec = ComponentDocSpec {
     category: "Data Display · adoreka-headless",
     title: "Marker",
-    description: "Inline status/annotation marker with 5 semantic variants (`Default`, `Info`, `Success`, `Warning`, `Destructive`), icon, label, and badge slots.",
+    description: "Inline status/annotation marker with 5 semantic variants (Default, Info, Success, Warning, Destructive), icon, label, and badge slots.",
     badge: Some("5 vars"),
     styled_code: "use adoreka_kit::ui::marker::{self, MarkerVariant};\nrsx! { marker::Root { variant: MarkerVariant::Success, marker::Icon { \"✓\" } marker::Label { \"Ready\" } } }",
     headless_code: "// Emits data-variant token with zero CSS.",

@@ -35,6 +35,7 @@ fn SearchFieldShowcase() -> Element {
     let mut filter_pos = use_signal(|| FilterPlacement::Start);
     let mut scope_style = use_signal(|| ScopeStyle::Inline);
     let mut loading = use_signal(|| false);
+    let mut show_dropdown = use_signal(|| false);
     let mut live_query = use_signal(String::new);
     let mut active_scope = use_signal(|| "All".to_owned());
 
@@ -42,6 +43,7 @@ fn SearchFieldShowcase() -> Element {
     let cur_filter = *filter_pos.read();
     let cur_style = *scope_style.read();
     let is_loading = *loading.read();
+    let dropdown_open = *show_dropdown.read();
     let q = live_query.read().clone();
     let scope = active_scope.read().clone();
 
@@ -85,6 +87,7 @@ fn SearchFieldShowcase() -> Element {
                     }
                     ToggleRow { label: "State",
                         ChipBtn { active: is_loading, label: "Spinner", onclick: move |()| loading.set(!is_loading) }
+                        ChipBtn { active: dropdown_open, label: "Dropdown", onclick: move |()| show_dropdown.set(!dropdown_open) }
                     }
                 }
                 search_field::Root {
@@ -115,19 +118,21 @@ fn SearchFieldShowcase() -> Element {
                             ScopeSelector { active_scope, on_change: move |v| active_scope.set(v) }
                         }
                     }
-                    search_field::Dropdown {
-                        if filtered.is_empty() {
-                            search_field::Empty { "No results matching \"{q}\" in {scope}." }
-                        } else {
-                            for grp in ["Components", "Charts"] {
-                                {
-                                    let items: Vec<&str> = filtered.iter().filter(|(g, _)| *g == grp).map(|(_, n)| *n).collect();
-                                    rsx! {
-                                        if !items.is_empty() {
-                                            search_field::Group { key: "{grp}",
-                                                search_field::GroupLabel { "{grp}" }
-                                                for item in items {
-                                                    search_field::Option { key: "{item}", value: item.to_owned(), "{item}" }
+                    if dropdown_open || !q.is_empty() {
+                        search_field::Dropdown {
+                            if filtered.is_empty() {
+                                search_field::Empty { "No results matching \"{q}\" in {scope}." }
+                            } else {
+                                for grp in ["Components", "Charts"] {
+                                    {
+                                        let items: Vec<&str> = filtered.iter().filter(|(g, _)| *g == grp).map(|(_, n)| *n).collect();
+                                        rsx! {
+                                            if !items.is_empty() {
+                                                search_field::Group { key: "{grp}",
+                                                    search_field::GroupLabel { "{grp}" }
+                                                    for item in items {
+                                                        search_field::Option { key: "{item}", value: item.to_owned(), "{item}" }
+                                                    }
                                                 }
                                             }
                                         }

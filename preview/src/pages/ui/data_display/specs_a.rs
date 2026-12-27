@@ -8,7 +8,7 @@ use crate::pages::ui::doc_shell::ComponentDocSpec;
 pub const AVATAR_SPEC: ComponentDocSpec = ComponentDocSpec {
     category: "Data Display · adoreka-headless",
     title: "Avatar",
-    description: "Accessible user avatar container tracking image loading state (`loading`, `loaded`, `error`) and gracefully revealing initials fallback.",
+    description: "Accessible user avatar container tracking image loading state (loading, loaded, error) and gracefully revealing initials fallback.",
     badge: Some("Fallback"),
     styled_code: "use adoreka_kit::ui::avatar;\nrsx! { avatar::Root { avatar::Image { src: url, alt: \"User\".into() } avatar::Fallback { \"AK\" } } }",
     headless_code: "// Emits data-state=\"loading|loaded|error\" with zero CSS.",
@@ -98,7 +98,7 @@ pub const CODE_BLOCK_SPEC: ComponentDocSpec = ComponentDocSpec {
 pub const DESCRIPTION_LIST_SPEC: ComponentDocSpec = ComponentDocSpec {
     category: "Data Display · adoreka-headless",
     title: "Description List",
-    description: "Semantic key-value metadata layout rendering native HTML `<dl>`, `<dt>`, and `<dd>` elements.",
+    description: "Semantic key-value metadata layout rendering native HTML <dl>, <dt>, and <dd> elements.",
     badge: Some("DL"),
     styled_code: "use adoreka_kit::ui::description_list;\nrsx! { description_list::Root { description_list::Item { description_list::Term { \"Key\" } description_list::Details { \"Value\" } } } }",
     headless_code: "// Pure semantic <dl>/<dt>/<dd> markup.",

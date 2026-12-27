@@ -307,15 +307,18 @@
   [data-slot="pricing-card-header"] { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
   [data-slot="stat-card-icon"] { display: inline-flex; color: var(--kit-fg-muted); }
   [data-slot="stat-card-label"] { font-size: 0.75rem; font-weight: 500; color: var(--kit-fg-secondary); }
-  [data-slot="stat-card-body"] { display: flex; align-items: baseline; justify-content: space-between; gap: 0.5rem; }
+  [data-slot="stat-card-body"] { display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; }
   [data-slot="stat-card-subtitle"],
   [data-slot="pricing-card-description"],
   [data-slot="pricing-card-unit"] { font-size: 0.75rem; color: var(--kit-fg-muted); }
-  [data-slot="stat-card-sparkline"] { width: 100%; }
+  [data-slot="stat-card-sparkline"] { width: 6.5rem; height: 2rem; color: var(--kit-fg-muted); align-self: flex-end; }
+  [data-slot="stat-card"][data-trend="up"] [data-slot="stat-card-sparkline"] { color: var(--kit-success); }
+  [data-slot="stat-card"][data-trend="down"] [data-slot="stat-card-sparkline"] { color: var(--kit-danger); }
   [data-slot="stat-card-value"],
-  [data-slot="pricing-card-price"] { font-size: 1.5rem; font-weight: 700; letter-spacing: -0.02em; }
-  [data-slot="stat-card-delta"][data-trend="up"] { color: var(--kit-success); }
-  [data-slot="stat-card-delta"][data-trend="down"] { color: var(--kit-danger); }
+  [data-slot="pricing-card-price"] { font-size: 1.5rem; font-weight: 700; letter-spacing: -0.02em; font-variant-numeric: tabular-nums; }
+  [data-slot="stat-card-delta"] { display: inline-flex; align-items: center; padding: 0.125rem 0.5rem; border-radius: var(--kit-radius-full); font-size: 0.75rem; font-weight: 600; background-color: var(--kit-surface-hover); color: var(--kit-fg-secondary); }
+  [data-slot="stat-card-delta"][data-trend="up"] { background-color: var(--kit-success-soft); color: var(--kit-success); }
+  [data-slot="stat-card-delta"][data-trend="down"] { background-color: var(--kit-danger-soft); color: var(--kit-danger); }
   [data-slot="pricing-card"][data-highlighted],
   [data-slot="pricing-card"][data-highlighted="true"] { border-color: var(--kit-accent); box-shadow: var(--kit-shadow-lg); }
   [data-slot="pricing-card-name"] { margin: 0; font-size: 1rem; font-weight: 700; }
@@ -360,8 +363,9 @@
   [data-slot="billing-toggle-badge"] { margin-inline-start: 0.25rem; padding: 0.0625rem 0.375rem; border-radius: var(--kit-radius-full); background-color: var(--kit-success-soft); color: var(--kit-success); font-size: 0.6875rem; font-weight: 600; }
 
   [data-slot="timeline"] { display: flex; flex-direction: column; gap: 0.875rem; margin: 0; padding: 0; list-style: none; }
-  [data-slot="timeline-item"] { display: flex; gap: 0.75rem; }
-  [data-slot="timeline-marker"] { width: 0.75rem; height: 0.75rem; margin-top: 0.25rem; border-radius: var(--kit-radius-full); background-color: var(--kit-fg-muted); flex-shrink: 0; }
+  [data-slot="timeline-item"] { position: relative; display: flex; gap: 0.75rem; }
+  [data-slot="timeline-item"]:not(:last-child)::before { content: ""; position: absolute; inset-inline-start: 0.34375rem; top: 1.125rem; bottom: -0.875rem; width: 1.5px; background-color: var(--kit-border); }
+  [data-slot="timeline-marker"] { position: relative; z-index: 1; width: 0.75rem; height: 0.75rem; margin-top: 0.25rem; border-radius: var(--kit-radius-full); background-color: var(--kit-fg-muted); flex-shrink: 0; }
   [data-slot="timeline-item"][data-tone="info"] [data-slot="timeline-marker"] { background-color: var(--kit-info); }
   [data-slot="timeline-item"][data-tone="success"] [data-slot="timeline-marker"] { background-color: var(--kit-success); }
   [data-slot="timeline-item"][data-tone="warning"] [data-slot="timeline-marker"] { background-color: var(--kit-warning); }
