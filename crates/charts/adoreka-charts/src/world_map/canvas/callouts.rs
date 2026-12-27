@@ -28,6 +28,7 @@ pub(super) fn render_callouts(
                         g {
                             key: "pc-{item.code}",
                             "data-world-map-callout": "{item.code}",
+                            style: "pointer-events: auto;",
                             onpointerenter: move |evt| {
                                 active_overlay_key.set(Some(c_ov_enter.clone()));
                                 if *ctx.show_country_on_hover.peek() {

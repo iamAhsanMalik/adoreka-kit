@@ -102,11 +102,6 @@ pub fn Canvas(
 
     let (ocean_inner, ocean_outer) = active_theme.ocean_colors();
     let base_stroke = active_theme.land_stroke();
-
-    let countries_layer = render_countries(&scene.countries, active_theme, base_stroke);
-    let routes_layer = render_routes(&scene.routes, &sid, ctx, active_overlay_key);
-    let markers_layer = render_markers(&scene.markers, &sid);
-    let labels_layer = render_country_labels(&scene.country_labels);
     let callouts_layer = render_callouts(&scene.callouts, ctx, active_overlay_key);
 
     let on_mounted = move |evt: MountedEvent| async move {
@@ -271,11 +266,11 @@ pub fn Canvas(
                         }
                     }
 
-                    {countries_layer}
+                    {render_countries(&scene.countries, active_theme, base_stroke)}
                     WorldMapSelectionOverlay { show_callout: show_selection_callout }
-                    {routes_layer}
-                    {markers_layer}
-                    {labels_layer}
+                    {render_routes(&scene.routes, &sid, ctx, active_overlay_key)}
+                    {render_markers(&scene.markers, &sid)}
+                    {render_country_labels(&scene.country_labels)}
                     {callouts_layer}
 
                     if let Some(annotations) = children {

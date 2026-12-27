@@ -179,15 +179,25 @@ pub(super) fn prepare_cartesian<'a>(
         (Vec::new(), Vec::new(), Vec::new())
     };
 
-    let pad_t = if is_spark { 4.0 } else { 20.0 };
+    let has_y_title = cfg.y_axis_title.is_some() || cfg.y2_axis_title.is_some();
+    let pad_t = if is_spark {
+        4.0
+    } else if cfg.show_axes && has_y_title {
+        32.0
+    } else {
+        20.0
+    };
     let pad_b = if is_spark {
         4.0
     } else if cfg.show_axes {
-        28.0
+        if cfg.x_axis_title.is_some() { 42.0 } else { 28.0 }
     } else {
         10.0
     };
     let plot_h = (h - pad_t - pad_b).max(30.0);
+
+    let has_bar_series = visible.iter().any(|s| s.kind == Some(crate::data::SeriesKind::Bar));
+    let pad_for_bars = is_bar || has_bar_series;
 
     let (y_scale, ticks, y2_pair) = compute_y_axes_and_ticks(
         &YAxisInputs {
@@ -196,7 +206,7 @@ pub(super) fn prepare_cartesian<'a>(
             n,
             pad_t,
             plot_h,
-            is_bar,
+            is_bar: pad_for_bars,
             is_expanded,
             is_stacked_area,
             is_stacked_bar,
@@ -249,8 +259,6 @@ pub(super) fn prepare_cartesian<'a>(
     };
     let plot_w = (w - pad_l - pad_r).max(40.0);
 
-    let has_bar_series = visible.iter().any(|s| s.kind == Some(crate::data::SeriesKind::Bar));
-    let pad_for_bars = is_bar || has_bar_series;
     let (x_scale, bar_slot_w) = build_x_scale_and_slot(
         continuous_x_kind,
         sorted_x.as_deref(),

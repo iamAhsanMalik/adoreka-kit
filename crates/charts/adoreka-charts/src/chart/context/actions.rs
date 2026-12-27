@@ -20,6 +20,12 @@ impl ChartContext {
     /// Returns the raw point/bucket count of the primary active dataset.
     #[must_use]
     pub fn raw_dataset_len(&self) -> usize {
+        if *self.join_by_label.peek() && self.brush_range.peek().is_none() {
+            let joined = self.scene.peek().hit_buckets.len();
+            if joined > 0 {
+                return joined;
+            }
+        }
         if *self.kind.peek() == ChartKind::Candlestick {
             return self.candles.peek().len();
         }
@@ -32,6 +38,30 @@ impl ChartContext {
             return cat.iter().map(adoreka_charts_core::CategoricalSeries::len).max().unwrap_or(0);
         }
         self.series.peek().iter().map(|s| s.points.len()).max().unwrap_or(0)
+    }
+
+    fn resolve_exact_brush_labels(&self, next: Option<(usize, usize)>) -> Option<(String, String)> {
+        let cur_kind = *self.kind.peek();
+        let cfg = SceneConfig::new(cur_kind)
+            .with_x_scale(*self.x_scale.peek())
+            .with_join_by_label(*self.join_by_label.peek())
+            .with_join_duplicate_policy(*self.join_duplicate_policy.peek())
+            .with_brush_range(next);
+        let hidden = self.hidden_series.peek();
+        if cur_kind == ChartKind::Candlestick {
+            let c = self.candles.peek();
+            return resolve_brush_labels(ChartData::Candles(&c), &hidden, &cfg);
+        }
+        let num = self.numeric_series.peek();
+        if !num.is_empty() {
+            return resolve_brush_labels(ChartData::NumericOwned(&num), &hidden, &cfg);
+        }
+        let cat = self.categorical_series.peek();
+        if !cat.is_empty() {
+            return resolve_brush_labels(ChartData::CategoricalOwned(&cat), &hidden, &cfg);
+        }
+        let s = self.series.peek();
+        resolve_brush_labels(ChartData::Series(&s), &hidden, &cfg)
     }
 
     /// Sets an explicit inclusive raw-dataset brush window `(lo, hi)` and emits `on_brush`.
@@ -55,13 +85,17 @@ impl ChartContext {
         if *self.brush_range.peek() == Some(clamped) {
             return;
         }
+        let (start_label, end_label) = match self.resolve_exact_brush_labels(Some(clamped)) {
+            Some((s, e)) => (Some(s), Some(e)),
+            None => (None, None),
+        };
         self.clear_selection();
         self.set_hover(None);
         self.brush_anchor.set(BrushAnchorState::PendingCapture);
         self.last_applied_brush.set(Some(clamped));
         self.brush_range.set(Some(clamped));
         if let Some(cb) = self.on_brush {
-            cb.call(ChartBrushEvent { range: Some(clamped), start_label: None, end_label: None });
+            cb.call(ChartBrushEvent { range: Some(clamped), start_label, end_label });
         }
     }
 
@@ -107,33 +141,7 @@ impl ChartContext {
         }
         let next = Some((raw_lo, raw_hi));
 
-        let exact_labels = {
-            let cur_kind = *self.kind.peek();
-            let cfg = SceneConfig::new(cur_kind)
-                .with_x_scale(*self.x_scale.peek())
-                .with_join_by_label(*self.join_by_label.peek())
-                .with_join_duplicate_policy(*self.join_duplicate_policy.peek())
-                .with_brush_range(next);
-            let hidden = self.hidden_series.peek();
-            if cur_kind == ChartKind::Candlestick {
-                let c = self.candles.peek();
-                resolve_brush_labels(ChartData::Candles(&c), &hidden, &cfg)
-            } else {
-                let num = self.numeric_series.peek();
-                if num.is_empty() {
-                    let cat = self.categorical_series.peek();
-                    if cat.is_empty() {
-                        let s = self.series.peek();
-                        resolve_brush_labels(ChartData::Series(&s), &hidden, &cfg)
-                    } else {
-                        resolve_brush_labels(ChartData::CategoricalOwned(&cat), &hidden, &cfg)
-                    }
-                } else {
-                    resolve_brush_labels(ChartData::NumericOwned(&num), &hidden, &cfg)
-                }
-            }
-        };
-        let (start_label, end_label) = match exact_labels {
+        let (start_label, end_label) = match self.resolve_exact_brush_labels(next) {
             Some((s, e)) => (Some(s), Some(e)),
             None => (
                 sc.hit_buckets.get(lo).map(|b| b.label.clone()),

@@ -203,6 +203,27 @@ impl SceneConfig {
         self
     }
 
+    /// Sets an optional title displayed below the X-axis.
+    #[must_use]
+    pub fn with_x_axis_title(mut self, title: impl Into<String>) -> Self {
+        self.x_axis_title = Some(title.into());
+        self
+    }
+
+    /// Sets an optional title displayed above the primary (left) Y-axis.
+    #[must_use]
+    pub fn with_y_axis_title(mut self, title: impl Into<String>) -> Self {
+        self.y_axis_title = Some(title.into());
+        self
+    }
+
+    /// Sets an optional title displayed above the secondary (right) Y-axis.
+    #[must_use]
+    pub fn with_y2_axis_title(mut self, title: impl Into<String>) -> Self {
+        self.y2_axis_title = Some(title.into());
+        self
+    }
+
     /// Returns or computes `with_join_by_label`.
     #[must_use]
     pub fn with_join_by_label(mut self, join: bool) -> Self {

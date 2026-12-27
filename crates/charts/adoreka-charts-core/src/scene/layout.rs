@@ -125,7 +125,6 @@ pub(crate) fn compute_brush_window(
 
 /// Builds the X-axis [`Scale`] and slot width for Cartesian and Candlestick scenes,
 /// applying symmetric edge inset when `inset_slots` is `true` (bars and candlesticks).
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn build_x_scale_and_slot(
     continuous_kind: Option<XScaleKind>,
     sorted_x: Option<&[f64]>,
@@ -194,7 +193,6 @@ pub(crate) fn build_x_scale_and_slot(
 }
 
 /// Emits horizontal gridlines and optional primary (left) Y-axis tick labels.
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn emit_y_grid_and_ticks(
     ops: &mut Vec<SceneOp>,
     y_scale: &Scale,
@@ -242,7 +240,6 @@ pub(crate) fn emit_y_grid_and_ticks(
 
 /// Emits bottom X-axis labels for `Category`, `Linear`, and `Time` scales, honoring
 /// `SceneConfig::x_formatter` when configured on continuous scales.
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn emit_x_axis_ticks<XAt, LblAt>(
     ops: &mut Vec<SceneOp>,
     x_scale: &Scale,

@@ -85,9 +85,15 @@ pub struct SceneConfig {
     pub y2_domain: ScaleDomain,
     /// Optional custom formatter callback for secondary (right) Y-axis ticks & tooltip rows.
     pub y2_formatter: Option<ValueFormatter>,
-    /// Horizontal threshold reference lines drawn across the Cartesian plot area.
+    /// Optional title rendered below the X-axis.
+    pub x_axis_title: Option<String>,
+    /// Optional title rendered above the primary (left) Y-axis.
+    pub y_axis_title: Option<String>,
+    /// Optional title rendered above the secondary (right) Y-axis.
+    pub y2_axis_title: Option<String>,
+    /// Threshold reference lines drawn across the Cartesian plot area.
     pub reference_lines: Vec<ReferenceLine>,
-    /// Shaded horizontal target zones drawn across the Cartesian plot area.
+    /// Shaded target zones drawn across the Cartesian plot area.
     pub reference_bands: Vec<ReferenceBand>,
     /// When `true`, aligns multiple series by label (union of labels) instead of raw index.
     pub join_by_label: bool,
@@ -131,6 +137,9 @@ impl Default for SceneConfig {
             y2_scale: YScaleKind::Linear,
             y2_domain: ScaleDomain::auto(),
             y2_formatter: None,
+            x_axis_title: None,
+            y_axis_title: None,
+            y2_axis_title: None,
             reference_lines: Vec::new(),
             reference_bands: Vec::new(),
             join_by_label: false,
