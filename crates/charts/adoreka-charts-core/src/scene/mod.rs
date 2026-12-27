@@ -1,4 +1,3 @@
-// ALLOW_LARGE_FILE: cohesive core module migrated verbatim from adoreka-charts v0.1.0; scheduled for submodule split in follow-up refactor
 //! Unified Scene Intermediate Representation (`SceneIr`) facade.
 //!
 //! Compiles [`ChartData`] (`ChartSeries`, zero-copy [`NumericSeriesRef`], `CategoricalSeries`,
@@ -23,13 +22,12 @@ mod overlays;
 #[cfg(feature = "polar")]
 mod polar;
 pub mod scale;
+mod source;
 mod time;
 
 #[cfg(any(feature = "cartesian", feature = "polar"))]
 use std::borrow::Cow;
 use std::collections::BTreeSet;
-#[cfg(any(feature = "cartesian", feature = "polar"))]
-use std::sync::Arc;
 
 pub use analytics::{
     compute_peak_callout, compute_tooltip_analytics, hit_test_scene, hit_test_scene_index,
@@ -49,207 +47,18 @@ pub use ir::{
 pub use scale::{
     ReferenceBand, ReferenceLine, Scale, ScaleDomain, XScaleKind, YScaleKind, log_ticks,
 };
+#[cfg(any(feature = "cartesian", feature = "polar"))]
+use source::make_visible;
+#[cfg(any(feature = "cartesian", feature = "candlestick"))]
+pub(crate) use source::resolve_downsample_cap;
+#[cfg(any(feature = "cartesian", feature = "polar"))]
+pub(crate) use source::{SeriesSource, VisibleSeries, palette_color};
+use source::{hit_mode_for_kind, sanitize_dimensions};
 pub use time::{format_timestamp_ms, parse_timestamp_ms, time_ticks};
 
-#[cfg(any(feature = "cartesian", feature = "polar", feature = "candlestick"))]
+#[cfg(any(feature = "cartesian", feature = "polar"))]
 use crate::data::DownsampleMode;
 use crate::data::{Candle, ChartData, ChartKind, ChartSeries, NumericSeriesRef};
-#[cfg(any(feature = "cartesian", feature = "polar"))]
-use crate::data::{DEFAULT_PALETTE, DataPoint, YAxisSide};
-#[cfg(any(feature = "cartesian", feature = "polar"))]
-use crate::math::lttb_downsample_by;
-
-#[cfg(any(feature = "cartesian", feature = "polar"))]
-#[derive(Debug, Clone)]
-pub(crate) enum SeriesSource<'a> {
-    Points(Cow<'a, [DataPoint]>),
-    Numeric(NumericSeriesRef<'a>),
-    Categorical(crate::data::CategoricalSeriesRef<'a>),
-}
-
-#[cfg(any(feature = "cartesian", feature = "polar"))]
-impl SeriesSource<'_> {
-    #[inline]
-    pub fn len(&self) -> usize {
-        match self {
-            Self::Points(pts) => pts.len(),
-            Self::Numeric(num) => num.len(),
-            Self::Categorical(cat) => cat.len(),
-        }
-    }
-
-    #[cfg(feature = "polar")]
-    #[inline]
-    pub fn is_empty(&self) -> bool {
-        self.len() == 0
-    }
-
-    #[inline]
-    pub fn value_at(&self, i: usize) -> f64 {
-        match self {
-            Self::Points(pts) => pts.get(i).map_or(f64::NAN, |p| p.value),
-            Self::Numeric(num) => num.y().get(i).copied().unwrap_or(f64::NAN),
-            Self::Categorical(cat) => cat.values().get(i).copied().unwrap_or(f64::NAN),
-        }
-    }
-
-    #[inline]
-    pub fn point_color(&self, i: usize) -> Option<&str> {
-        match self {
-            Self::Points(pts) => pts.get(i).and_then(|p| p.color.as_deref()),
-            Self::Numeric(_) | Self::Categorical(_) => None,
-        }
-    }
-
-    /// Returns a borrowed label slice for `Points`/`Categorical`, or lazily formats the X value
-    /// for `Numeric` without allocating a per-point `Vec<String>`.
-    #[inline]
-    pub fn label_str(&self, i: usize) -> Cow<'_, str> {
-        match self {
-            Self::Points(pts) => pts.get(i).map_or_else(
-                || Cow::Owned((i + 1).to_string()),
-                |p| Cow::Borrowed(p.label.as_str()),
-            ),
-            Self::Categorical(cat) => {
-                cat.labels().get(i).map_or_else(|| Cow::Owned((i + 1).to_string()), Cow::Borrowed)
-            }
-            Self::Numeric(num) => match num.x() {
-                Some(xs) => xs
-                    .get(i)
-                    .map_or_else(|| Cow::Owned((i + 1).to_string()), |v| Cow::Owned(v.to_string())),
-                None => Cow::Owned(i.to_string()),
-            },
-        }
-    }
-}
-
-#[cfg(any(feature = "cartesian", feature = "polar"))]
-pub(crate) struct VisibleSeries<'a> {
-    pub name: Arc<str>,
-    pub color: Arc<str>,
-    pub source: SeriesSource<'a>,
-    #[cfg(feature = "cartesian")]
-    pub y_axis: YAxisSide,
-}
-
-#[cfg(any(feature = "cartesian", feature = "polar"))]
-pub(crate) fn palette_color(palette: &[String], idx: usize) -> String {
-    if palette.is_empty() {
-        DEFAULT_PALETTE[idx % DEFAULT_PALETTE.len()].to_string()
-    } else {
-        palette[idx % palette.len()].clone()
-    }
-}
-
-#[cfg(any(feature = "cartesian", feature = "polar"))]
-fn maybe_downsample_source(source: SeriesSource<'_>, cap: usize) -> SeriesSource<'_> {
-    if cap < 3 || source.len() <= cap {
-        return source;
-    }
-    let idxs = lttb_downsample_by(source.len(), |i| source.value_at(i), cap);
-    let pts = idxs
-        .into_iter()
-        .map(|i| {
-            let mut p = DataPoint::new(source.label_str(i).into_owned(), source.value_at(i));
-            if let Some(c) = source.point_color(i) {
-                p.color = Some(c.to_string());
-            }
-            p
-        })
-        .collect();
-    SeriesSource::Points(Cow::Owned(pts))
-}
-
-#[inline]
-fn hit_mode_for_kind(kind: ChartKind) -> HitMode {
-    match kind {
-        ChartKind::Pie | ChartKind::Donut => HitMode::PolarSlice,
-        ChartKind::HorizontalBar => HitMode::CartesianY,
-        ChartKind::Scatter => HitMode::Cartesian2D,
-        ChartKind::Radar => HitMode::PolarRadar,
-        ChartKind::RadialBar => HitMode::PolarRing,
-        _ => HitMode::CartesianX,
-    }
-}
-
-#[cfg(any(feature = "cartesian", feature = "polar"))]
-fn make_visible<'a>(
-    idx: usize,
-    name: &str,
-    color: Option<&str>,
-    y_axis: YAxisSide,
-    source: SeriesSource<'a>,
-    palette: &[String],
-    lttb_cap: Option<usize>,
-) -> VisibleSeries<'a> {
-    let color_arc: Arc<str> = match color {
-        Some(c) => Arc::from(c),
-        None => Arc::from(palette_color(palette, idx)),
-    };
-    let source = match lttb_cap {
-        Some(cap) => maybe_downsample_source(source, cap),
-        None => source,
-    };
-    #[cfg(not(feature = "cartesian"))]
-    let _ = y_axis;
-    VisibleSeries {
-        name: Arc::from(name),
-        color: color_arc,
-        source,
-        #[cfg(feature = "cartesian")]
-        y_axis,
-    }
-}
-
-#[inline]
-fn sanitize_dimensions(cfg: &SceneConfig) -> (f64, f64) {
-    let w = if cfg.width.is_finite() { cfg.width.clamp(120.0, 16_384.0) } else { 560.0 };
-    let h = if cfg.height.is_finite() { cfg.height.clamp(60.0, 16_384.0) } else { 240.0 };
-    (w, h)
-}
-
-#[cfg(any(feature = "cartesian", feature = "candlestick"))]
-pub(crate) fn resolve_downsample_cap(
-    mode: DownsampleMode,
-    max_points: Option<usize>,
-    plot_w: f64,
-    len: usize,
-    chart_supports_auto: bool,
-    min_cap: usize,
-) -> Option<usize> {
-    match mode {
-        DownsampleMode::None => None,
-        DownsampleMode::Auto => {
-            if !chart_supports_auto {
-                return None;
-            }
-            if let Some(cap) = max_points {
-                (cap >= min_cap && len > cap).then_some(cap)
-            } else if len > ADAPTIVE_AUTO_THRESHOLD {
-                let adaptive = (plot_w * 2.0).round().clamp(512.0, 2048.0) as usize;
-                (len > adaptive).then_some(adaptive)
-            } else {
-                None
-            }
-        }
-        DownsampleMode::Adaptive => {
-            if !chart_supports_auto {
-                return None;
-            }
-            if let Some(cap) = max_points {
-                (cap >= min_cap && len > cap).then_some(cap)
-            } else {
-                let adaptive = (plot_w * 2.0).round().clamp(256.0, 2048.0) as usize;
-                (len > adaptive).then_some(adaptive)
-            }
-        }
-        DownsampleMode::Lttb => {
-            let cap =
-                max_points.unwrap_or_else(|| (plot_w * 2.0).round().clamp(256.0, 2048.0) as usize);
-            (cap >= min_cap && len > cap).then_some(cap)
-        }
-    }
-}
 
 // Cohesive rendering/layout routine migrated from adoreka-charts v0.1.0.
 #[allow(clippy::too_many_lines)]

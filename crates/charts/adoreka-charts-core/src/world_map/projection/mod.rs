@@ -2,6 +2,7 @@
 //! with exact antimeridian polygon ring splitting (Flat) and circular horizon arc clipping (Globe).
 
 mod clip;
+mod globe_clip;
 mod region;
 
 #[cfg(feature = "serde")]
@@ -10,7 +11,8 @@ use serde::{Deserialize, Serialize};
 use crate::world_map::geodesy::wrap_dlon;
 
 pub(crate) use clip::RingScratch;
-use clip::{append_flat_ring, append_globe_ring, append_projected_ring_with_scratch, push_cmd_1};
+use clip::{append_flat_ring, append_projected_ring_with_scratch, push_cmd_1};
+use globe_clip::append_globe_ring;
 pub use region::{MapRegion, fit_bounds, interpolate_camera};
 
 /// Map projection mode.

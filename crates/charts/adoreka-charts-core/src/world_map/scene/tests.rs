@@ -9,7 +9,10 @@ use crate::world_map::meta::{
     country_center, country_meta, country_names, port_presets, resolve_country_info,
 };
 use crate::world_map::projection::unproject_point;
-use crate::world_map::{Continent, project_point};
+use crate::world_map::{
+    COUNTRIES, Continent, RouteMode, compass_direction, distance_km, estimated_transit_hours,
+    great_circle_arc, initial_bearing_deg, project_point,
+};
 
 /// Parses each `M`/`L` vertex in an SVG path split by `Z` subpaths and asserts every
 /// subpath is explicitly closed with `Z` and has no horizontal jump exceeding `max_jump`.

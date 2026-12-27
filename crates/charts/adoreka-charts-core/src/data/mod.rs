@@ -1,4 +1,3 @@
-// ALLOW_LARGE_FILE: cohesive core module migrated verbatim from adoreka-charts v0.1.0; scheduled for submodule split in follow-up refactor
 //! Core data models and configuration enums for `adoreka-charts-core`.
 //!
 //! # Invalid-input contract
@@ -11,6 +10,9 @@
 //! `Result<_, ColumnarError>`.
 
 mod columnar;
+#[cfg(test)]
+mod tests;
+mod types;
 
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
@@ -19,6 +21,7 @@ pub use columnar::{
     CategoricalSeries, CategoricalSeriesRef, ChartData, ColumnarError, LabelSlice, NumericSeries,
     NumericSeriesRef,
 };
+pub use types::{Candle, ChartSeries, DEFAULT_PALETTE, DataPoint, format_number};
 
 /// Supported chart visualization kinds.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
@@ -232,174 +235,4 @@ pub enum YAxisSide {
     Left,
     /// `Right` variant.
     Right,
-}
-
-/// Single labeled numeric data point.
-#[derive(Debug, Clone, PartialEq)]
-#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
-pub struct DataPoint {
-    /// Configured `label` value (label).
-    pub label: String,
-    /// Configured `value` value (value).
-    pub value: f64,
-    /// Configured `color` value (color).
-    pub color: Option<String>,
-}
-
-impl DataPoint {
-    /// Returns or computes `new`.
-    pub fn new(label: impl Into<String>, value: f64) -> Self {
-        Self { label: label.into(), value, color: None }
-    }
-
-    /// Returns or computes `with_color`.
-    #[must_use]
-    pub fn with_color(mut self, color: impl Into<String>) -> Self {
-        self.color = Some(color.into());
-        self
-    }
-}
-
-/// Named data series (assignable to the primary `Left` or secondary `Right` Y-axis).
-#[derive(Debug, Clone, PartialEq)]
-#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
-pub struct ChartSeries {
-    /// Configured `name` value (name).
-    pub name: String,
-    /// Configured `points` value (points).
-    pub points: Vec<DataPoint>,
-    /// Configured `color` value (color).
-    pub color: Option<String>,
-    /// Configured `y_axis` value (y axis).
-    #[cfg_attr(feature = "serde", serde(default))]
-    pub y_axis: YAxisSide,
-}
-
-impl ChartSeries {
-    /// Returns or computes `new`.
-    pub fn new(name: impl Into<String>, points: Vec<DataPoint>) -> Self {
-        Self { name: name.into(), points, color: None, y_axis: YAxisSide::Left }
-    }
-
-    /// Returns or computes `with_color`.
-    #[must_use]
-    pub fn with_color(mut self, color: impl Into<String>) -> Self {
-        self.color = Some(color.into());
-        self
-    }
-
-    /// Assigns this series to the primary (`Left`) or secondary (`Right`) Y-axis.
-    #[must_use]
-    pub fn with_y_axis(mut self, side: YAxisSide) -> Self {
-        self.y_axis = side;
-        self
-    }
-}
-
-/// Financial OHLC candlestick bar.
-#[derive(Debug, Clone, PartialEq)]
-#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
-pub struct Candle {
-    /// Configured `label` value (label).
-    pub label: String,
-    /// Configured `open` value (open).
-    pub open: f64,
-    /// Configured `high` value (high).
-    pub high: f64,
-    /// Configured `low` value (low).
-    pub low: f64,
-    /// Configured `close` value (close).
-    pub close: f64,
-}
-
-impl Candle {
-    /// Creates a new OHLC candlestick bar.
-    pub fn new(label: impl Into<String>, open: f64, high: f64, low: f64, close: f64) -> Self {
-        Self { label: label.into(), open, high, low, close }
-    }
-
-    /// Returns `true` if all four OHLC fields are finite and satisfy
-    /// `low <= open.min(close)` and `high >= open.max(close)`.
-    #[must_use]
-    pub fn is_valid(&self) -> bool {
-        self.open.is_finite()
-            && self.high.is_finite()
-            && self.low.is_finite()
-            && self.close.is_finite()
-            && self.high >= self.open.max(self.close)
-            && self.low <= self.open.min(self.close)
-            && self.low <= self.high
-    }
-
-    /// Returns a copy whose `high` and `low` are expanded when finite so
-    /// `low <= open.min(close)` and `high >= open.max(close)` hold.
-    #[must_use]
-    pub fn sanitized(&self) -> Self {
-        let mut out = self.clone();
-        if out.open.is_finite() && out.close.is_finite() {
-            let body_hi = out.open.max(out.close);
-            let body_lo = out.open.min(out.close);
-            if out.high.is_finite() {
-                out.high = out.high.max(body_hi);
-            }
-            if out.low.is_finite() {
-                out.low = out.low.min(body_lo);
-            }
-        }
-        if out.high.is_finite() && out.low.is_finite() && out.low > out.high {
-            std::mem::swap(&mut out.low, &mut out.high);
-        }
-        out
-    }
-}
-
-/// Default semantic palette (consumers can override via `palette` prop or CSS variables).
-pub const DEFAULT_PALETTE: &[&str] =
-    &["#6366f1", "#38bdf8", "#22c55e", "#f59e0b", "#ec4899", "#a78bfa"];
-
-/// Compact human-readable number formatter delegating to [`crate::scene::format_compact_number`]
-/// as the single source of truth.
-#[inline]
-pub fn format_number(val: f64) -> String {
-    crate::scene::format_compact_number(val)
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn test_format_number_edges() {
-        assert_eq!(format_number(0.0), "0");
-        assert_eq!(format_number(-0.0), "0");
-        assert_eq!(format_number(-0.000_000_1), "0");
-        assert_eq!(format_number(-0.01), "-0.010");
-        assert_eq!(format_number(999_950.0), "1.0M");
-        assert_eq!(format_number(9_999.99), "10.0k");
-        assert_eq!(format_number(482_000.0), "482.0k");
-        assert_eq!(format_number(f64::NAN), "0");
-        assert_eq!(format_number(f64::INFINITY), "0");
-    }
-
-    #[test]
-    fn test_chart_kind_as_str() {
-        assert_eq!(ChartKind::RadialBar.as_str(), "radial-bar");
-        assert_eq!(ChartKind::Scatter.as_str(), "scatter");
-        assert_eq!(ChartKind::Candlestick.as_str(), "candlestick");
-        assert_eq!(ChartKind::Waterfall.as_str(), "waterfall");
-        assert_eq!(CandleStyle::Candlestick.as_str(), "candlestick");
-        assert_eq!(CandleStyle::OhlcBar.as_str(), "ohlc-bar");
-    }
-
-    #[test]
-    // Test asserts exact literal OHLC fields assigned by Candle::new without arithmetic.
-    #[allow(clippy::float_cmp)]
-    fn candle_new_sets_fields() {
-        let c = Candle::new("Mon", 10.0, 14.0, 9.0, 12.5);
-        assert_eq!(c.label, "Mon");
-        assert_eq!(c.open, 10.0);
-        assert_eq!(c.high, 14.0);
-        assert_eq!(c.low, 9.0);
-        assert_eq!(c.close, 12.5);
-    }
 }
