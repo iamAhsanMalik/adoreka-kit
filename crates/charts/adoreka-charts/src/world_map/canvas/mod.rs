@@ -1,35 +1,27 @@
-// ALLOW_LARGE_FILE: cohesive core module migrated verbatim from adoreka-charts v0.1.0; scheduled for submodule split in follow-up refactor
 //! Interactive 177-country Natural Earth globe/flat map surface (`world_map::Canvas`) using
 //! delegated SVG hit-testing, keyboard navigation, and an isolated accessibility summary table.
 
+mod callouts;
 mod hit_test;
 mod keyboard;
 mod layers;
+mod pointer;
 
 use std::rc::Rc;
 
-use adoreka_charts_core::format_number;
-use adoreka_charts_core::world_map::{
-    MapProjection, country_index_at_lon_lat, iso2_to_flag, nearest_country, unproject_point,
-};
+use adoreka_charts_core::world_map::MapProjection;
 use dioxus::prelude::*;
 
-use crate::viewbox::ViewBoxTransform;
-
 use super::a11y::{WorldMapA11yTable, scene_has_a11y_table};
-use super::context::{
-    CountryClickEvent, HoveredMapTarget, MapClickEvent, MapContextMenuEvent, MapContextTarget,
-    MarkerClickEvent, use_world_map,
-};
+use super::context::use_world_map;
 use super::overlay::WorldMapSelectionOverlay;
 
-use hit_test::{format_marker_hover_label, hit_test_marker, hit_test_route_endpoint};
+use callouts::render_callouts;
 use keyboard::handle_map_keydown;
-use layers::{
-    render_callouts, render_countries, render_country_labels, render_markers, render_routes,
-};
+use layers::{render_countries, render_country_labels, render_markers, render_routes};
+use pointer::MapPointerState;
 
-async fn refresh_svg_rect(
+pub(super) async fn refresh_svg_rect(
     data: &Rc<MountedData>,
     mut svg_rect: Signal<Option<(f64, f64, f64, f64)>>,
 ) {
@@ -84,13 +76,23 @@ pub fn Canvas(
     };
 
     let mut drag_anchor = use_signal(|| None::<(f64, f64, f64, f64)>);
-    let mut last_drag_px = use_signal(|| (0.0_f64, 0.0_f64));
-    let mut did_drag = use_signal(|| false);
+    let last_drag_px = use_signal(|| (0.0_f64, 0.0_f64));
+    let did_drag = use_signal(|| false);
     let active_pin_idx = use_signal(|| None::<usize>);
     let mut active_overlay_key = use_signal(|| None::<String>);
     let svg_rect = use_signal(|| None::<(f64, f64, f64, f64)>);
     let wheel_rect_in_flight = use_hook(|| Rc::new(std::cell::Cell::new(false)));
     let mut mounted_svg = use_signal(|| None::<Rc<MountedData>>);
+
+    let ptr = MapPointerState {
+        ctx,
+        drag_anchor,
+        last_drag_px,
+        did_drag,
+        active_overlay_key,
+        svg_rect,
+        mounted_svg,
+    };
 
     let (ocean_inner, ocean_outer) = active_theme.ocean_colors();
     let base_stroke = active_theme.land_stroke();
@@ -128,201 +130,10 @@ pub fn Canvas(
                     }
                 },
                 onkeydown: move |evt| handle_map_keydown(&evt, ctx, active_pin_idx),
-                onwheel: move |evt| {
-                    let mods = evt.modifiers();
-                    let allow = *ctx.wheel_zoom.peek() || mods.ctrl() || mods.meta();
-                    if !allow {
-                        // Refresh cached SVG rect asynchronously when page scrolls beneath cursor,
-                        // gated by an in-flight flag so trackpad scrolling cannot flood tasks.
-                        if !wheel_rect_in_flight.get() {
-                            wheel_rect_in_flight.set(true);
-                            let in_flight = Rc::clone(&wheel_rect_in_flight);
-                            let m_svg = mounted_svg;
-                            spawn(async move {
-                                if let Some(data) = m_svg.peek().clone() {
-                                    refresh_svg_rect(&data, svg_rect).await;
-                                }
-                                in_flight.set(false);
-                            });
-                        }
-                        return;
-                    }
-                    evt.prevent_default();
-                    ctx.cancel_fly_to();
-                    let delta = evt.delta().strip_units().y;
-                    if delta < 0.0 {
-                        ctx.zoom_by(1.12);
-                    } else if delta > 0.0 {
-                        ctx.zoom_by(0.89);
-                    }
-                },
-                oncontextmenu: move |evt| {
-                    // Only suppress browser context menu when consumer attached `on_context_menu`.
-                    let Some(cb) = ctx.on_context_menu else {
-                        return;
-                    };
-                    evt.prevent_default();
-                    let client = evt.client_coordinates();
-                    let coords = evt.element_coordinates();
-                    let sc = Rc::clone(&ctx.scene.peek());
-                    let cam = *ctx.camera.peek();
-                    let tf = ViewBoxTransform::from_rect(*svg_rect.peek(), sc.width, sc.height);
-                    let (vx, vy) = if tf.valid {
-                        tf.client_to_viewbox(client.x, client.y)
-                    } else {
-                        (coords.x, coords.y)
-                    };
-                    let Some((lon, lat)) =
-                        unproject_point(vx, vy, sc.projection, cam, sc.width, sc.height)
-                    else {
-                        return;
-                    };
-                    let active_ov = active_overlay_key.peek().clone();
-                    let target = if let Some(m) = hit_test_marker(vx, vy, &sc.markers) {
-                        MapContextTarget::Marker {
-                            id: m.id.clone(),
-                            label: m.label.clone(),
-                        }
-                    } else if let Some(route_id) =
-                        active_ov.as_deref().and_then(|k| k.strip_prefix("rt-"))
-                        && let Some(r) = sc.routes.iter().find(|r| r.id == route_id)
-                    {
-                        MapContextTarget::Route {
-                            id: r.id.clone(),
-                            label: r.label.clone(),
-                        }
-                    } else if let Some(r) = hit_test_route_endpoint(vx, vy, &sc.routes) {
-                        MapContextTarget::Route {
-                            id: r.id.clone(),
-                            label: r.label.clone(),
-                        }
-                    } else if let Some(gidx) = country_index_at_lon_lat(lon, lat)
-                        && let Some(country) = sc.countries.iter().find(|c| c.index == gidx)
-                    {
-                        MapContextTarget::Country {
-                            name: country.name.to_string(),
-                            value: country.value,
-                        }
-                    } else {
-                        MapContextTarget::Ocean
-                    };
-                    cb.call(MapContextMenuEvent {
-                        client_x: client.x,
-                        client_y: client.y,
-                        lon,
-                        lat,
-                        target,
-                    });
-                },
-                onpointerdown: move |evt| {
-                    if evt
-                        .trigger_button()
-                        .is_some_and(|b| b != dioxus::html::input_data::MouseButton::Primary)
-                    {
-                        return;
-                    }
-                    ctx.cancel_fly_to();
-                    active_overlay_key.set(None);
-                    let pt = evt.client_coordinates();
-                    let c = *ctx.camera.peek();
-                    drag_anchor.set(Some((pt.x, pt.y, c.lon, c.lat)));
-                    last_drag_px.set((pt.x, pt.y));
-                    did_drag.set(false);
-                    ctx.is_dragging.set(true);
-                },
-                onpointermove: move |evt| {
-                    let pt = evt.client_coordinates();
-                    if let Some((sx, sy, start_lon, start_lat)) = *drag_anchor.peek() {
-                        let (lx, ly) = *last_drag_px.peek();
-                        if (pt.x - lx).abs() < 1.5 && (pt.y - ly).abs() < 1.5 {
-                            return;
-                        }
-                        last_drag_px.set((pt.x, pt.y));
-                        let dx = pt.x - sx;
-                        let dy = pt.y - sy;
-                        if dx.abs() > 3.0 || dy.abs() > 3.0 {
-                            did_drag.set(true);
-                        }
-                        let mut c = *ctx.camera.peek();
-                        c.lon = (start_lon - dx * 0.35 + 180.0).rem_euclid(360.0) - 180.0;
-                        c.lat = (start_lat + dy * 0.25).clamp(-75.0, 75.0);
-                        ctx.set_camera(c);
-                        return;
-                    }
-                    if !*ctx.show_country_on_hover.peek() {
-                        return;
-                    }
-                    let sc = Rc::clone(&ctx.scene.peek());
-                    let ov_key_opt = active_overlay_key.peek().clone();
-                    if let Some(ov_key) = ov_key_opt {
-                        let still_exists = ov_key
-                            .strip_prefix("rt-")
-                            .is_some_and(|id| sc.routes.iter().any(|r| r.id == id))
-                            || ov_key
-                                .strip_prefix("pc-")
-                                .is_some_and(|code| sc.callouts.iter().any(|c| c.code == code));
-                        if still_exists {
-                            let moved = (*ctx.hover_client.peek()).is_none_or(|(px, py)| {
-                                (pt.x - px).abs() >= 1.0 || (pt.y - py).abs() >= 1.0
-                            });
-                            if moved {
-                                ctx.hover_client.set(Some((pt.x, pt.y)));
-                            }
-                            return;
-                        }
-                        active_overlay_key.set(None);
-                    }
-                    // Delegated hit-testing avoids per-country and per-marker closures.
-                    let coords = evt.element_coordinates();
-                    let cam = *ctx.camera.peek();
-                    let tf = ViewBoxTransform::from_rect(*svg_rect.peek(), sc.width, sc.height);
-                    let (vx, vy) = if tf.valid {
-                        tf.client_to_viewbox(pt.x, pt.y)
-                    } else {
-                        (coords.x, coords.y)
-                    };
-                    if let Some(m) = hit_test_marker(vx, vy, &sc.markers) {
-                        let lbl = format_marker_hover_label(m);
-                        ctx.set_hovered(
-                            Some(HoveredMapTarget::Marker {
-                                id: m.id.clone(),
-                                label: m.label.clone(),
-                                value: m.value,
-                                status: m.status,
-                            }),
-                            Some(lbl),
-                            Some((pt.x, pt.y)),
-                        );
-                        return;
-                    }
-                    if let Some((lon, lat)) = unproject_point(
-                        vx,
-                        vy,
-                        sc.projection,
-                        cam,
-                        sc.width,
-                        sc.height,
-                    ) && let Some(gidx) = country_index_at_lon_lat(lon, lat)
-                        && let Some(country) = sc.countries.iter().find(|c| c.index == gidx)
-                    {
-                        let flag = iso2_to_flag(country.iso2);
-                        let lbl = match country.value {
-                            Some(v) => format!("{flag} {} — {}", country.name, format_number(v)),
-                            None => format!("{flag} {}", country.name),
-                        };
-                        ctx.set_hovered(
-                            Some(HoveredMapTarget::Country {
-                                name: country.name.to_string(),
-                                iso2: country.iso2.to_string(),
-                                value: country.value,
-                            }),
-                            Some(lbl),
-                            Some((pt.x, pt.y)),
-                        );
-                    } else {
-                        ctx.clear_hover();
-                    }
-                },
+                onwheel: move |evt| pointer::handle_wheel(&evt, ptr, &wheel_rect_in_flight),
+                oncontextmenu: move |evt| pointer::handle_context_menu(&evt, &ptr),
+                onpointerdown: move |evt| pointer::handle_pointer_down(&evt, ptr),
+                onpointermove: move |evt| pointer::handle_pointer_move(&evt, ptr),
                 onpointerup: move |_| {
                     drag_anchor.set(None);
                     ctx.is_dragging.set(false);
@@ -340,91 +151,10 @@ pub fn Canvas(
                 onclick: move |evt| {
                     let client = evt.client_coordinates();
                     let coords = evt.element_coordinates();
-                    // Snapshot scene & camera synchronously BEFORE await so auto-rotate cannot
-                    // shift the unprojected country during `get_client_rect()`.
                     let click_sc = Rc::clone(&ctx.scene.peek());
                     let click_cam = *ctx.camera.peek();
                     async move {
-                        if *did_drag.peek() {
-                            did_drag.set(false);
-                            return;
-                        }
-                        if let Some(data) = mounted_svg.peek().clone() {
-                            refresh_svg_rect(&data, svg_rect).await;
-                        }
-                        let tf =
-                            ViewBoxTransform::from_rect(*svg_rect.peek(), click_sc.width, click_sc.height);
-                        let (vx, vy) = if tf.valid {
-                            tf.client_to_viewbox(client.x, client.y)
-                        } else {
-                            (coords.x, coords.y)
-                        };
-                        if let Some(m) = hit_test_marker(vx, vy, &click_sc.markers) {
-                            ctx.selected_marker.set(Some(m.id.clone()));
-                            if let Some(cb) = ctx.on_marker_click {
-                                cb.call(MarkerClickEvent {
-                                    id: m.id.clone(),
-                                    label: m.label.clone(),
-                                    lon: m.lon,
-                                    lat: m.lat,
-                                    value: m.value,
-                                    status: m.status,
-                                    client_x: client.x,
-                                    client_y: client.y,
-                                });
-                            }
-                            return;
-                        }
-                        if let Some((lon, lat)) = unproject_point(
-                            vx,
-                            vy,
-                            click_sc.projection,
-                            click_cam,
-                            click_sc.width,
-                            click_sc.height,
-                        ) {
-                            if let Some(gidx) = country_index_at_lon_lat(lon, lat)
-                                && let Some(country) =
-                                    click_sc.countries.iter().find(|c| c.index == gidx)
-                            {
-                                let country_name = country.name;
-                                ctx.selected_marker.set(None);
-                                ctx.selected_country.set(Some(country_name.to_string()));
-                                if let Some(info) = ctx.country_info_peek(country_name) {
-                                    let map_evt = MapClickEvent {
-                                        lon,
-                                        lat,
-                                        country: Some(info.clone()),
-                                        nearest_country: Some((info.name.clone(), 0.0)),
-                                    };
-                                    ctx.last_map_click.set(Some(map_evt.clone()));
-                                    if let Some(cb) = ctx.on_country_click {
-                                        cb.call(CountryClickEvent {
-                                            info,
-                                            client_x: client.x,
-                                            client_y: client.y,
-                                        });
-                                    }
-                                    if let Some(cb) = ctx.on_map_click {
-                                        cb.call(map_evt);
-                                    }
-                                }
-                                return;
-                            }
-                            let nearest = nearest_country(lon, lat).map(|(n, d)| (n.to_string(), d));
-                            let map_evt = MapClickEvent {
-                                lon,
-                                lat,
-                                country: None,
-                                nearest_country: nearest,
-                            };
-                            ctx.selected_country.set(None);
-                            ctx.selected_marker.set(None);
-                            ctx.last_map_click.set(Some(map_evt.clone()));
-                            if let Some(cb) = ctx.on_map_click {
-                                cb.call(map_evt);
-                            }
-                        }
+                        pointer::handle_click_async(client, coords, click_sc, click_cam, &ptr).await;
                     }
                 },
 
@@ -479,7 +209,6 @@ pub fn Canvas(
                     }
                 }
 
-                // Memoized graticule parallels & meridians
                 g { "data-world-map-graticule": "", "aria-hidden": "true",
                     for (gi, d) in scene.graticule.iter().enumerate() {
                         path {
@@ -493,19 +222,11 @@ pub fn Canvas(
                     }
                 }
 
-                // Base country geometry (delegated hit-testing on <svg>)
                 {countries_layer}
-
                 WorldMapSelectionOverlay { show_callout: show_selection_callout }
-
                 {routes_layer}
-
-                // Proportional markers (delegated hit-testing on <svg>)
                 {markers_layer}
-
-                // Zoom-aware progressive country labels with collision avoidance
                 {labels_layer}
-
                 {callouts_layer}
 
                 if let Some(annotations) = children {
