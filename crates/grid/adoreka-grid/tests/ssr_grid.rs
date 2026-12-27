@@ -73,8 +73,8 @@ fn compound_grid_ssr_renders_wai_aria_and_totals() {
                     Table {
                         Header {
                             tr { role: "row",
-                                HeaderCell { column_key: "name", sortable: true, "Name" }
-                                HeaderCell { column_key: "score", sortable: true, "Score" }
+                                HeaderCell { column_key: Some("name".into()), sortable: true, "Name" }
+                                HeaderCell { column_key: Some("score".into()), sortable: true, "Score" }
                             }
                         }
                         Body {
@@ -85,7 +85,7 @@ fn compound_grid_ssr_renders_wai_aria_and_totals() {
                             }
                         }
                         Footer {
-                            TotalsRow { column_keys: vec!["name", "score"], leading_cells: 1 }
+                            TotalsRow { column_keys: vec!["name".into(), "score".into()], leading_cells: 1 }
                         }
                     }
                 }

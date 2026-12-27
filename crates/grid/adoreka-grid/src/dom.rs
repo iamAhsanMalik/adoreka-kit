@@ -37,6 +37,34 @@ pub fn focus_kbd_cell_dom(grid_dom_id: &str) {
 #[cfg(not(target_arch = "wasm32"))]
 pub fn focus_kbd_cell_dom(_grid_dom_id: &str) {}
 
+/// Captures pointer events onto the DOM element with `id` (used by column resize handles).
+#[cfg(target_arch = "wasm32")]
+pub fn set_pointer_capture_by_id(id: &str, pointer_id: i32) {
+    if let Some(el) =
+        web_sys::window().and_then(|w| w.document()).and_then(|d| d.get_element_by_id(id))
+    {
+        let _ = el.set_pointer_capture(pointer_id);
+    }
+}
+
+/// No-op pointer capture helper on non-WASM targets.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn set_pointer_capture_by_id(_id: &str, _pointer_id: i32) {}
+
+/// Releases pointer capture from the DOM element with `id`.
+#[cfg(target_arch = "wasm32")]
+pub fn release_pointer_capture_by_id(id: &str, pointer_id: i32) {
+    if let Some(el) =
+        web_sys::window().and_then(|w| w.document()).and_then(|d| d.get_element_by_id(id))
+    {
+        let _ = el.release_pointer_capture(pointer_id);
+    }
+}
+
+/// No-op pointer release helper on non-WASM targets.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn release_pointer_capture_by_id(_id: &str, _pointer_id: i32) {}
+
 /// Loads a persisted [`GridLayout`] from `window.localStorage` under `adoreka-grid:<key>`.
 #[cfg(target_arch = "wasm32")]
 pub fn load_layout(key: &str) -> Option<GridLayout> {
@@ -125,13 +153,14 @@ pub fn export_filtered_csv<T: Clone + PartialEq + 'static>(
 
     let cols = rows_ctx.columns.read();
     let visible: Vec<&GridColumn<T>> =
-        cols.iter().filter(|c| !ctx.is_column_hidden(c.key)).collect();
-    let headers: Vec<&str> = visible.iter().map(|c| c.label).collect();
+        cols.iter().filter(|c| !ctx.is_column_hidden(c.key.as_ref())).collect();
+    let headers: Vec<&str> = visible.iter().map(|c| c.label.as_ref()).collect();
     let rows_rc = Rc::clone(&rows_ctx.rows.read());
     let ecols = engine_columns(&cols);
     let query = build_grid_query(
         &cols,
         &ctx.filters.read(),
+        *ctx.filter_combine.read(),
         ctx.state.read().model(),
         &ctx.extra_sorts.read(),
     );
@@ -145,7 +174,9 @@ pub fn export_filtered_csv<T: Clone + PartialEq + 'static>(
             visible
                 .iter()
                 .map(|c| {
-                    if let Some(sk) = c.sort_key {
+                    if let Some(csv_fn) = c.csv {
+                        csv_fn(row)
+                    } else if let Some(sk) = c.sort_key {
                         sk(row)
                     } else if let Some(sn) = c.sort_num {
                         sn(row).to_string()

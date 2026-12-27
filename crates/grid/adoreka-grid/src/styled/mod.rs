@@ -1,24 +1,17 @@
-//! Batteries-included [`DataGrid`] component built on the 19 compound RSX parts.
+//! Batteries-included [`DataGrid`] component built on the compound RSX parts.
 
+mod inner;
 mod row;
 mod toolbar;
 
 use std::rc::Rc;
 
-use adoreka_grid_core::{GridPage, GridQuery};
+use adoreka_grid_core::{GridPage, GridQuery, Key};
 use dioxus::prelude::*;
 
 use crate::column::{GridColumn, GridDensity};
-use crate::context::{use_data_grid_context, use_data_grid_rows};
-use crate::parts::{
-    Body, Empty, Footer, Header, HeaderCell, Table, TotalsRow, Viewport, VirtualBody,
-};
 use crate::root::Root;
-use row::{RowRenderConfig, render_grid_row};
-use toolbar::{render_pagination, render_toolbar};
-
-const DEFAULT_PIN_COL_PX: f64 = 140.0;
-const SELECT_COL_PX: f64 = 40.0;
+use inner::DataGridInner;
 
 /// Props for the high-level [`DataGrid`] component.
 #[derive(Props, Clone)]
@@ -61,7 +54,28 @@ pub struct DataGridProps<T: Clone + PartialEq + 'static> {
     pub show_totals: bool,
     /// Optional callback emitted when an editable cell commits `(row_id, column_key, new_value)`.
     #[props(default)]
-    pub on_cell_edit: Option<EventHandler<(String, &'static str, String)>>,
+    pub on_cell_edit: Option<EventHandler<(String, Key, String)>>,
+    /// Optional callback emitted when a data row is clicked.
+    #[props(default)]
+    pub on_row_click: Option<EventHandler<T>>,
+    /// Optional callback emitted whenever the set of selected row IDs changes.
+    #[props(default)]
+    pub on_selection: Option<EventHandler<Vec<String>>>,
+    /// Optional custom empty-state content replacing `empty_message`.
+    #[props(default)]
+    pub empty: Option<Element>,
+    /// Optional custom loading-state content rendered when `loading` is `true` with 0 rows.
+    #[props(default)]
+    pub loading_slot: Option<Element>,
+    /// Optional custom footer content replacing the default pagination footer.
+    #[props(default)]
+    pub footer: Option<Element>,
+    /// Optional custom toolbar content rendered inside the grid toolbar area.
+    #[props(default)]
+    pub toolbar: Option<Element>,
+    /// Optional master-detail row renderer enabling expandable detail panels.
+    #[props(default)]
+    pub render_detail: Option<Callback<T, Element>>,
     /// Optional global search projection enabling the toolbar search input.
     #[props(default)]
     pub search_text: Option<fn(&T) -> String>,
@@ -97,6 +111,13 @@ impl<T: Clone + PartialEq + 'static> PartialEq for DataGridProps<T> {
             && self.export_csv_filename == other.export_csv_filename
             && self.show_totals == other.show_totals
             && self.on_cell_edit == other.on_cell_edit
+            && self.on_row_click == other.on_row_click
+            && self.on_selection == other.on_selection
+            && self.empty == other.empty
+            && self.loading_slot == other.loading_slot
+            && self.footer == other.footer
+            && self.toolbar == other.toolbar
+            && self.render_detail.is_some() == other.render_detail.is_some()
             && self.search_placeholder == other.search_placeholder
             && self.empty_message == other.empty_message
             && self.remote_page == other.remote_page
@@ -136,175 +157,16 @@ pub fn DataGrid<T: Clone + PartialEq + 'static>(props: DataGridProps<T>) -> Elem
                 show_totals: props.show_totals,
                 export_csv_filename: props.export_csv_filename,
                 on_cell_edit: props.on_cell_edit,
+                on_row_click: props.on_row_click,
+                on_selection: props.on_selection,
+                empty: props.empty,
+                loading_slot: props.loading_slot,
+                footer: props.footer,
+                toolbar: props.toolbar,
+                render_detail: props.render_detail,
                 search_placeholder: props.search_placeholder,
                 empty_message: props.empty_message,
             }
         }
-    }
-}
-
-#[derive(Props, Clone)]
-struct DataGridInnerProps<T: Clone + PartialEq + 'static> {
-    row_id: fn(&T) -> String,
-    selectable: bool,
-    loading: bool,
-    virtualize: bool,
-    row_height: f64,
-    viewport_height: f64,
-    show_search: bool,
-    show_totals: bool,
-    export_csv_filename: Option<&'static str>,
-    on_cell_edit: Option<EventHandler<(String, &'static str, String)>>,
-    search_placeholder: String,
-    empty_message: String,
-}
-
-impl<T: Clone + PartialEq + 'static> PartialEq for DataGridInnerProps<T> {
-    fn eq(&self, other: &Self) -> bool {
-        self.selectable == other.selectable
-            && self.loading == other.loading
-            && self.virtualize == other.virtualize
-            && (self.row_height - other.row_height).abs() < f64::EPSILON
-            && (self.viewport_height - other.viewport_height).abs() < f64::EPSILON
-            && self.show_search == other.show_search
-            && self.show_totals == other.show_totals
-            && self.export_csv_filename == other.export_csv_filename
-            && self.on_cell_edit == other.on_cell_edit
-            && self.search_placeholder == other.search_placeholder
-            && self.empty_message == other.empty_message
-    }
-}
-
-#[component]
-fn DataGridInner<T: Clone + PartialEq + 'static>(props: DataGridInnerProps<T>) -> Element {
-    let mut ctx = use_data_grid_context();
-    let rows_ctx = use_data_grid_rows::<T>();
-    let all_cols = rows_ctx.columns.read().clone();
-    let visible_cols: Vec<GridColumn<T>> =
-        all_cols.into_iter().filter(|c| !ctx.is_column_hidden(c.key)).collect();
-    let visible_keys: Vec<&'static str> = visible_cols.iter().map(|c| c.key).collect();
-    let leading_px = if props.selectable { SELECT_COL_PX } else { 0.0 };
-    let pinned_offsets: Vec<Option<f64>> = visible_keys
-        .iter()
-        .map(|k| ctx.pinned_left_offset(&visible_keys, k, DEFAULT_PIN_COL_PX, leading_px))
-        .collect();
-    let has_aggregates = props.show_totals && visible_cols.iter().any(|c| c.aggregate.is_some());
-    let selected_count = ctx.selected_count();
-    let total_col_span = visible_cols.len() + usize::from(props.selectable);
-    let page_idx = *ctx.page_index.read();
-    let page_count = *ctx.page_count.read();
-    let page_size = *ctx.page_size.read();
-    let total = *ctx.total.read();
-    let page_row_count = rows_ctx.page.read().rows.len();
-    let has_toolbar = props.show_search
-        || props.loading
-        || !ctx.filters.read().is_empty()
-        || props.export_csv_filename.is_some()
-        || (props.selectable && selected_count > 0);
-
-    let cfg = Rc::new(RowRenderConfig {
-        cols: visible_cols.clone(),
-        pinned_offsets: pinned_offsets.clone(),
-        row_id: props.row_id,
-        selectable: props.selectable,
-        row_style: if props.virtualize {
-            format!("height:{}px;", props.row_height)
-        } else {
-            String::new()
-        },
-        on_cell_edit: props.on_cell_edit,
-    });
-    // Zero-clone virtual rendering in local mode via shared `Rc<[T]>` + `Rc<[usize]>`.
-    let rows_rc = Rc::clone(&rows_ctx.rows.read());
-    let indices_rc = Rc::clone(&rows_ctx.filtered_indices.read());
-    let page_start = page_idx * page_size;
-    let cfg_virt = Rc::clone(&cfg);
-    let rows_ctx_virt = rows_ctx.clone();
-    let render_virtual = move |row_idx: usize| -> Element {
-        if let Some(&backing) = indices_rc.get(page_start + row_idx)
-            && let Some(r) = rows_rc.get(backing)
-        {
-            return render_grid_row(ctx, &cfg_virt, r, row_idx);
-        }
-        let page = rows_ctx_virt.page.read();
-        page.rows
-            .get(row_idx)
-            .map_or_else(|| rsx! {}, |r| render_grid_row(ctx, &cfg_virt, r, row_idx))
-    };
-
-    rsx! {
-        if has_toolbar {
-            {render_toolbar(
-                &ctx,
-                rows_ctx.clone(),
-                props.show_search,
-                props.selectable,
-                selected_count,
-                props.loading,
-                props.export_csv_filename,
-                props.search_placeholder,
-            )}
-        }
-        Viewport { max_height_px: props.virtualize.then_some(props.viewport_height),
-            Table {
-                Header {
-                    tr { role: "row",
-                        if props.selectable {
-                            th { role: "columnheader", scope: "col", "data-slot": "data-grid-select-cell",
-                                input {
-                                    r#type: "checkbox",
-                                    aria_label: "Select all visible rows",
-                                    checked: ctx.all_visible_selected(),
-                                    onchange: move |_| ctx.toggle_visible_page(),
-                                }
-                            }
-                        }
-                        for (ci, col) in visible_cols.iter().enumerate() {
-                            {
-                                let indicator = match ctx.sort_dir_for(col.key) {
-                                    Some(true) => " ↑",
-                                    Some(false) => " ↓",
-                                    None => "",
-                                };
-                                let pinned_left_px = pinned_offsets.get(ci).copied().flatten();
-                                rsx! {
-                                    HeaderCell {
-                                        key: "{col.key}",
-                                        column_key: col.key,
-                                        sortable: col.is_sortable(),
-                                        align: col.align,
-                                        pinned_left_px,
-                                        "{col.label}{indicator}"
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-                if page_row_count == 0 {
-                    Body { Empty { col_span: total_col_span, "{props.empty_message}" } }
-                } else if props.virtualize {
-                    VirtualBody {
-                        row_count: page_row_count,
-                        row_height: props.row_height,
-                        viewport_height: props.viewport_height,
-                        col_span: total_col_span,
-                        render_row: Callback::new(render_virtual),
-                    }
-                } else {
-                    Body {
-                        for (row_idx, r) in rows_ctx.page.read().rows.iter().enumerate() {
-                            {render_grid_row(ctx, &cfg, r, row_idx)}
-                        }
-                    }
-                }
-                if has_aggregates {
-                    Footer {
-                        TotalsRow { column_keys: visible_keys, leading_cells: usize::from(props.selectable) }
-                    }
-                }
-            }
-        }
-        {render_pagination(ctx, page_idx, page_count, page_size, total)}
     }
 }

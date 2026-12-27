@@ -7,7 +7,7 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use adoreka_grid_core::{
-    AggValue, Aggregate, DataProvider, ExportData, FilterOp, GridPage, GridQuery, GridState,
+    AggValue, Aggregate, DataProvider, ExportData, FilterOp, GridPage, GridQuery, GridState, Key,
     LocalProvider, ViewMode, to_csv,
 };
 use dioxus::prelude::*;
@@ -21,14 +21,14 @@ use crate::column::{SortKeyFn, SortNumFn};
 #[derive(Clone, Copy)]
 pub struct DataGridController<T: Clone + PartialEq + 'static> {
     state: Signal<GridState>,
-    filters: Signal<HashMap<&'static str, (FilterOp, String)>>,
-    extra_sorts: Signal<Vec<(&'static str, bool)>>,
-    group_by: Signal<Option<&'static str>>,
+    filters: Signal<HashMap<Key, (FilterOp, String)>>,
+    extra_sorts: Signal<Vec<(Key, bool)>>,
+    group_by: Signal<Option<Key>>,
     rows_sig: Signal<Rc<[T]>>,
     search_text: Option<fn(&T) -> String>,
-    sort_keys: Signal<Vec<(&'static str, SortKeyFn<T>)>>,
-    sort_nums: Signal<Vec<(&'static str, SortNumFn<T>)>>,
-    aggregates_cfg: Signal<Vec<(&'static str, Aggregate)>>,
+    sort_keys: Signal<Vec<(Key, SortKeyFn<T>)>>,
+    sort_nums: Signal<Vec<(Key, SortNumFn<T>)>>,
+    aggregates_cfg: Signal<Vec<(Key, Aggregate)>>,
     page_memo: Memo<GridPage<T>>,
 }
 
@@ -80,37 +80,37 @@ impl<T: Clone + PartialEq + 'static> DataGridController<T> {
 
     /// Returns `Some(true)` for ascending, `Some(false)` for descending, or `None`.
     pub fn sort_dir_for(&self, key: &str) -> Option<bool> {
-        self.state
-            .read()
-            .sort_dir_for(key)
-            .or_else(|| self.extra_sorts.read().iter().find(|(k, _)| *k == key).map(|(_, a)| *a))
+        self.state.read().sort_dir_for(key).or_else(|| {
+            self.extra_sorts.read().iter().find(|(k, _)| k.as_ref() == key).map(|(_, a)| *a)
+        })
     }
 
     /// Returns active secondary sort clauses.
-    pub fn extra_sorts(&self) -> Vec<(&'static str, bool)> {
+    pub fn extra_sorts(&self) -> Vec<(Key, bool)> {
         self.extra_sorts.read().clone()
     }
 
     /// Cycles tri-state primary sort on `col` and clears secondary sorts.
-    pub fn toggle_sort(&mut self, col: &'static str) {
-        self.state.write().toggle_sort(col);
+    pub fn toggle_sort(&mut self, col: impl Into<Key>) {
+        self.state.write().toggle_sort(col.into());
         self.extra_sorts.write().clear();
     }
 
     /// Shift-click multi-sort toggle for `col`.
-    pub fn toggle_multi_sort(&mut self, col: &'static str) {
-        let primary_matches = self.state.read().sort().is_some_and(|s| s.key() == col);
+    pub fn toggle_multi_sort(&mut self, col: impl Into<Key>) {
+        let key: Key = col.into();
+        let primary_matches = self.state.read().sort().is_some_and(|s| s.key() == key.as_ref());
         if self.state.read().sort().is_none() || primary_matches {
-            self.state.write().toggle_sort(col);
+            self.state.write().toggle_sort(key);
             return;
         }
         let mut xs = self.extra_sorts.write();
-        match xs.iter().position(|(k, _)| *k == col) {
+        match xs.iter().position(|(k, _)| k.as_ref() == key.as_ref()) {
             Some(i) if xs[i].1 => xs[i].1 = false,
             Some(i) => {
                 xs.remove(i);
             }
-            None => xs.push((col, true)),
+            None => xs.push((key, true)),
         }
         self.state.write().set_page(0);
     }
@@ -122,19 +122,20 @@ impl<T: Clone + PartialEq + 'static> DataGridController<T> {
     }
 
     /// Sets or clears a per-column filter predicate and resets to page 0.
-    pub fn set_filter(&mut self, col: &'static str, op: FilterOp, value: impl Into<String>) {
+    pub fn set_filter(&mut self, col: impl Into<Key>, op: FilterOp, value: impl Into<String>) {
+        let key: Key = col.into();
         let val = value.into();
         let valueless = matches!(op, FilterOp::IsEmpty | FilterOp::IsNotEmpty);
         if !valueless && val.trim().is_empty() {
-            self.filters.write().remove(col);
+            self.filters.write().remove(&key);
         } else {
-            self.filters.write().insert(col, (op, val));
+            self.filters.write().insert(key, (op, val));
         }
         self.state.write().set_page(0);
     }
 
     /// Removes one column filter and resets to page 0.
-    pub fn clear_filter(&mut self, col: &'static str) {
+    pub fn clear_filter(&mut self, col: &str) {
         self.filters.write().remove(col);
         self.state.write().set_page(0);
     }
@@ -156,12 +157,12 @@ impl<T: Clone + PartialEq + 'static> DataGridController<T> {
     }
 
     /// Returns the active group-by column key, if any.
-    pub fn group_by(&self) -> Option<&'static str> {
-        *self.group_by.read()
+    pub fn group_by(&self) -> Option<Key> {
+        self.group_by.read().clone()
     }
 
     /// Sets the active group-by column key.
-    pub fn set_group_by(&mut self, col: Option<&'static str>) {
+    pub fn set_group_by(&mut self, col: Option<Key>) {
         self.group_by.set(col);
     }
 
@@ -234,11 +235,13 @@ impl<T: Clone + PartialEq + 'static> DataGridController<T> {
 
     /// Builds the transport-agnostic [`GridQuery`] matching the current controller state.
     pub fn current_query(&self) -> GridQuery {
+        let gb = self.group_by.read();
         build_controller_query(
             self.state.read().model(),
             &self.filters.read(),
             &self.extra_sorts.read(),
             &self.aggregates_cfg.read(),
+            gb.as_deref(),
         )
     }
 
@@ -275,9 +278,9 @@ pub fn use_data_grid<T: Clone + PartialEq + 'static>(
     let default_card = config.initial_view.is_card();
     let page_size = config.page_size.max(1);
     let state = use_signal(move || GridState::new(page_size, default_card));
-    let filters = use_signal(HashMap::<&'static str, (FilterOp, String)>::new);
-    let extra_sorts = use_signal(Vec::<(&'static str, bool)>::new);
-    let group_by = use_signal(|| None::<&'static str>);
+    let filters = use_signal(HashMap::<Key, (FilterOp, String)>::new);
+    let extra_sorts = use_signal(Vec::<(Key, bool)>::new);
+    let group_by = use_signal(|| None::<Key>);
 
     let mut rows_sig = use_signal(|| Rc::clone(&config.rows));
     if !Rc::ptr_eq(&rows_sig.peek(), &config.rows) {
@@ -298,11 +301,13 @@ pub fn use_data_grid<T: Clone + PartialEq + 'static>(
             return rp;
         }
         let cols = build_column_defs(&sort_keys.read(), &sort_nums.read());
+        let gb = group_by.read();
         let q = build_controller_query(
             &query_model.read(),
             &filters.read(),
             &extra_sorts.read(),
             &aggregates_cfg.read(),
+            gb.as_deref(),
         );
         LocalProvider::new(Rc::clone(&rows_sig.read()), &cols).search_opt(search_text).query(&q)
     });

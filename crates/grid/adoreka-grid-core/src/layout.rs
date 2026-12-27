@@ -19,19 +19,19 @@ pub struct GridLayout {
 
 impl GridLayout {
     /// Builds a deterministic snapshot from live signal collections.
-    pub fn from_maps(
-        hidden: &HashSet<&'static str>,
-        pinned: &HashSet<&'static str>,
-        widths: &HashMap<&'static str, f64>,
+    pub fn from_maps<K: AsRef<str>>(
+        hidden: &HashSet<K>,
+        pinned: &HashSet<K>,
+        widths: &HashMap<K, f64>,
     ) -> Self {
-        let mut h: Vec<String> = hidden.iter().map(|k| (*k).to_string()).collect();
+        let mut h: Vec<String> = hidden.iter().map(|k| k.as_ref().to_string()).collect();
         h.sort();
-        let mut p: Vec<String> = pinned.iter().map(|k| (*k).to_string()).collect();
+        let mut p: Vec<String> = pinned.iter().map(|k| k.as_ref().to_string()).collect();
         p.sort();
         let mut w: Vec<(String, f64)> = widths
             .iter()
             .filter(|&(_, &v)| v.is_finite() && v > 0.0)
-            .map(|(k, v)| ((*k).to_string(), *v))
+            .map(|(k, v)| (k.as_ref().to_string(), *v))
             .collect();
         w.sort_by(|a, b| a.0.cmp(&b.0));
         Self { hidden: h, pinned: p, widths: w }

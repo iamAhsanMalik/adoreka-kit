@@ -25,7 +25,7 @@ pub use adoreka_grid_core;
 pub use adoreka_grid_core::{
     AggValue, Aggregate, CellValue, ColumnDef, Combine, DataProvider, DataSource, ExportData,
     ExportFormat, Filter, FilterModel, FilterOp, GridDate, GridLayout, GridPage, GridQuery,
-    GridState, LocalProvider, MultiSort, QueryModel, ResultSet, Sort, ViewMode,
+    GridState, Key, LocalProvider, MultiSort, QueryModel, ResultSet, Sort, ViewMode,
 };
 pub use column::{CellRenderFn, GridAlign, GridColumn, GridDensity, SortKeyFn, SortNumFn};
 pub use context::{
@@ -34,12 +34,12 @@ pub use context::{
 pub use controller::{DataGridController, HeadlessGridConfig, use_data_grid};
 pub use dom::{data_flag, download_bytes, download_csv, encode_csv, load_layout, save_layout};
 pub use parts::{
-    Body, BodyProps, Cell, CellProps, ColumnFilter, ColumnFilterProps, EditableCell,
-    EditableCellProps, Empty, EmptyProps, FilterChips, FilterChipsProps, Footer, FooterProps,
-    GroupHeader, GroupHeaderProps, Header, HeaderCell, HeaderCellProps, HeaderProps, Pagination,
-    PaginationProps, Row, RowProps, Search, SearchProps, Spinner, SpinnerProps, Table, TableProps,
-    Toolbar, ToolbarProps, TotalsRow, TotalsRowProps, Viewport, ViewportProps, VirtualBody,
-    VirtualBodyProps,
+    Body, BodyProps, Cell, CellProps, ColumnChooser, ColumnChooserProps, ColumnFilter,
+    ColumnFilterProps, DetailRow, DetailRowProps, EditableCell, EditableCellProps, Empty,
+    EmptyProps, FilterChips, FilterChipsProps, Footer, FooterProps, GroupHeader, GroupHeaderProps,
+    Header, HeaderCell, HeaderCellProps, HeaderProps, Pagination, PaginationProps, Row, RowProps,
+    Search, SearchProps, Spinner, SpinnerProps, Table, TableProps, Toolbar, ToolbarProps,
+    TotalsRow, TotalsRowProps, Viewport, ViewportProps, VirtualBody, VirtualBodyProps,
 };
 pub use root::{Root, RootProps};
 pub use styled::{DataGrid, DataGridProps};
@@ -57,7 +57,7 @@ pub mod prelude {
     pub use adoreka_grid_core::{
         AggValue, Aggregate, CellValue, ColumnDef, Combine, DataProvider, DataSource, ExportData,
         ExportFormat, Filter, FilterModel, FilterOp, GridDate, GridLayout, GridPage, GridQuery,
-        GridState, LocalProvider, MultiSort, QueryModel, ResultSet, Sort, ViewMode,
+        GridState, Key, LocalProvider, MultiSort, QueryModel, ResultSet, Sort, ViewMode,
     };
 
     pub use crate::column::{GridAlign, GridColumn, GridDensity};

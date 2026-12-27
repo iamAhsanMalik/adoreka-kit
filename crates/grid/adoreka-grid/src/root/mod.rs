@@ -2,11 +2,13 @@
 
 mod query;
 
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use adoreka_grid_core::{FilterOp, GridLayout, GridPage, GridQuery, GridState, LocalProvider};
+use adoreka_grid_core::{
+    Combine, Filter, GridLayout, GridPage, GridQuery, GridState, Key, LocalProvider,
+};
 use dioxus::prelude::*;
 
 use crate::column::{GridColumn, GridDensity};
@@ -80,9 +82,11 @@ pub fn Root<T: Clone + PartialEq + 'static>(props: RootProps<T>) -> Element {
     let page_size_init = props.page_size.max(1);
     let state = use_signal(move || GridState::new(page_size_init, false));
     let selection = use_signal(HashSet::<String>::new);
-    let filters = use_signal(HashMap::<&'static str, (FilterOp, String)>::new);
-    let extra_sorts = use_signal(Vec::<(&'static str, bool)>::new);
+    let filters = use_signal(Vec::<Filter>::new);
+    let filter_combine = use_signal(|| Combine::All);
+    let extra_sorts = use_signal(Vec::<(Key, bool)>::new);
     let collapsed_groups = use_signal(HashSet::<String>::new);
+    let expanded_rows = use_signal(HashSet::<String>::new);
     let scroll_top = use_signal(|| 0.0_f64);
     let density = use_signal(|| props.density);
     let focus_cell = use_signal(|| None::<(usize, usize)>);
@@ -112,7 +116,13 @@ pub fn Root<T: Clone + PartialEq + 'static>(props: RootProps<T>) -> Element {
             return Rc::from([]);
         }
         let cols = cols_sig.read();
-        let q = build_grid_query(&cols, &filters.read(), &query_model.read(), &extra_sorts.read());
+        let q = build_grid_query(
+            &cols,
+            &filters.read(),
+            *filter_combine.read(),
+            &query_model.read(),
+            &extra_sorts.read(),
+        );
         let ecols = engine_columns(&cols);
         let idx = LocalProvider::new(Rc::clone(&rows_sig.read()), &ecols)
             .search_opt(search_text)
@@ -150,11 +160,12 @@ pub fn Root<T: Clone + PartialEq + 'static>(props: RootProps<T>) -> Element {
         GridPage { rows, total, page, page_count, aggregates }
     });
 
-    wire_effects(
-        props.on_query,
-        props.persist_key,
+    wire_effects(&RootEffects {
+        on_query: props.on_query,
+        persist_key: props.persist_key,
         cols_sig,
         filters,
+        filter_combine,
         query_model,
         extra_sorts,
         hidden_cols,
@@ -163,7 +174,7 @@ pub fn Root<T: Clone + PartialEq + 'static>(props: RootProps<T>) -> Element {
         kbd_nav,
         focus_cell,
         grid_dom_id,
-    );
+    });
 
     let row_id = props.row_id;
     let total = use_memo(move || page.read().total);
@@ -173,7 +184,7 @@ pub fn Root<T: Clone + PartialEq + 'static>(props: RootProps<T>) -> Element {
     let aggregates = use_memo(move || page.read().aggregates.clone());
     let data_col_count = use_memo(move || {
         let hidden = hidden_cols.read();
-        cols_sig.read().iter().filter(|c| !hidden.contains(c.key)).count()
+        cols_sig.read().iter().filter(|c| !hidden.contains(c.key.as_ref())).count()
     });
     let visible_row_ids = use_memo(move || page.read().rows.iter().map(row_id).collect());
 
@@ -182,11 +193,13 @@ pub fn Root<T: Clone + PartialEq + 'static>(props: RootProps<T>) -> Element {
         selection,
         loading: props.loading,
         filters,
+        filter_combine,
         extra_sorts,
         hidden_cols,
         pinned_cols,
         col_widths,
         collapsed_groups,
+        expanded_rows,
         scroll_top,
         density,
         aggregates,
@@ -239,33 +252,45 @@ fn sync_prop<T: Clone + PartialEq + 'static>(val: &T) -> Signal<T> {
     sig
 }
 
-// Bundles the three root lifecycle effects cleanly without bloating `Root`.
-#[allow(clippy::too_many_arguments)]
-fn wire_effects<T: Clone + PartialEq + 'static>(
+struct RootEffects<T: Clone + PartialEq + 'static> {
     on_query: Option<EventHandler<GridQuery>>,
     persist_key: Option<&'static str>,
     cols_sig: Signal<Vec<GridColumn<T>>>,
-    filters: Signal<HashMap<&'static str, (FilterOp, String)>>,
+    filters: Signal<Vec<Filter>>,
+    filter_combine: Signal<Combine>,
     query_model: Memo<adoreka_grid_core::QueryModel>,
-    extra_sorts: Signal<Vec<(&'static str, bool)>>,
-    hidden_cols: Signal<HashSet<&'static str>>,
-    pinned_cols: Signal<HashSet<&'static str>>,
-    col_widths: Signal<HashMap<&'static str, f64>>,
+    extra_sorts: Signal<Vec<(Key, bool)>>,
+    hidden_cols: Signal<HashSet<Key>>,
+    pinned_cols: Signal<HashSet<Key>>,
+    col_widths: Signal<std::collections::HashMap<Key, f64>>,
     kbd_nav: Signal<bool>,
     focus_cell: Signal<Option<(usize, usize)>>,
     grid_dom_id: Signal<String>,
-) {
+}
+
+fn wire_effects<T: Clone + PartialEq + 'static>(fx: &RootEffects<T>) {
+    let on_query = fx.on_query;
+    let cols_sig = fx.cols_sig;
+    let filters = fx.filters;
+    let filter_combine = fx.filter_combine;
+    let query_model = fx.query_model;
+    let extra_sorts = fx.extra_sorts;
     use_effect(move || {
         let Some(handler) = on_query else { return };
         let cols = cols_sig.read();
         handler.call(build_grid_query(
             &cols,
             &filters.read(),
+            *filter_combine.read(),
             &query_model.read(),
             &extra_sorts.read(),
         ));
     });
 
+    let persist_key = fx.persist_key;
+    let hidden_cols = fx.hidden_cols;
+    let pinned_cols = fx.pinned_cols;
+    let col_widths = fx.col_widths;
     let mut layout_ready = use_signal(|| false);
     use_effect(move || {
         let Some(pkey) = persist_key else { return };
@@ -278,6 +303,9 @@ fn wire_effects<T: Clone + PartialEq + 'static>(
         save_layout(pkey, &snap);
     });
 
+    let kbd_nav = fx.kbd_nav;
+    let focus_cell = fx.focus_cell;
+    let grid_dom_id = fx.grid_dom_id;
     use_effect(move || {
         if *kbd_nav.read() && focus_cell.read().is_some() {
             focus_kbd_cell_dom(&grid_dom_id.read());

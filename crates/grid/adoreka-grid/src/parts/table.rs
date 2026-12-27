@@ -2,12 +2,13 @@
 
 use std::fmt::Write as _;
 
+use adoreka_grid_core::Key as GridKey;
 use dioxus::prelude::keyboard_types::{Key, NamedKey};
 use dioxus::prelude::*;
 
 use crate::column::GridAlign;
 use crate::context::use_data_grid_context;
-use crate::dom::data_flag;
+use crate::dom::{data_flag, release_pointer_capture_by_id, set_pointer_capture_by_id};
 
 /// Props for [`Viewport`].
 #[derive(Props, Clone, PartialEq)]
@@ -148,7 +149,7 @@ pub fn Header(props: HeaderProps) -> Element {
 pub struct HeaderCellProps {
     /// Optional column key enabling sorting, pinning, and custom width lookup.
     #[props(default)]
-    pub column_key: Option<&'static str>,
+    pub column_key: Option<GridKey>,
     /// Whether activating this header cycles sort order.
     #[props(default = false)]
     pub sortable: bool,
@@ -170,9 +171,10 @@ pub struct HeaderCellProps {
 pub fn HeaderCell(props: HeaderCellProps) -> Element {
     let mut ctx = use_data_grid_context();
     let mut drag_start = use_signal(|| None::<(f64, f64)>);
-    let sort_dir = props.column_key.and_then(|k| ctx.sort_dir_for(k));
-    let is_pinned = props.column_key.is_some_and(|k| ctx.is_column_pinned(k));
-    let cur_width = props.column_key.and_then(|k| ctx.column_width(k));
+    let col_key_ref = props.column_key.as_deref();
+    let sort_dir = col_key_ref.and_then(|k| ctx.sort_dir_for(k));
+    let is_pinned = col_key_ref.is_some_and(|k| ctx.is_column_pinned(k));
+    let cur_width = col_key_ref.and_then(|k| ctx.column_width(k));
     let mut style = cur_width.map(|w| format!("width:{w}px;min-width:{w}px;")).unwrap_or_default();
     if is_pinned {
         let px = props.pinned_left_px.unwrap_or(0.0);
@@ -184,6 +186,10 @@ pub fn HeaderCell(props: HeaderCellProps) -> Element {
         None if props.sortable => Some("none"),
         None => None,
     };
+    let key_click = props.column_key.clone();
+    let key_kbd = props.column_key.clone();
+    let key_resize = props.column_key.clone();
+    let grid_dom_id = ctx.grid_dom_id.read().clone();
 
     rsx! {
         th {
@@ -202,7 +208,7 @@ pub fn HeaderCell(props: HeaderCellProps) -> Element {
             },
             "aria-sort": aria_sort,
             onclick: move |e: MouseEvent| {
-                if props.sortable && let Some(key) = props.column_key {
+                if props.sortable && let Some(key) = key_click.clone() {
                     if e.modifiers().shift() {
                         ctx.toggle_multi_sort(key);
                     } else {
@@ -211,7 +217,7 @@ pub fn HeaderCell(props: HeaderCellProps) -> Element {
                 }
             },
             onkeydown: move |e: KeyboardEvent| {
-                if props.sortable && let Some(key) = props.column_key {
+                if props.sortable && let Some(key) = key_kbd.clone() {
                     let activate = matches!(e.key(), Key::Named(NamedKey::Enter))
                         || matches!(e.key(), Key::Character(ref ch) if ch == " ");
                     if activate {
@@ -226,11 +232,18 @@ pub fn HeaderCell(props: HeaderCellProps) -> Element {
             },
             ..props.attributes,
             {props.children}
-            if let Some(key) = props.column_key {
+            if let Some(key) = key_resize {
                 {
                     let width_now = cur_width.unwrap_or(140.0).round() as i32;
+                    let handle_id = format!("{grid_dom_id}-resize-{key}");
+                    let hid_down = handle_id.clone();
+                    let hid_up = handle_id.clone();
+                    let hid_cancel = handle_id.clone();
+                    let key_move = key.clone();
+                    let key_kbd_r = key.clone();
                     rsx! {
                         button {
+                            id: "{handle_id}",
                             r#type: "button",
                             role: "separator",
                             aria_orientation: "vertical",
@@ -239,35 +252,42 @@ pub fn HeaderCell(props: HeaderCellProps) -> Element {
                             aria_valuemax: "800",
                             aria_valuenow: "{width_now}",
                             "data-slot": "data-grid-resize-handle",
-                    onclick: move |e: MouseEvent| e.stop_propagation(),
-                    onpointerdown: move |e: PointerEvent| {
-                        e.stop_propagation();
-                        drag_start.set(Some((e.client_coordinates().x, cur_width.unwrap_or(140.0))));
-                    },
-                    onpointermove: move |e: PointerEvent| {
-                        if let Some((start_x, start_w)) = *drag_start.peek() {
-                            let next = (start_w + (e.client_coordinates().x - start_x)).clamp(64.0, 800.0);
-                            ctx.set_column_width(key, next);
-                        }
-                    },
-                    onpointerup: move |_| drag_start.set(None),
-                    onpointercancel: move |_| drag_start.set(None),
-                    onkeydown: move |e: KeyboardEvent| {
-                        let base = cur_width.unwrap_or(140.0);
-                        match e.key() {
-                            Key::Named(NamedKey::ArrowRight) => {
-                                e.prevent_default();
+                            onclick: move |e: MouseEvent| e.stop_propagation(),
+                            onpointerdown: move |e: PointerEvent| {
                                 e.stop_propagation();
-                                ctx.set_column_width(key, (base + 16.0).clamp(64.0, 800.0));
-                            }
-                            Key::Named(NamedKey::ArrowLeft) => {
-                                e.prevent_default();
-                                e.stop_propagation();
-                                ctx.set_column_width(key, (base - 16.0).clamp(64.0, 800.0));
-                            }
-                            _ => {}
-                        }
-                    },
+                                set_pointer_capture_by_id(&hid_down, e.data().pointer_id());
+                                drag_start.set(Some((e.client_coordinates().x, cur_width.unwrap_or(140.0))));
+                            },
+                            onpointermove: move |e: PointerEvent| {
+                                if let Some((start_x, start_w)) = *drag_start.peek() {
+                                    let next = (start_w + (e.client_coordinates().x - start_x)).clamp(64.0, 800.0);
+                                    ctx.set_column_width(key_move.clone(), next);
+                                }
+                            },
+                            onpointerup: move |e: PointerEvent| {
+                                release_pointer_capture_by_id(&hid_up, e.data().pointer_id());
+                                drag_start.set(None);
+                            },
+                            onpointercancel: move |e: PointerEvent| {
+                                release_pointer_capture_by_id(&hid_cancel, e.data().pointer_id());
+                                drag_start.set(None);
+                            },
+                            onkeydown: move |e: KeyboardEvent| {
+                                let base = cur_width.unwrap_or(140.0);
+                                match e.key() {
+                                    Key::Named(NamedKey::ArrowRight) => {
+                                        e.prevent_default();
+                                        e.stop_propagation();
+                                        ctx.set_column_width(key_kbd_r.clone(), (base + 16.0).clamp(64.0, 800.0));
+                                    }
+                                    Key::Named(NamedKey::ArrowLeft) => {
+                                        e.prevent_default();
+                                        e.stop_propagation();
+                                        ctx.set_column_width(key_kbd_r.clone(), (base - 16.0).clamp(64.0, 800.0));
+                                    }
+                                    _ => {}
+                                }
+                            },
                         }
                     }
                 }

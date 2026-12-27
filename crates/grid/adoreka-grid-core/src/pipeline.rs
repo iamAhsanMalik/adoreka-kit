@@ -20,7 +20,7 @@ pub(crate) fn project_column<T: 'static>(
     columns: &[ColumnDef<T>],
     key: &str,
 ) -> Option<Projection<T>> {
-    let col = columns.iter().find(|c| c.key == key)?;
+    let col = columns.iter().find(|c| c.key.as_ref() == key)?;
     if let Some(v) = col.value {
         Some(Box::new(move |r: &T| v(r)))
     } else if let Some(n) = col.sort_num {

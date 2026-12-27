@@ -132,10 +132,10 @@ pub fn DataGridFiltersPage() -> Element {
                             Table {
                                 Header {
                                     tr { role: "row",
-                                        HeaderCell { column_key: Some("name"), sortable: true, "Name" }
-                                        HeaderCell { column_key: Some("department"), sortable: true, "Department" }
-                                        HeaderCell { column_key: Some("arr_k"), sortable: true, align: GridAlign::Right, "ARR ($k)" }
-                                        HeaderCell { column_key: Some("status"), sortable: true, "Status" }
+                                        HeaderCell { column_key: Some("name".into()), sortable: true, "Name" }
+                                        HeaderCell { column_key: Some("department".into()), sortable: true, "Department" }
+                                        HeaderCell { column_key: Some("arr_k".into()), sortable: true, align: GridAlign::Right, "ARR ($k)" }
+                                        HeaderCell { column_key: Some("status".into()), sortable: true, "Status" }
                                     }
                                 }
                                 FilteredRows {}
