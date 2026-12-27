@@ -1,10 +1,13 @@
 //! Multi-package navigation definitions, right-rail snapshot stats, and sponsor card.
 
+mod icons;
 mod ui;
 
 use std::sync::OnceLock;
 
 use dx_docs_kit::prelude::*;
+
+pub use icons::nav_icons;
 
 static TOP_NAV_CACHE: OnceLock<Vec<TopNavItem>> = OnceLock::new();
 

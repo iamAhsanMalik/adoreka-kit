@@ -123,7 +123,9 @@
   }
 
     /* Scope our canonical tokens on AdorekaTheme so host shells cannot break contrast. */
-    [data-slot="adoreka-theme"][data-theme="light"] {
+    [data-slot="adoreka-theme"][data-theme="light"],
+    :root[data-theme="light"] [data-slot="adoreka-theme"][data-theme="system"],
+    [data-slot="adoreka-theme"][data-theme="system"] {
       --kit-canvas: #f7f7f8;
       --kit-surface: #ffffff;
       --kit-surface-elevated: #ffffff;
@@ -163,7 +165,9 @@
       --kit-ai-border: #ddd6fe;
     }
 
-    [data-slot="adoreka-theme"][data-theme="dark"] {
+    [data-slot="adoreka-theme"][data-theme="dark"],
+    :root[data-theme="dark"] [data-slot="adoreka-theme"][data-theme="system"],
+    .dark [data-slot="adoreka-theme"][data-theme="system"] {
       --kit-canvas: #0f1013;
       --kit-surface: #17171c;
       --kit-surface-elevated: #1e1e25;

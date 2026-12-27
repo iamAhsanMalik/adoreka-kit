@@ -70,13 +70,10 @@ impl PartialEq for UiComponentEntry {
 #[component]
 pub fn ComponentDocPage(entry: &'static UiComponentEntry) -> Element {
     let mut styled = use_signal(|| true);
-    let mut dark_preview = use_signal(|| dx_docs_kit::browser::load_theme() == ColorTheme::Dark);
     let mut compact = use_signal(|| false);
 
     let is_styled = *styled.read();
-    let is_dark = *dark_preview.read();
     let is_compact = *compact.read();
-    let theme = if is_dark { ThemeMode::Dark } else { ThemeMode::Light };
     let density = if is_compact { UiDensity::Compact } else { UiDensity::Comfortable };
     let spec = entry.spec;
 
@@ -98,11 +95,6 @@ pub fn ComponentDocPage(entry: &'static UiComponentEntry) -> Element {
                 on_styled_change: Some(EventHandler::new(move |next| styled.set(next))),
                 toolbar: Some(rsx! {
                     DemoControlGroup {
-                        label: Some("Theme"),
-                        DemoControlButton { active: !is_dark, on_click: move |()| dark_preview.set(false), label: "Light" }
-                        DemoControlButton { active: is_dark, on_click: move |()| dark_preview.set(true), label: "Dark" }
-                    }
-                    DemoControlGroup {
                         label: Some("Density"),
                         DemoControlButton { active: !is_compact, on_click: move |()| compact.set(false), label: "Comfortable" }
                         DemoControlButton { active: is_compact, on_click: move |()| compact.set(true), label: "Compact" }
@@ -111,7 +103,7 @@ pub fn ComponentDocPage(entry: &'static UiComponentEntry) -> Element {
                 if is_styled {
                     AdorekaStyles {}
                     AdorekaTheme {
-                        theme,
+                        theme: ThemeMode::System,
                         density,
                         class: "ak-demo-stage",
                         {(entry.render)(true)}
