@@ -1,6 +1,7 @@
 //! Dedicated per-component documentation pages for all 13 Layout & Shell primitives.
 
 mod demos;
+mod demos_shell;
 mod specs_a;
 mod specs_b;
 
@@ -26,7 +27,7 @@ pub const LAYOUT_ENTRIES: &[UiComponentEntry] = &[
         badge: Some("Frame"),
         summary: "Semantic shell hosting sidebar, topbar, main, bottom nav, RTL, and full_bleed.",
         spec: &specs_a::APP_SHELL_SPEC,
-        render: demos::render_app_shell,
+        render: demos_shell::render_app_shell,
     },
     UiComponentEntry {
         id: "ui-aspect-ratio",
@@ -86,7 +87,7 @@ pub const LAYOUT_ENTRIES: &[UiComponentEntry] = &[
         badge: Some("H / V"),
         summary: "Keyboard-adjustable split panes exposing role=\"separator\" and min/max bounds.",
         spec: &specs_b::RESIZABLE_SPEC,
-        render: demos::render_resizable,
+        render: demos_shell::render_resizable,
     },
     UiComponentEntry {
         id: "ui-scroll-area",
@@ -116,7 +117,7 @@ pub const LAYOUT_ENTRIES: &[UiComponentEntry] = &[
         badge: Some("Nav"),
         summary: "Grouped sidebar navigation landmark with brand, badges, collapsed rail, and footer.",
         spec: &specs_b::SIDEBAR_FRAME_SPEC,
-        render: demos::render_sidebar_frame,
+        render: demos_shell::render_sidebar_frame,
     },
     UiComponentEntry {
         id: "ui-status-bar",

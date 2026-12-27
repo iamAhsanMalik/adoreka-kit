@@ -50,19 +50,19 @@ pub fn render_audio_player(_s: bool) -> Element {
     rsx! {
         audio_player::Root {
             tracks,
-            style: "max-width: 30rem; width: 100%;",
-            div { style: "display: flex; align-items: center; justify-content: space-between; gap: 0.75rem;",
-                div { style: "display: flex; align-items: center; gap: 0.75rem;",
+            style: "max-width: 30rem; width: 100%; min-width: 0;",
+            div { style: "display: flex; align-items: center; justify-content: space-between; gap: 0.5rem; flex-wrap: wrap;",
+                div { style: "display: flex; align-items: center; gap: 0.75rem; min-width: 0;",
                     div {
-                        style: "width: 2.75rem; height: 2.75rem; border-radius: 6px; background: var(--kit-surface-hover); border: 1px solid var(--kit-border); display: flex; align-items: center; justify-content: center; font-size: 0.75rem; font-weight: 700; color: var(--kit-fg);",
+                        style: "width: 2.5rem; height: 2.5rem; flex-shrink: 0; border-radius: 6px; background: var(--kit-surface-hover); border: 1px solid var(--kit-border); display: flex; align-items: center; justify-content: center; font-size: 0.75rem; font-weight: 700; color: var(--kit-fg);",
                         "AS"
                     }
-                    div { style: "display: flex; flex-direction: column; gap: 0.125rem;",
+                    div { style: "display: flex; flex-direction: column; gap: 0.125rem; min-width: 0;",
                         strong { style: "font-size: 0.875rem; color: var(--kit-fg);", "Rust Symphony" }
                         span { style: "font-size: 0.75rem; color: var(--kit-fg-secondary);", "Adoreka Studio · Track 1 of 2" }
                     }
                 }
-                span { style: "font-family: var(--kit-font-mono); font-size: 0.75rem; color: var(--kit-fg-muted);", "00:00 / 03:05" }
+                span { style: "font-family: var(--kit-font-mono); font-size: 0.75rem; color: var(--kit-fg-muted); white-space: nowrap;", "00:00 / 03:05" }
             }
             div { style: "display: flex; align-items: center; gap: 0.5rem; flex-wrap: wrap;",
                 audio_player::PrevTrigger { "Previous" }

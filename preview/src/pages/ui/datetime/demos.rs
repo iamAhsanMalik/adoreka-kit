@@ -50,20 +50,59 @@ fn ColorPickerDemo() -> Element {
     let mut color = use_signal(|| HsvColor::new(210.0, 0.72, 0.9));
     let cur = *color.read();
     let hex = cur.to_hex();
+    let presets: [(&str, HsvColor); 6] = [
+        ("Ocean", HsvColor::new(217.0, 0.84, 0.92)),
+        ("Emerald", HsvColor::new(158.0, 0.82, 0.72)),
+        ("Amber", HsvColor::new(38.0, 0.92, 0.96)),
+        ("Crimson", HsvColor::new(0.0, 0.78, 0.92)),
+        ("Violet", HsvColor::new(258.0, 0.65, 0.96)),
+        ("Slate", HsvColor::new(240.0, 0.08, 0.25)),
+    ];
     rsx! {
-        div { style: "display: flex; flex-direction: column; gap: 0.75rem; max-width: 18rem;",
+        div { style: "display: flex; flex-wrap: wrap; gap: 1.25rem; align-items: flex-start;",
             color_picker::Root {
                 value: Some(cur),
                 on_value_change: move |next: HsvColor| color.set(next),
                 color_picker::Area { color_picker::Thumb {} }
                 color_picker::HueSlider {}
-                div { style: "display: flex; gap: 0.5rem; align-items: center;",
+                div { style: "display: flex; gap: 0.5rem; align-items: flex-end; flex-wrap: wrap;",
                     color_picker::Swatch {}
-                    color_picker::SaturationInput {}
-                    color_picker::ValueInput {}
+                    label { style: "display: flex; flex-direction: column; gap: 0.125rem; font-size: 0.6875rem; color: var(--kit-fg-muted);",
+                        "Sat %"
+                        color_picker::SaturationInput {}
+                    }
+                    label { style: "display: flex; flex-direction: column; gap: 0.125rem; font-size: 0.6875rem; color: var(--kit-fg-muted);",
+                        "Val %"
+                        color_picker::ValueInput {}
+                    }
                 }
             }
-            span { style: "font-size: 0.75rem; font-family: var(--kit-font-mono); color: var(--kit-fg-secondary);", "Hex: {hex}" }
+            div { style: "display: flex; flex-direction: column; gap: 0.75rem; flex: 1; min-width: 14rem;",
+                div {
+                    style: "padding: 1rem; border-radius: 8px; border: 1px solid var(--kit-border); background-color: var(--kit-surface); display: flex; flex-direction: column; gap: 0.5rem;",
+                    div { style: "display: flex; align-items: center; gap: 0.625rem;",
+                        span {
+                            style: "width: 2.25rem; height: 2.25rem; border-radius: 6px; border: 1px solid var(--kit-border); background-color: {hex}; flex-shrink: 0;",
+                        }
+                        div { style: "display: flex; flex-direction: column; gap: 0.125rem;",
+                            strong { style: "font-size: 0.875rem; color: var(--kit-fg);", "Live Swatch Preview" }
+                            code { style: "font-size: 0.75rem; font-family: var(--kit-font-mono); color: var(--kit-fg-secondary);", "{hex}" }
+                        }
+                    }
+                    div { style: "display: flex; gap: 0.375rem; flex-wrap: wrap;",
+                        for (name, preset) in presets {
+                            button {
+                                key: "{name}",
+                                r#type: "button",
+                                aria_label: "Pick {name} preset",
+                                title: "{name}",
+                                style: "width: 2rem; height: 2rem; border-radius: 6px; border: 1px solid var(--kit-border); background-color: {preset.to_hex()}; cursor: pointer;",
+                                onclick: move |_| color.set(preset),
+                            }
+                        }
+                    }
+                }
+            }
         }
     }
 }

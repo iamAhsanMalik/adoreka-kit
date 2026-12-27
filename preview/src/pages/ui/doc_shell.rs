@@ -113,12 +113,12 @@ pub fn ComponentDocPage(entry: &'static UiComponentEntry) -> Element {
                     AdorekaTheme {
                         theme,
                         density,
-                        style: "width: 100%; box-sizing: border-box; padding: 1.5rem; border-radius: 8px; display: flex; flex-direction: column; gap: 1rem; overflow-x: visible;",
+                        class: "ak-demo-stage",
                         {(entry.render)(true)}
                     }
                 } else {
                     div {
-                        style: "width: 100%; box-sizing: border-box; display: flex; flex-direction: column; gap: 1rem;",
+                        class: "ak-demo-stage",
                         {(entry.render)(false)}
                     }
                 }
