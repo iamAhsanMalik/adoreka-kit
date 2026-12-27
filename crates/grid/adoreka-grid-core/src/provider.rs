@@ -118,7 +118,11 @@ impl<'c, T: Clone + 'static> LocalProvider<'c, T> {
 
         let needle = query.search.trim();
         let mut idx: Vec<usize> = (0..self.rows.len())
-            .filter(|&i| self.matches_row(&self.rows[i], needle, &query.filters, &resolved_filters))
+            .filter(|&i| {
+                self.rows
+                    .get(i)
+                    .is_some_and(|r| self.matches_row(r, needle, &query.filters, &resolved_filters))
+            })
             .collect();
 
         if !query.sort.sorts.is_empty() && idx.len() > 1 {
@@ -128,10 +132,11 @@ impl<'c, T: Clone + 'static> LocalProvider<'c, T> {
                 .iter()
                 .filter_map(|s: &Sort| self.project(s.key()).map(|p| (p, s.ascending)))
                 .collect();
-            if keys.len() == 1 {
-                let (proj, asc) = &keys[0];
-                let mut keyed: Vec<(usize, CellValue)> =
-                    idx.into_iter().map(|i| (i, proj(&self.rows[i]))).collect();
+            if let [(proj, asc)] = keys.as_slice() {
+                let mut keyed: Vec<(usize, CellValue)> = idx
+                    .into_iter()
+                    .filter_map(|i| self.rows.get(i).map(|r| (i, proj(r))))
+                    .collect();
                 keyed.sort_by(|(_, ka), (_, kb)| {
                     let ord = ka.cmp(kb);
                     if *asc { ord } else { ord.reverse() }
@@ -140,7 +145,9 @@ impl<'c, T: Clone + 'static> LocalProvider<'c, T> {
             } else if !keys.is_empty() {
                 let mut keyed: Vec<(usize, Vec<CellValue>)> = idx
                     .into_iter()
-                    .map(|i| (i, keys.iter().map(|(p, _)| p(&self.rows[i])).collect()))
+                    .filter_map(|i| {
+                        self.rows.get(i).map(|r| (i, keys.iter().map(|(p, _)| p(r)).collect()))
+                    })
                     .collect();
                 keyed.sort_by(|(_, ka), (_, kb)| cmp_key_vecs(ka, kb, &keys));
                 idx = keyed.into_iter().map(|(i, _)| i).collect();
@@ -156,26 +163,30 @@ impl<'c, T: Clone + 'static> LocalProvider<'c, T> {
         let Some(proj) = self.project(group_key) else {
             return Vec::new();
         };
-        let mut order: Vec<String> = Vec::new();
-        let mut buckets: HashMap<String, Vec<usize>> = HashMap::new();
+        let mut groups: Vec<(String, Vec<usize>)> = Vec::new();
+        let mut positions: HashMap<String, usize> = HashMap::new();
         for i in idx {
-            let label = cell_label(&proj(&self.rows[i]));
-            let key_clone = label.clone();
-            buckets.entry(label).and_modify(|list| list.push(i)).or_insert_with(|| {
-                order.push(key_clone);
-                vec![i]
-            });
+            let Some(row) = self.rows.get(i) else { continue };
+            let label = cell_label(&proj(row));
+            if let Some(&pos) = positions.get(&label) {
+                if let Some((_, list)) = groups.get_mut(pos) {
+                    list.push(i);
+                }
+            } else {
+                let pos = groups.len();
+                positions.insert(label.clone(), pos);
+                groups.push((label, vec![i]));
+            }
         }
-        order
+        groups
             .into_iter()
-            .filter_map(|key| {
-                let indices = buckets.remove(&key)?;
+            .map(|(key, indices)| {
                 let aggregates = query
                     .aggregates
                     .iter()
                     .map(|(ak, agg)| (ak.clone(), self.aggregate_indices(&indices, ak, *agg)))
                     .collect();
-                Some(RowGroup { key, indices, aggregates })
+                RowGroup { key, indices, aggregates }
             })
             .collect()
     }
@@ -190,7 +201,8 @@ impl<'c, T: Clone + 'static> LocalProvider<'c, T> {
         let mut min: Option<f64> = None;
         let mut max: Option<f64> = None;
         for i in idx {
-            let val = proj(&self.rows[i]);
+            let Some(row) = self.rows.get(i) else { continue };
+            let val = proj(row);
             if let Some(n) = val.as_f64().filter(|f| f.is_finite()) {
                 min = Some(min.map_or(n, |cur| cur.min(n)));
                 max = Some(max.map_or(n, |cur| cur.max(n)));
@@ -266,8 +278,8 @@ fn cmp_key_vecs<T>(
     kb: &[CellValue],
     keys: &[(BorrowedProjection<'_, T>, bool)],
 ) -> Ordering {
-    for (idx, (_, ascending)) in keys.iter().enumerate() {
-        let ord = ka[idx].cmp(&kb[idx]);
+    for ((a, b), (_, ascending)) in ka.iter().zip(kb.iter()).zip(keys.iter()) {
+        let ord = a.cmp(b);
         let ord = if *ascending { ord } else { ord.reverse() };
         if ord != Ordering::Equal {
             return ord;
@@ -293,9 +305,13 @@ impl<T: Clone + 'static> DataProvider<T> for LocalProvider<'_, T> {
         let total = idx.len();
         let psize = query.page_size.max(1);
         let page_count = total.div_ceil(psize).max(1);
-        let page = query.page.min(page_count - 1);
-        let rows =
-            idx.into_iter().skip(page * psize).take(psize).map(|i| self.rows[i].clone()).collect();
+        let page = query.page.min(page_count.saturating_sub(1));
+        let rows = idx
+            .into_iter()
+            .skip(page.saturating_mul(psize))
+            .take(psize)
+            .filter_map(|i| self.rows.get(i).cloned())
+            .collect();
         GridPage { rows, total, page, page_count, aggregates }
     }
 }

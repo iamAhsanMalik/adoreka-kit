@@ -102,7 +102,7 @@ pub fn Pagination(props: PaginationProps) -> Element {
             } else {
                 span {
                     "data-slot": "data-grid-pagination-status",
-                    "Page {page_idx + 1} of {page_count} ({total} rows)"
+                    "Page {page_idx.saturating_add(1)} of {page_count} ({total} rows)"
                 }
                 button {
                     r#type: "button",
@@ -114,7 +114,7 @@ pub fn Pagination(props: PaginationProps) -> Element {
                 button {
                     r#type: "button",
                     "data-slot": "data-grid-pagination-next",
-                    disabled: page_idx + 1 >= page_count,
+                    disabled: page_idx.saturating_add(1) >= page_count,
                     onclick: move |_| ctx.next_page(),
                     "Next"
                 }

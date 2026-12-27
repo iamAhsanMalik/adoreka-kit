@@ -39,13 +39,13 @@ impl GridDate {
     /// Returns this date shifted by `days` (negative moves earlier).
     #[must_use]
     pub fn add_days(self, days: i64) -> Self {
-        Self::from_epoch(self.days_from_epoch() + days)
+        Self::from_epoch(self.days_from_epoch().saturating_add(days))
     }
 
     /// Returns the day of week with `0 = Sunday` through `6 = Saturday`.
     pub fn weekday(self) -> u32 {
         // 1970-01-01 was Thursday (4 in Sunday-indexed week).
-        u32::try_from((self.days_from_epoch() + 4).rem_euclid(7)).unwrap_or(0)
+        u32::try_from(self.days_from_epoch().saturating_add(4).rem_euclid(7)).unwrap_or(0)
     }
 
     fn days_from_epoch(self) -> i64 {
@@ -60,7 +60,7 @@ impl GridDate {
     }
 
     fn from_epoch(days: i64) -> Self {
-        let z = days + 719_468;
+        let z = days.saturating_add(719_468);
         let era = z.div_euclid(146_097);
         let doe = z - era * 146_097;
         let yoe = (doe - doe / 1_460 + doe / 36_524 - doe / 146_096) / 365;
@@ -99,8 +99,8 @@ pub const fn days_in_month(year: i32, month: u32) -> u32 {
 
 /// Shifts `(year, month)` by `delta` months, wrapping across year boundaries.
 pub fn step_month(year: i32, month: u32, delta: i32) -> (i32, u32) {
-    let m0 = month.cast_signed() - 1 + delta;
-    let next_year = year + m0.div_euclid(12);
-    let next_month = m0.rem_euclid(12).cast_unsigned() + 1;
+    let m0 = month.cast_signed().saturating_sub(1).saturating_add(delta);
+    let next_year = year.saturating_add(m0.div_euclid(12));
+    let next_month = m0.rem_euclid(12).cast_unsigned().saturating_add(1);
     (next_year, next_month)
 }

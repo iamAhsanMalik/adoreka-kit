@@ -6,6 +6,7 @@ use crate::query::{Key, QueryModel, Sort};
 
 /// List (tabular row) vs. card (gallery) presentation mode.
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
+#[cfg_attr(feature = "serde", derive(serde::Serialize, serde::Deserialize))]
 pub enum ViewMode {
     /// Tabular row presentation.
     #[default]
@@ -117,8 +118,8 @@ impl GridState {
 
     /// Advances to the next page while staying inside `0..page_count`.
     pub fn next_page(&mut self, page_count: usize) {
-        if self.model.page + 1 < page_count {
-            self.model.page += 1;
+        if self.model.page.saturating_add(1) < page_count {
+            self.model.page = self.model.page.saturating_add(1);
         }
     }
 

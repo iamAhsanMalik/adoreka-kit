@@ -20,8 +20,10 @@ rsx! {
         row_id: |r| r.id.to_string(),
         remote_page: Some(server_page),
         on_query: move |q: GridQuery| fetch_from_api(q),
-        Toolbar { Search {} }
-        if loading { Spinner { label: "Fetching page..." } }
+        Toolbar {
+            Search {}
+            if loading { Spinner {} span { "Fetching page..." } }
+        }
         Viewport { Table { /* Header + Body */ } }
         Pagination {}
     }

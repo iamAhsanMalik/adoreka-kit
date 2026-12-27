@@ -95,16 +95,24 @@ fn handle_grid_keydown(
     }
     let ctrl_or_meta = event.modifiers().ctrl() || event.modifiers().meta();
     let next = match event.key() {
-        Key::Named(NamedKey::ArrowDown) => Some(((row + 1).min(max_row - 1), col)),
+        Key::Named(NamedKey::ArrowDown) => {
+            Some((row.saturating_add(1).min(max_row.saturating_sub(1)), col))
+        }
         Key::Named(NamedKey::ArrowUp) => Some((row.saturating_sub(1), col)),
-        Key::Named(NamedKey::PageDown) => Some(((row + 10).min(max_row - 1), col)),
+        Key::Named(NamedKey::PageDown) => {
+            Some((row.saturating_add(10).min(max_row.saturating_sub(1)), col))
+        }
         Key::Named(NamedKey::PageUp) => Some((row.saturating_sub(10), col)),
-        Key::Named(NamedKey::ArrowRight) => Some((row, (col + 1).min(max_col - 1))),
+        Key::Named(NamedKey::ArrowRight) => {
+            Some((row, col.saturating_add(1).min(max_col.saturating_sub(1))))
+        }
         Key::Named(NamedKey::ArrowLeft) => Some((row, col.saturating_sub(1))),
         Key::Named(NamedKey::Home) if ctrl_or_meta => Some((0, 0)),
-        Key::Named(NamedKey::End) if ctrl_or_meta => Some((max_row - 1, max_col - 1)),
+        Key::Named(NamedKey::End) if ctrl_or_meta => {
+            Some((max_row.saturating_sub(1), max_col.saturating_sub(1)))
+        }
         Key::Named(NamedKey::Home) => Some((row, 0)),
-        Key::Named(NamedKey::End) => Some((row, max_col - 1)),
+        Key::Named(NamedKey::End) => Some((row, max_col.saturating_sub(1))),
         Key::Character(ref ch) if ch == " " && selectable => {
             event.prevent_default();
             let id = ctx.visible_row_ids.read().get(row).cloned();
@@ -222,6 +230,7 @@ pub fn HeaderCell(props: HeaderCellProps) -> Element {
                         || matches!(e.key(), Key::Character(ref ch) if ch == " ");
                     if activate {
                         e.prevent_default();
+                        e.stop_propagation();
                         if e.modifiers().shift() {
                             ctx.toggle_multi_sort(key);
                         } else {

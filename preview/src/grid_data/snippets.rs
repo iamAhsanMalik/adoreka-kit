@@ -109,28 +109,33 @@ let mut ctrl = use_data_grid(
 
 let csv = ctrl.export_csv(&[("Name", |r: &TeamMember| r.name.clone())]);"#;
 
-/// Compound 19-part anatomy snippet.
+/// Compound 21-part anatomy snippet.
 pub const GRID_ANATOMY_SNIPPET: &str = r#"use adoreka_kit::data_grid::{
-    Body, Cell, EditableCell, Empty, FilterChips, Footer, GroupHeader, Header,
-    HeaderCell, Pagination, Root, Row, Search, Table, Toolbar, TotalsRow,
-    Viewport, VirtualBody,
+    Body, Cell, ColumnChooser, DetailRow, EditableCell, Empty, FilterChips,
+    Footer, GroupHeader, Header, HeaderCell, Pagination, Root, Row, Search,
+    Table, Toolbar, TotalsRow, Viewport, VirtualBody,
 };
 
 rsx! {
     Root { rows, columns, row_id, selectable: true,
-        Toolbar { Search {} FilterChips {} }
+        Toolbar {
+            Search {}
+            FilterChips {}
+            ColumnChooser { columns: vec![("name".into(), "Name".into())] }
+        }
         Viewport { max_height_px: 360.0,
             Table {
-                Header { tr { role: "row", HeaderCell { column_key: "name", sortable: true, "Name" } } }
+                Header { tr { role: "row", HeaderCell { column_key: Some("name".into()), sortable: true, "Name" } } }
                 Body {
                     GroupHeader { group_key: "core", col_span: 2, "Core Team" }
                     Row { row_id: "1", index: 0,
                         Cell { row_index: 0, col_index: 0, "Alice Chen" }
                         EditableCell { row_id: "1", column_key: "name", value: "Alice", row_index: 0, col_index: 1, on_commit, "Alice" }
                     }
+                    DetailRow { row_id: "1", col_span: 2, "Expanded details" }
                     Empty { col_span: 2, "No matching rows." }
                 }
-                Footer { TotalsRow { column_keys: vec!["name", "arr_k"], leading_cells: 1 } }
+                Footer { TotalsRow { column_keys: vec!["name".into(), "arr_k".into()], leading_cells: 1 } }
             }
         }
         Pagination {}

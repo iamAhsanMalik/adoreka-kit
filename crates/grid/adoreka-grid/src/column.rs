@@ -1,5 +1,7 @@
 //! Column definitions, alignment, and vertical density presets for `adoreka-grid`.
 
+use std::fmt;
+
 use adoreka_grid_core::{Aggregate, ColumnDef, Key};
 use dioxus::prelude::Element;
 
@@ -105,6 +107,23 @@ impl<T: 'static> Clone for GridColumn<T> {
             align: self.align,
             width_px: self.width_px,
         }
+    }
+}
+
+impl<T: 'static> fmt::Debug for GridColumn<T> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("GridColumn")
+            .field("key", &self.key)
+            .field("label", &self.label)
+            .field("render", &"<fn>")
+            .field("sort_key", &self.sort_key.map(|_| "<fn>"))
+            .field("sort_num", &self.sort_num.map(|_| "<fn>"))
+            .field("csv", &self.csv.map(|_| "<fn>"))
+            .field("aggregate", &self.aggregate)
+            .field("edit_seed", &self.edit_seed.map(|_| "<fn>"))
+            .field("align", &self.align)
+            .field("width_px", &self.width_px)
+            .finish()
     }
 }
 

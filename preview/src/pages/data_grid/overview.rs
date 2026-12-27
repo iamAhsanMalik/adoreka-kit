@@ -118,7 +118,7 @@ pub fn DataGridPage() -> Element {
             DocHeader {
                 eyebrow: "Data Grid · Interactive (7 pages)",
                 title: "Data Grid",
-                description: "Headless-first virtualized Data Grid for Dioxus 0.8 with 19 compound RSX parts, rich custom cells, all 5 footer aggregates, inline editing, Shift+Click multi-sort, and full-dataset RFC 4180 CSV export.",
+                description: "Headless-first virtualized Data Grid for Dioxus 0.8 with 21 compound RSX parts, rich custom cells, all 5 footer aggregates, inline editing, Shift+Click multi-sort, and full-dataset RFC 4180 CSV export.",
             }
         }
         section { id: "grid-live", class: "dx-doc-section",

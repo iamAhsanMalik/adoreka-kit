@@ -169,6 +169,7 @@ pub fn GroupHeader(props: GroupHeaderProps) -> Element {
                             || matches!(e.key(), Key::Character(ref ch) if ch == " ");
                         if activate {
                             e.prevent_default();
+                            e.stop_propagation();
                             ctx.toggle_group(&gkey_key);
                         }
                     },
@@ -198,7 +199,12 @@ pub struct RowProps {
 pub fn Row(props: RowProps) -> Element {
     let ctx = use_data_grid_context();
     let is_selected = ctx.is_selected(&props.row_id);
-    let aria_rowindex = (*ctx.page_index.read()) * (*ctx.page_size.read()) + props.index + 2;
+    let aria_rowindex = ctx
+        .page_index
+        .read()
+        .saturating_mul(*ctx.page_size.read())
+        .saturating_add(props.index)
+        .saturating_add(2);
 
     rsx! {
         tr {

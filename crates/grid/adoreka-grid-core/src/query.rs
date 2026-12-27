@@ -1,9 +1,10 @@
 //! Base query vocabulary, column value projections, and [`DataSource`] implementations.
 
 use std::borrow::Cow;
+use std::fmt;
 use std::marker::PhantomData;
 
-use crate::value::{CellValue, cmp_f64, contains_ignore_case};
+use crate::value::{CellValue, contains_ignore_case};
 
 /// Owned-or-borrowed column key matching `&'static str` in-process and owned strings over serde.
 pub type Key = Cow<'static, str>;
@@ -153,6 +154,17 @@ impl<T> Clone for ColumnDef<T> {
     }
 }
 
+impl<T> fmt::Debug for ColumnDef<T> {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.debug_struct("ColumnDef")
+            .field("key", &self.key)
+            .field("value", &self.value.map(|_| "<fn>"))
+            .field("sort_key", &self.sort_key.map(|_| "<fn>"))
+            .field("sort_num", &self.sort_num.map(|_| "<fn>"))
+            .finish()
+    }
+}
+
 /// Materialized page returned by a [`DataSource`].
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ResultSet<T> {
@@ -169,12 +181,16 @@ pub struct ResultSet<T> {
 impl<T> ResultSet<T> {
     /// 1-based index of the first visible row (`0` when empty).
     pub fn from_index(&self, page_size: usize) -> usize {
-        if self.total == 0 { 0 } else { self.page * page_size.max(1) + 1 }
+        if self.total == 0 {
+            0
+        } else {
+            self.page.saturating_mul(page_size.max(1)).saturating_add(1)
+        }
     }
 
     /// 1-based index of the last visible row (`0` when empty).
     pub fn to_index(&self, page_size: usize) -> usize {
-        (self.page * page_size.max(1) + self.rows.len()).min(self.total)
+        self.page.saturating_mul(page_size.max(1)).saturating_add(self.rows.len()).min(self.total)
     }
 }
 
@@ -211,36 +227,46 @@ impl<T: Clone> ClientSource<T> {
 impl<T: Clone> DataSource<T> for ClientSource<T> {
     fn query(&self, model: &QueryModel) -> ResultSet<T> {
         let needle = model.search.trim();
-        let mut rows: Vec<T> = match self.search_text {
+        let mut idx: Vec<usize> = match self.search_text {
             Some(hay) if !needle.is_empty() => self
                 .rows
                 .iter()
-                .filter(|r| contains_ignore_case(&hay(r), needle))
-                .cloned()
+                .enumerate()
+                .filter(|(_, r)| contains_ignore_case(&hay(r), needle))
+                .map(|(i, _)| i)
                 .collect(),
-            _ => self.rows.clone(),
+            _ => (0..self.rows.len()).collect(),
         };
 
+        // Schwartzian transform over indices: extract each sort key once, keep ties stable
+        // in both ascending and descending orders (matching `LocalProvider`), and clone only
+        // the final page slice.
         if let Some(Sort { key, ascending }) = &model.sort
             && let Some(col) = self.columns.iter().find(|c| c.key.as_ref() == key.as_ref())
+            && idx.len() > 1
+            && col.has_projection()
         {
-            if let Some(val) = col.value {
-                rows.sort_by_key(val);
-            } else if let Some(num) = col.sort_num {
-                rows.sort_by(|a, b| cmp_f64(num(a), num(b)));
-            } else if let Some(skey) = col.sort_key {
-                rows.sort_by(|a, b| crate::value::cmp_ignore_case(&skey(a), &skey(b)));
-            }
-            if !*ascending {
-                rows.reverse();
-            }
+            let mut keyed: Vec<(usize, CellValue)> = idx
+                .into_iter()
+                .filter_map(|i| self.rows.get(i).map(|r| (i, col.project(r))))
+                .collect();
+            keyed.sort_by(|(_, ka), (_, kb)| {
+                let ord = ka.cmp(kb);
+                if *ascending { ord } else { ord.reverse() }
+            });
+            idx = keyed.into_iter().map(|(i, _)| i).collect();
         }
 
-        let total = rows.len();
+        let total = idx.len();
         let psize = model.page_size.max(1);
         let page_count = total.div_ceil(psize).max(1);
-        let page = model.page.min(page_count - 1);
-        let page_rows = rows.into_iter().skip(page * psize).take(psize).collect();
+        let page = model.page.min(page_count.saturating_sub(1));
+        let page_rows = idx
+            .into_iter()
+            .skip(page.saturating_mul(psize))
+            .take(psize)
+            .filter_map(|i| self.rows.get(i).cloned())
+            .collect();
 
         ResultSet { rows: page_rows, total, page, page_count }
     }

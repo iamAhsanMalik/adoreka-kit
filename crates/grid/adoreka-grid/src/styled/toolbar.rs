@@ -61,7 +61,7 @@ pub(super) fn render_pagination(
         Pagination {
             span {
                 "data-slot": "data-grid-pagination-status",
-                "Page {page_idx + 1} of {page_count} ({total} rows)"
+                "Page {page_idx.saturating_add(1)} of {page_count} ({total} rows)"
             }
             div { "data-slot": "data-grid-pagination-actions",
                 select {
@@ -87,7 +87,7 @@ pub(super) fn render_pagination(
                 button {
                     r#type: "button",
                     "data-slot": "data-grid-pagination-next",
-                    disabled: page_idx + 1 >= page_count,
+                    disabled: page_idx.saturating_add(1) >= page_count,
                     onclick: move |_| ctx.next_page(),
                     "Next"
                 }

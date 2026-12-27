@@ -64,5 +64,68 @@ test.describe("Data Grid interactive E2E parity (/#/data-grid)", () => {
     const exportBtn = page.getByRole("button", { name: /Export CSV/i }).first();
     await expect(exportBtn).toBeVisible();
     await expect(exportBtn).toBeEnabled();
+
+    // Density toggle updates Root data-density attribute reactively.
+    const gridRoot = page.locator('[data-slot="data-grid"]').first();
+    await expect(gridRoot).toHaveAttribute("data-density", "comfortable");
+    await page.getByRole("button", { name: "Compact", exact: true }).click();
+    await expect(gridRoot).toHaveAttribute("data-density", "compact");
+    await page.getByRole("button", { name: "Spacious", exact: true }).click();
+    await expect(gridRoot).toHaveAttribute("data-density", "spacious");
+
+    // Page size toggle updates visible rows and pagination status reactively.
+    await page.getByRole("button", { name: "8", exact: true }).click();
+    await expect(bodyRows).toHaveCount(8);
+    await expect(page.locator('[data-slot="data-grid-pagination-status"]').first()).toContainText(
+      "Page 1 of 1 (8 rows)"
+    );
+    await page.getByRole("button", { name: "4", exact: true }).click();
+    await expect(bodyRows).toHaveCount(4);
+  });
+
+  test("filters page applies column filters, chips, and combine toggle", async ({ page }) => {
+    await page.goto("/#/data-grid/filters", { waitUntil: "domcontentloaded" });
+    const grid = page.getByRole("grid").first();
+    await expect(grid).toBeVisible();
+
+    const bodyRows = grid.locator('[data-slot="data-grid-body"] [role="row"]');
+    await expect(bodyRows).toHaveCount(8);
+
+    const deptFilter = page.getByLabel("Filter department");
+    await deptFilter.fill("Platform");
+    await expect(bodyRows).toHaveCount(2);
+    await expect(page.locator('[data-slot="data-grid-filter-chip"]')).toHaveCount(1);
+
+    await page.getByRole("button", { name: "Clear all" }).click();
+    await expect(bodyRows).toHaveCount(8);
+  });
+
+  test("compound page composes parts with column chooser and inline editing", async ({ page }) => {
+    await page.goto("/#/data-grid/compound", { waitUntil: "domcontentloaded" });
+    const grid = page.getByRole("grid").first();
+    await expect(grid).toBeVisible();
+
+    const headers = grid.getByRole("columnheader");
+    await expect(headers).toHaveCount(3);
+
+    const chooser = page.locator('[data-slot="data-grid-column-chooser"]');
+    await chooser.getByLabel("Department").uncheck();
+    await expect(headers).toHaveCount(2);
+  });
+
+  test("virtual page renders spacer-windowed body and row count toggle", async ({ page }) => {
+    await page.goto("/#/data-grid/virtual", { waitUntil: "domcontentloaded" });
+    const virtualBody = page.locator('[data-slot="data-grid-virtual-body"]').first();
+    await expect(virtualBody).toBeVisible();
+
+    const renderedRows = virtualBody.locator('[data-slot="data-grid-row"]');
+    const count = await renderedRows.count();
+    expect(count).toBeGreaterThan(0);
+    expect(count).toBeLessThan(50);
+
+    await page.getByRole("button", { name: "10,000", exact: true }).click();
+    await expect(page.locator('[data-slot="data-grid-pagination-status"]').first()).toContainText(
+      "10000 rows"
+    );
   });
 });
