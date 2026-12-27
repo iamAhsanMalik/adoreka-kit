@@ -42,7 +42,7 @@ const BUILT_WITH: &[BuiltWithItem] = &[
         description: "Headless & styled Dioxus 0.8 primitives synced continuously with upstream Dioxus components.",
         href: "https://iamahsanmalik.github.io/adoreka-kit/#/ui",
         repo_url: Some("https://github.com/iamAhsanMalik/dioxus-ui"),
-        badge: Some("105 UI"),
+        badge: Some("106 UI"),
     },
     BuiltWithItem {
         name: "dx-docs-kit",

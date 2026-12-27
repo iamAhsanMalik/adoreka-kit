@@ -4,7 +4,7 @@ use dx_docs_kit::prelude::PartRow;
 
 use crate::charts_data::{KeyRow, TokenRow};
 
-/// High-level grouping of all 105 headless primitive families in `adoreka-headless`.
+/// High-level grouping of all 106 headless primitive families in `adoreka-headless`.
 pub const UI_PRIMITIVE_FAMILIES: &[PartRow] = &[
     PartRow {
         name: "Core Controls",

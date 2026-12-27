@@ -104,17 +104,26 @@ fn ConfirmDialogDemo() -> Element {
 }
 
 pub fn render_context_menu(_s: bool) -> Element {
+    rsx! { ContextMenuDemo {} }
+}
+
+#[component]
+fn ContextMenuDemo() -> Element {
+    let mut last_action = use_signal(|| "None".to_owned());
     rsx! {
-        context_menu::Root { open: None,
-            context_menu::Trigger {
-                style: "padding: 1.5rem; border: 1px dashed var(--kit-border-strong); border-radius: 8px; text-align: center;",
-                "Right-click this area to open Context Menu"
+        div { style: "display: flex; flex-direction: column; gap: 0.5rem;",
+            context_menu::Root { open: None,
+                context_menu::Trigger {
+                    style: "padding: 1.5rem; border: 1px dashed var(--kit-border-strong); border-radius: 8px; text-align: center;",
+                    "Right-click this area to open Context Menu"
+                }
+                context_menu::Popup {
+                    context_menu::Item { index: 0, on_select: move |()| last_action.set("Copy link".to_owned()), "Copy link" }
+                    context_menu::Item { index: 1, on_select: move |()| last_action.set("Duplicate".to_owned()), "Duplicate" }
+                    context_menu::Item { index: 2, disabled: true, "Archive (Disabled)" }
+                }
             }
-            context_menu::Popup {
-                context_menu::Item { index: 0, "Copy link" }
-                context_menu::Item { index: 1, "Duplicate" }
-                context_menu::Item { index: 2, disabled: true, "Archive (Disabled)" }
-            }
+            span { style: "font-size: 0.75rem; color: var(--kit-fg-secondary);", "Last action: {last_action.read()}" }
         }
     }
 }

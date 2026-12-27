@@ -140,9 +140,20 @@ fn InputDemo() -> Element {
             Input { size: InputSize::Sm, placeholder: "Small input (sm)", value: "{val.read()}", oninput: move |v: String| val.set(v) }
             Input { size: InputSize::Md, placeholder: "Medium input (md)" }
             Input { size: InputSize::Lg, placeholder: "Large input (lg)" }
+            Input {
+                name: Some("handle".to_string()),
+                autocomplete: Some("username".to_string()),
+                maxlength: Some(24),
+                placeholder: "Max 24 chars (username)",
+            }
+            Input {
+                readonly: true,
+                aria_label: "API key preview",
+                value: "ak_live_94f2...c810",
+            }
             Input { invalid: true, placeholder: "Invalid state (aria-invalid=true)" }
             Input { disabled: true, placeholder: "Disabled input" }
-            Textarea { placeholder: "Multi-line Textarea with resize and focus ring…" }
+            Textarea { rows: Some(3), placeholder: "Multi-line Textarea with resize and focus ring…" }
         }
     }
 }

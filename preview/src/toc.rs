@@ -118,7 +118,7 @@ const TOC_UI_ENTERPRISE: &[TocEntry] = &[
 ];
 const TOC_UI_API: &[TocEntry] = &[
     TocEntry { id: "ui-api-overview", label: "Overview" },
-    TocEntry { id: "ui-families", label: "105 Primitive Families" },
+    TocEntry { id: "ui-families", label: "106 Primitive Families" },
     TocEntry { id: "ui-tokens", label: "CSS Tokens" },
     TocEntry { id: "ui-keys", label: "Keyboard & ARIA" },
 ];
