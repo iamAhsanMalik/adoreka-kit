@@ -30,6 +30,11 @@ pub const GRID_PARTS: &[PartRow] = &[
         desc: "Removable chips displaying active column filters and Clear all.",
     },
     PartRow {
+        name: "ColumnChooser",
+        role: "div[role=group]",
+        desc: "Accessible checkbox group toggling column visibility inside DataGridContext.",
+    },
+    PartRow {
         name: "Viewport",
         role: "div",
         desc: "Scroll container feeding scroll_top into VirtualBody with overflow-anchor: none.",
@@ -64,6 +69,11 @@ pub const GRID_PARTS: &[PartRow] = &[
         name: "Row",
         role: "tr[role=row]",
         desc: "Data row emitting aria-rowindex, aria-selected, and data-selected.",
+    },
+    PartRow {
+        name: "DetailRow",
+        role: "tr[role=row]",
+        desc: "Expandable master-detail row rendered when expanded_rows contains row_id.",
     },
     PartRow {
         name: "Cell",
@@ -178,9 +188,39 @@ pub const GRID_PROPS: &[PropRow] = &[
     },
     PropRow {
         name: "on_cell_edit",
-        ty: "Option<EventHandler<...>>",
+        ty: "Option<EventHandler<(String, Key, String)>>",
         default: "None",
-        desc: "Fires (row_id, column_key, new_value) on inline edit commit.",
+        desc: "Fires (row_id, column_key, new_value) on inline edit commit; pairs with EditableCell::validate.",
+    },
+    PropRow {
+        name: "on_row_click / on_selection",
+        ty: "Option<EventHandler<T>> / Option<EventHandler<Vec<String>>>",
+        default: "None",
+        desc: "Callbacks invoked when a data row is clicked or when the selected row ID set changes.",
+    },
+    PropRow {
+        name: "render_detail",
+        ty: "Option<Callback<T, Element>>",
+        default: "None",
+        desc: "Enables expandable master-detail toggle buttons and DetailRow panels.",
+    },
+    PropRow {
+        name: "empty / loading_slot",
+        ty: "Option<Element>",
+        default: "None",
+        desc: "Custom empty-state or loading-state rows (loading with 0 rows never shows the empty message).",
+    },
+    PropRow {
+        name: "toolbar / footer",
+        ty: "Option<Element>",
+        default: "None",
+        desc: "Optional custom slots replacing the default toolbar or pagination footer.",
+    },
+    PropRow {
+        name: "GridColumn::csv / Key",
+        ty: "Option<fn(&T) -> String> / Cow<'static, str>",
+        default: "None / dynamic",
+        desc: "Custom CSV export formatter (preferred over sort_key/sort_num) and owned-or-borrowed column keys.",
     },
     PropRow {
         name: "search_text",
