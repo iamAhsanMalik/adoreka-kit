@@ -5,6 +5,23 @@
 
 const MAX_COMPONENT_LINES: usize = 120;
 
+/// Returns `true` when `line` carries a Dioxus `#[component]` or qualified `#[...::component]` attribute.
+fn has_component_attr(line: &str) -> bool {
+    let mut rest = line;
+    while let Some(start) = rest.find("#[") {
+        let after = &rest[start + 2..];
+        let Some(end) = after.find(']') else {
+            break;
+        };
+        let inner: String = after[..end].chars().filter(|c| !c.is_whitespace()).collect();
+        if inner == "component" || inner.ends_with("::component") {
+            return true;
+        }
+        rest = &after[end + 1..];
+    }
+    false
+}
+
 /// Checks every `#[component]` function body in `code_lines` against `MAX_COMPONENT_LINES`.
 pub fn check_component_line_cap(
     rel: &str,
@@ -13,7 +30,7 @@ pub fn check_component_line_cap(
     errors: &mut Vec<String>,
 ) {
     for (idx, line) in code_lines.iter().enumerate() {
-        if line.chars().filter(|c| !c.is_whitespace()).collect::<String>() != "#[component]" {
+        if !has_component_attr(line) {
             continue;
         }
         let has_justified_allow = (idx.saturating_sub(3)..idx).any(|i| {
@@ -22,11 +39,16 @@ pub fn check_component_line_cap(
             code_lines.get(i).is_some_and(|c| c.contains("too_many_lines"))
                 && prev.starts_with("//")
         });
-        let Some(fn_line) = (idx + 1..code_lines.len()).find(|&k| {
-            let t = code_lines.get(k).map_or("", |l| l.trim());
-            !t.is_empty() && !t.starts_with('#')
-        }) else {
-            continue;
+        let fn_line = if line.contains("fn ") {
+            idx
+        } else {
+            let Some(found) = (idx + 1..code_lines.len()).find(|&k| {
+                let t = code_lines.get(k).map_or("", |l| l.trim());
+                !t.is_empty() && !t.starts_with('#')
+            }) else {
+                continue;
+            };
+            found
         };
         if !code_lines.get(fn_line).is_some_and(|d| d.contains("fn ")) {
             continue;
@@ -98,5 +120,22 @@ mod tests {
         let mut ok_errors = Vec::new();
         check_component_line_cap("demo.rs", &ok_lines, &ok_lines, &mut ok_errors);
         assert_eq!(ok_errors, Vec::<String>::new());
+    }
+
+    #[test]
+    fn detects_qualified_and_inline_component_attrs() {
+        let mut q_lines = vec!["#[dioxus::prelude::component]", "pub fn Qualified() -> Element {"];
+        q_lines.extend(std::iter::repeat_n("    let x = 1;", 120));
+        q_lines.push("}");
+        let mut q_errors = Vec::new();
+        check_component_line_cap("demo.rs", &q_lines, &q_lines, &mut q_errors);
+        assert!(q_errors.iter().any(|e| e.contains("limit 120")));
+
+        let mut i_lines = vec!["#[component] pub fn Inline() -> Element {"];
+        i_lines.extend(std::iter::repeat_n("    let x = 1;", 120));
+        i_lines.push("}");
+        let mut i_errors = Vec::new();
+        check_component_line_cap("demo.rs", &i_lines, &i_lines, &mut i_errors);
+        assert!(i_errors.iter().any(|e| e.contains("limit 120")));
     }
 }

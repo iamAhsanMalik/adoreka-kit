@@ -276,3 +276,38 @@ fn is_dependency_section(section: &str) -> bool {
             || section.ends_with(".dev-dependencies")
             || section.ends_with(".build-dependencies"))
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn recognizes_standard_and_target_dependency_sections() {
+        assert!(is_dependency_section("dependencies"));
+        assert!(is_dependency_section("dev-dependencies"));
+        assert!(is_dependency_section("target.'cfg(target_arch = \"wasm32\")'.dependencies"));
+        assert!(!is_dependency_section("package"));
+        assert!(!is_dependency_section("features"));
+    }
+
+    #[test]
+    fn flags_headless_feature_pulling_styled_token() {
+        let mut sections = BTreeMap::new();
+        sections.insert(
+            "features".to_string(),
+            vec!["ui = [\"adoreka-headless\", \"ui-styled\"]".to_string()],
+        );
+        let mut errors = Vec::new();
+        check_headless_feature_isolation(&sections, &mut errors);
+        assert!(errors.iter().any(|e| e.contains("Headless feature 'ui'")));
+    }
+
+    #[test]
+    fn allows_clean_headless_feature_definitions() {
+        let mut sections = BTreeMap::new();
+        sections.insert("features".to_string(), vec!["ui = [\"adoreka-headless\"]".to_string()]);
+        let mut errors = Vec::new();
+        check_headless_feature_isolation(&sections, &mut errors);
+        assert_eq!(errors, Vec::<String>::new());
+    }
+}

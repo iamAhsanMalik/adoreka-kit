@@ -42,21 +42,70 @@ impl ExportFormat {
     }
 }
 
-/// Escapes a single CSV field according to RFC 4180 rules.
-pub fn csv_field(value: &str) -> String {
-    if value.contains([',', '"', '\n', '\r']) {
-        format!("\"{}\"", value.replace('"', "\"\""))
-    } else {
-        value.to_string()
+fn needs_formula_guard(value: &str) -> bool {
+    let Some(first) = value.chars().next() else {
+        return false;
+    };
+    match first {
+        '=' | '@' | '\t' | '\r' => true,
+        '+' | '-' => value.trim().parse::<f64>().is_err(),
+        _ => false,
     }
 }
 
-/// Encodes `data` as an RFC 4180 UTF-8 CSV string.
+/// Escapes a single CSV field according to RFC 4180 rules and neutralizes CWE-1236
+/// spreadsheet formula-injection payloads (`=`, `+`, `-`, `@`, `\t`, `\r`).
+pub fn csv_field(value: &str) -> String {
+    let guarded = needs_formula_guard(value);
+    let needs_quote = value.contains([',', '"', '\n', '\r']);
+    if !guarded && !needs_quote {
+        return value.to_string();
+    }
+    let mut out = String::with_capacity(value.len() + usize::from(guarded) + 4);
+    push_csv_field(&mut out, value);
+    out
+}
+
+fn push_csv_field(out: &mut String, value: &str) {
+    let guarded = needs_formula_guard(value);
+    let needs_quote = value.contains([',', '"', '\n', '\r']);
+    if needs_quote {
+        out.push('"');
+    }
+    if guarded {
+        out.push('\'');
+    }
+    if needs_quote {
+        for ch in value.chars() {
+            if ch == '"' {
+                out.push('"');
+            }
+            out.push(ch);
+        }
+        out.push('"');
+    } else {
+        out.push_str(value);
+    }
+}
+
+/// Encodes `data` as an RFC 4180 UTF-8 CSV string using a single pre-sized buffer.
 pub fn to_csv(data: &ExportData) -> String {
-    let mut out = data.headers.iter().map(|h| csv_field(h)).collect::<Vec<_>>().join(",");
+    let estimated_cols = data.headers.len().max(1);
+    let mut out = String::with_capacity((data.rows.len() + 1) * estimated_cols * 12);
+    for (idx, h) in data.headers.iter().enumerate() {
+        if idx > 0 {
+            out.push(',');
+        }
+        push_csv_field(&mut out, h);
+    }
     out.push('\n');
     for row in &data.rows {
-        out.push_str(&row.iter().map(|cell| csv_field(cell)).collect::<Vec<_>>().join(","));
+        for (idx, cell) in row.iter().enumerate() {
+            if idx > 0 {
+                out.push(',');
+            }
+            push_csv_field(&mut out, cell);
+        }
         out.push('\n');
     }
     out
