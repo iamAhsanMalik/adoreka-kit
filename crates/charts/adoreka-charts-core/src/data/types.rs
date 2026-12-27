@@ -3,7 +3,7 @@
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
 
-use super::YAxisSide;
+use super::{SeriesKind, YAxisSide};
 
 /// Single labeled numeric data point.
 #[derive(Debug, Clone, PartialEq)]
@@ -44,12 +44,15 @@ pub struct ChartSeries {
     /// Configured `y_axis` value (y axis).
     #[cfg_attr(feature = "serde", serde(default))]
     pub y_axis: YAxisSide,
+    /// Optional per-series mark override for composed Cartesian charts.
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub kind: Option<SeriesKind>,
 }
 
 impl ChartSeries {
     /// Returns or computes `new`.
     pub fn new(name: impl Into<String>, points: Vec<DataPoint>) -> Self {
-        Self { name: name.into(), points, color: None, y_axis: YAxisSide::Left }
+        Self { name: name.into(), points, color: None, y_axis: YAxisSide::Left, kind: None }
     }
 
     /// Returns or computes `with_color`.
@@ -63,6 +66,13 @@ impl ChartSeries {
     #[must_use]
     pub fn with_y_axis(mut self, side: YAxisSide) -> Self {
         self.y_axis = side;
+        self
+    }
+
+    /// Overrides the chart-level geometry kind for this individual series.
+    #[must_use]
+    pub const fn with_kind(mut self, kind: SeriesKind) -> Self {
+        self.kind = Some(kind);
         self
     }
 }

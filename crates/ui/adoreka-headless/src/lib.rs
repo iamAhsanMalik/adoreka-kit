@@ -15,11 +15,12 @@ pub mod primitives;
 pub use adoreka_attributes;
 pub use aliases::*;
 pub use core::{
-    AnimatedOpen, ContentAlign, ContentSide, Controlled, ImageLoadStatus, Orientation, aria_bool,
-    clamp_point_to_viewport, copy_text_to_clipboard, data_flag, merge_attributes,
-    roving_next_index, use_animated_open, use_controlled, use_effect_with_cleanup, use_focus_trap,
-    use_global_escape_listener, use_global_keydown_listener, use_global_shortcut, use_id_or,
-    use_outside_dismiss, use_outside_scroll_lock, use_unique_id,
+    AnimatedOpen, ContentAlign, ContentSide, Controlled, FloatingOptions, FloatingPlacement,
+    ImageLoadStatus, Orientation, Rect, aria_bool, clamp_point_to_viewport,
+    compute_floating_position, copy_text_to_clipboard, data_flag, merge_attributes,
+    roving_next_index, use_animated_open, use_controlled, use_effect_with_cleanup, use_floating,
+    use_focus_trap, use_global_escape_listener, use_global_keydown_listener, use_global_shortcut,
+    use_id_or, use_outside_dismiss, use_outside_scroll_lock, use_unique_id,
 };
 
 pub use primitives::{

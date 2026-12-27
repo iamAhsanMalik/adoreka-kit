@@ -249,6 +249,8 @@ pub(super) fn prepare_cartesian<'a>(
     };
     let plot_w = (w - pad_l - pad_r).max(40.0);
 
+    let has_bar_series = visible.iter().any(|s| s.kind == Some(crate::data::SeriesKind::Bar));
+    let pad_for_bars = is_bar || has_bar_series;
     let (x_scale, bar_slot_w) = build_x_scale_and_slot(
         continuous_x_kind,
         sorted_x.as_deref(),
@@ -256,8 +258,8 @@ pub(super) fn prepare_cartesian<'a>(
         n,
         pad_l,
         plot_w,
-        is_bar,
-        is_bar,
+        pad_for_bars,
+        pad_for_bars,
     );
 
     Some(PreparedCartesian {

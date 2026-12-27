@@ -13,6 +13,7 @@ pub(super) struct CanvasInputState {
     pub(super) ctx: ChartContext,
     pub(super) surface_rect: Signal<Option<(f64, f64, f64, f64)>>,
     pub(super) brush_anchor: Signal<Option<(f64, usize)>>,
+    pub(super) pan_anchor: Signal<Option<(f64, usize, usize)>>,
     pub(super) did_brush_drag: Signal<bool>,
 }
 
@@ -121,6 +122,27 @@ pub(super) fn handle_keydown(evt: &KeyboardEvent, mut st: CanvasInputState) {
     }
 }
 
+pub(super) fn handle_wheel(evt: &WheelEvent, mut st: CanvasInputState) {
+    let mods = evt.modifiers();
+    if !*st.ctx.brush_enabled.peek() || !(mods.ctrl() || mods.meta()) {
+        return;
+    }
+    let sc = Rc::clone(&st.ctx.scene.peek());
+    if !matches!(sc.hit_mode, HitMode::CartesianX | HitMode::Cartesian2D) {
+        return;
+    }
+    let dy = evt.delta().strip_units().y;
+    if !dy.is_finite() || dy.abs() < f64::EPSILON {
+        return;
+    }
+    evt.prevent_default();
+    let coords = evt.element_coordinates();
+    let tf = ViewBoxTransform::from_rect(*st.surface_rect.peek(), sc.width, sc.height);
+    let (vx, _) = tf.element_to_viewbox(coords.x, coords.y);
+    let ratio = ((vx - sc.plot_box.x) / sc.plot_box.w.max(1.0)).clamp(0.0, 1.0);
+    st.ctx.zoom_brush_around(ratio, dy < 0.0);
+}
+
 pub(super) fn handle_pointer_down(evt: &PointerEvent, mut st: CanvasInputState) {
     if evt.trigger_button().is_some_and(|b| b != dioxus::html::input_data::MouseButton::Primary) {
         return;
@@ -130,6 +152,13 @@ pub(super) fn handle_pointer_down(evt: &PointerEvent, mut st: CanvasInputState) 
     let tf = ViewBoxTransform::from_rect(*st.surface_rect.peek(), sc.width, sc.height);
     let (vx, vy) = tf.element_to_viewbox(coords.x, coords.y);
     st.did_brush_drag.set(false);
+    if *st.ctx.brush_enabled.peek()
+        && evt.modifiers().shift()
+        && let Some((lo, hi)) = *st.ctx.brush_range.peek()
+    {
+        st.pan_anchor.set(Some((vx, lo, hi)));
+        return;
+    }
     if *st.ctx.brush_enabled.peek()
         && matches!(sc.hit_mode, HitMode::CartesianX | HitMode::Cartesian2D)
         && let Some(idx) = hit_test_scene_index(&sc, vx, vy)
@@ -155,6 +184,25 @@ pub(super) fn handle_pointer_move(evt: &PointerEvent, mut st: CanvasInputState) 
     let coords = evt.element_coordinates();
     let tf = ViewBoxTransform::from_rect(*st.surface_rect.peek(), sc.width, sc.height);
     let (vx, vy) = tf.element_to_viewbox(coords.x, coords.y);
+
+    if let Some((start_vx, start_lo, start_hi)) = *st.pan_anchor.peek() {
+        let span = start_hi.saturating_sub(start_lo).max(1) as f64;
+        let px_per_bucket = (sc.plot_box.w / span).max(1.0);
+        let delta = -((vx - start_vx) / px_per_bucket).round() as isize;
+        let total = st.ctx.raw_dataset_len();
+        if total >= 2 {
+            let max_idx = total - 1;
+            let span_u = start_hi.saturating_sub(start_lo);
+            let max_lo = max_idx.saturating_sub(span_u);
+            let new_lo = start_lo.saturating_add_signed(delta).min(max_lo);
+            let next = (new_lo, new_lo + span_u);
+            if *st.ctx.brush_range.peek() != Some(next) {
+                st.did_brush_drag.set(true);
+                st.ctx.set_brush_range_raw(Some(next));
+            }
+        }
+        return;
+    }
 
     if let Some((start_vx, _)) = *st.brush_anchor.peek() {
         let clamped_vx = vx.clamp(sc.plot_box.x, sc.plot_box.x + sc.plot_box.w);
@@ -198,6 +246,10 @@ pub(super) fn handle_pointer_move(evt: &PointerEvent, mut st: CanvasInputState) 
 }
 
 pub(super) fn handle_pointer_up(evt: &PointerEvent, mut st: CanvasInputState) {
+    if st.pan_anchor.peek().is_some() {
+        st.pan_anchor.set(None);
+        return;
+    }
     let anchor = *st.brush_anchor.peek();
     if let Some((start_vx, start_idx)) = anchor {
         st.brush_anchor.set(None);

@@ -9,6 +9,7 @@ mod animation;
 use std::collections::HashMap;
 use std::rc::Rc;
 
+use adoreka_charts_core::RendererMode;
 use adoreka_charts_core::world_map::{
     ChoroplethScale, CountryLabelConfig, MapCamera, MapMarker, MapProjection, MapRoute, MapTheme,
     PinnedCountryCallout, WorldMapConfig, build_world_map_scene_full,
@@ -30,6 +31,10 @@ pub fn Root(
     #[props(default)] initial_projection: MapProjection,
     #[props(default)] initial_camera: MapCamera,
     #[props(default)] initial_theme: MapTheme,
+    /// Rendering backend (`RendererMode::Svg` default; `Canvas` uses HTML5 `Canvas2D` on `wasm32`
+    /// and falls back to SVG on SSR/native/Blitz).
+    #[props(default = RendererMode::Svg)]
+    renderer: ReadSignal<RendererMode>,
     /// Optional controlled projection signal (captured at mount; switching `Some`/`None`
     /// after mount is ignored).
     #[props(default)]
@@ -169,6 +174,7 @@ pub fn Root(
     use_context_provider(|| WorldMapContext {
         surface_id: surface_id.into(),
         projection: proj_sig,
+        renderer,
         theme: theme_sig,
         camera: cam_sig,
         show_country_on_hover: hover_enabled,

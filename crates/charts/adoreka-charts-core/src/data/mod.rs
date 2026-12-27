@@ -87,6 +87,34 @@ impl ChartKind {
     }
 }
 
+/// Per-series mark override enabling composed multi-geometry Cartesian charts
+/// (e.g. `Bar` + `Line` + `Scatter` sharing one coordinate frame and optional dual Y-axis).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[non_exhaustive]
+pub enum SeriesKind {
+    /// Connected line stroke.
+    Line,
+    /// Gradient-filled area band with top line stroke.
+    Area,
+    /// Vertical column bar anchored at zero / baseline.
+    Bar,
+    /// Discrete scatter marker dots.
+    Scatter,
+}
+
+impl SeriesKind {
+    /// Stable kebab-case identifier.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Line => "line",
+            Self::Area => "area",
+            Self::Bar => "bar",
+            Self::Scatter => "scatter",
+        }
+    }
+}
+
 /// Visual rendering style for [`ChartKind::Candlestick`] charts.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]

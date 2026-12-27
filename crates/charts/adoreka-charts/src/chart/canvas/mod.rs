@@ -54,19 +54,23 @@ pub fn Canvas(
     let surface_rect = use_signal(|| None::<(f64, f64, f64, f64)>);
     let mut mounted_surface = use_signal(|| None::<Rc<MountedData>>);
     let mut brush_anchor = use_signal(|| None::<(f64, usize)>);
+    let mut pan_anchor = use_signal(|| None::<(f64, usize, usize)>);
     let mut did_brush_drag = use_signal(|| false);
 
     #[cfg(all(target_arch = "wasm32", feature = "canvas"))]
     let canvas_handles = render_effect::use_canvas_render_effect(ctx);
 
-    let input = events::CanvasInputState { ctx, surface_rect, brush_anchor, did_brush_drag };
+    let input =
+        events::CanvasInputState { ctx, surface_rect, brush_anchor, pan_anchor, did_brush_drag };
     let on_key_down = move |evt: KeyboardEvent| events::handle_keydown(&evt, input);
+    let on_wheel = move |evt: WheelEvent| events::handle_wheel(&evt, input);
     let on_pointer_down = move |evt: PointerEvent| events::handle_pointer_down(&evt, input);
     let on_pointer_move = move |evt: PointerEvent| events::handle_pointer_move(&evt, input);
     let on_pointer_up = move |evt: PointerEvent| events::handle_pointer_up(&evt, input);
     let on_click = move |evt: MouseEvent| events::handle_click(&evt, input);
     let on_pointer_leave = move |_| {
         brush_anchor.set(None);
+        pan_anchor.set(None);
         did_brush_drag.set(false);
         let mut c = ctx;
         if c.brush_preview.peek().is_some() {
@@ -149,6 +153,7 @@ pub fn Canvas(
                     onclick: on_click,
                     ondoubleclick: on_double_click,
                     onpointerleave: on_pointer_leave,
+                    onwheel: on_wheel,
                     onkeydown: on_key_down,
                 }
                 svg {
@@ -190,6 +195,7 @@ pub fn Canvas(
                     onclick: on_click,
                     ondoubleclick: on_double_click,
                     onpointerleave: on_pointer_leave,
+                    onwheel: on_wheel,
                     onkeydown: on_key_down,
 
                     SvgSceneLayer {

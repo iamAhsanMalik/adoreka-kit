@@ -2,6 +2,8 @@
 //! delegated SVG hit-testing, keyboard navigation, and an isolated accessibility summary table.
 
 mod callouts;
+#[cfg(target_arch = "wasm32")]
+mod canvas2d;
 mod hit_test;
 mod keyboard;
 mod layers;
@@ -51,6 +53,10 @@ pub fn Canvas(
     let mut ctx = use_world_map();
     let scene = Rc::clone(&ctx.scene.read());
     let active_theme = *ctx.theme.read();
+    let is_canvas = ctx.active_renderer() == "canvas";
+    let cid = ctx.canvas_element_id();
+    #[cfg(target_arch = "wasm32")]
+    canvas2d::use_world_map_canvas_effect(ctx, is_canvas);
     let sid = ctx.surface_id.read().clone();
     let w = scene.width;
     let h = scene.height;
@@ -103,134 +109,178 @@ pub fn Canvas(
     let labels_layer = render_country_labels(&scene.country_labels);
     let callouts_layer = render_callouts(&scene.callouts, ctx, active_overlay_key);
 
+    let on_mounted = move |evt: MountedEvent| async move {
+        let data = evt.data();
+        mounted_svg.set(Some(data.clone()));
+        refresh_svg_rect(&data, svg_rect).await;
+    };
+    let on_enter = move |_| async move {
+        if let Some(data) = mounted_svg.peek().clone() {
+            refresh_svg_rect(&data, svg_rect).await;
+        }
+    };
+    let on_up = move |_| {
+        drag_anchor.set(None);
+        ctx.is_dragging.set(false);
+    };
+    let on_leave = move |_| {
+        drag_anchor.set(None);
+        active_overlay_key.set(None);
+        ctx.is_dragging.set(false);
+        ctx.clear_hover();
+    };
+    let on_click = move |evt: MouseEvent| {
+        let client = evt.client_coordinates();
+        let coords = evt.element_coordinates();
+        let click_sc = Rc::clone(&ctx.scene.peek());
+        let click_cam = *ctx.camera.peek();
+        async move {
+            pointer::handle_click_async(client, coords, click_sc, click_cam, &ptr).await;
+        }
+    };
+    let canvas_label = "Interactive 177-country geospatial world map. Drag or press Shift+arrow keys to rotate, use + and - keys (or Ctrl+scroll) to zoom, click or use arrow keys and Enter to inspect countries.";
+    let canvas_style = format!("display:block;width:100%;height:auto;aspect-ratio:{w} / {h};");
+
     rsx! {
         div {
             "data-world-map-canvas-wrap": "",
             style: "position:relative;",
             class: "{class}",
-            svg {
-                "data-world-map-canvas": "",
-                tabindex: "0",
-                role: "group",
-                "aria-roledescription": "interactive world map",
-                "aria-label": "Interactive 177-country geospatial world map. Drag or press Shift+arrow keys to rotate, use + and - keys (or Ctrl+scroll) to zoom, click or use arrow keys and Enter to inspect countries.",
-                "aria-describedby": described_by,
-                view_box: "{view_box}",
-                width: "{w}",
-                height: "{h}",
-                style: "display:block;width:100%;height:auto;",
-                onmounted: move |evt| async move {
-                    let data = evt.data();
-                    mounted_svg.set(Some(data.clone()));
-                    refresh_svg_rect(&data, svg_rect).await;
-                },
-                onpointerenter: move |_| async move {
-                    if let Some(data) = mounted_svg.peek().clone() {
-                        refresh_svg_rect(&data, svg_rect).await;
-                    }
-                },
-                onkeydown: move |evt| handle_map_keydown(&evt, ctx, active_pin_idx),
-                onwheel: move |evt| pointer::handle_wheel(&evt, ptr, &wheel_rect_in_flight),
-                oncontextmenu: move |evt| pointer::handle_context_menu(&evt, &ptr),
-                onpointerdown: move |evt| pointer::handle_pointer_down(&evt, ptr),
-                onpointermove: move |evt| pointer::handle_pointer_move(&evt, ptr),
-                onpointerup: move |_| {
-                    drag_anchor.set(None);
-                    ctx.is_dragging.set(false);
-                },
-                onpointercancel: move |_| {
-                    drag_anchor.set(None);
-                    ctx.is_dragging.set(false);
-                },
-                onpointerleave: move |_| {
-                    drag_anchor.set(None);
-                    active_overlay_key.set(None);
-                    ctx.is_dragging.set(false);
-                    ctx.clear_hover();
-                },
-                onclick: move |evt| {
-                    let client = evt.client_coordinates();
-                    let coords = evt.element_coordinates();
-                    let click_sc = Rc::clone(&ctx.scene.peek());
-                    let click_cam = *ctx.camera.peek();
-                    async move {
-                        pointer::handle_click_async(client, coords, click_sc, click_cam, &ptr).await;
-                    }
-                },
-
-                defs {
-                    radialGradient {
-                        id: "{ocean_grad_id}",
-                        cx: "40%",
-                        cy: "36%",
-                        r: "68%",
-                        stop { offset: "0%", stop_color: "{ocean_inner}" }
-                        stop { offset: "100%", stop_color: "{ocean_outer}" }
-                    }
-                    radialGradient {
-                        id: "{atmo_grad_id}",
-                        cx: "50%",
-                        cy: "50%",
-                        r: "50%",
-                        stop { offset: "86%", stop_color: "#38bdf8", stop_opacity: "0" }
-                        stop { offset: "100%", stop_color: "#60a5fa", stop_opacity: "0.26" }
-                    }
-                    if needs_anim_css {
-                        style { "{anim_css}" }
+            if is_canvas {
+                canvas {
+                    id: "{cid}",
+                    "data-world-map-canvas": "",
+                    "data-renderer": "canvas",
+                    tabindex: "0",
+                    role: "group",
+                    "aria-roledescription": "interactive world map",
+                    "aria-label": "{canvas_label}",
+                    "aria-describedby": described_by.clone(),
+                    style: "{canvas_style}",
+                    onmounted: on_mounted,
+                    onpointerenter: on_enter,
+                    onkeydown: move |evt| handle_map_keydown(&evt, ctx, active_pin_idx),
+                    onwheel: move |evt| pointer::handle_wheel(&evt, ptr, &wheel_rect_in_flight),
+                    oncontextmenu: move |evt| pointer::handle_context_menu(&evt, &ptr),
+                    onpointerdown: move |evt| pointer::handle_pointer_down(&evt, ptr),
+                    onpointermove: move |evt| pointer::handle_pointer_move(&evt, ptr),
+                    onpointerup: on_up,
+                    onpointercancel: on_up,
+                    onpointerleave: on_leave,
+                    onclick: on_click,
+                }
+                svg {
+                    "data-world-map-overlay-svg": "",
+                    "aria-hidden": "true",
+                    view_box: "{view_box}",
+                    width: "{w}",
+                    height: "{h}",
+                    style: "position:absolute;inset:0;width:100%;height:100%;pointer-events:none;",
+                    WorldMapSelectionOverlay { show_callout: show_selection_callout }
+                    {callouts_layer}
+                    if let Some(annotations) = children {
+                        {annotations}
                     }
                 }
+            } else {
+                svg {
+                    "data-world-map-canvas": "",
+                    "data-renderer": "svg",
+                    tabindex: "0",
+                    role: "group",
+                    "aria-roledescription": "interactive world map",
+                    "aria-label": "{canvas_label}",
+                    "aria-describedby": described_by,
+                    view_box: "{view_box}",
+                    width: "{w}",
+                    height: "{h}",
+                    style: "display:block;width:100%;height:auto;",
+                    onmounted: on_mounted,
+                    onpointerenter: on_enter,
+                    onkeydown: move |evt| handle_map_keydown(&evt, ctx, active_pin_idx),
+                    onwheel: move |evt| pointer::handle_wheel(&evt, ptr, &wheel_rect_in_flight),
+                    oncontextmenu: move |evt| pointer::handle_context_menu(&evt, &ptr),
+                    onpointerdown: move |evt| pointer::handle_pointer_down(&evt, ptr),
+                    onpointermove: move |evt| pointer::handle_pointer_move(&evt, ptr),
+                    onpointerup: on_up,
+                    onpointercancel: on_up,
+                    onpointerleave: on_leave,
+                    onclick: on_click,
 
-                if scene.projection == MapProjection::Globe {
-                    circle {
-                        cx: "{w * 0.5}",
-                        cy: "{h * 0.5}",
-                        r: "{scene.globe_radius + 4.0}",
-                        fill: "{atmo_grad_url}",
-                        "aria-hidden": "true",
-                    }
-                    circle {
-                        cx: "{w * 0.5}",
-                        cy: "{h * 0.5}",
-                        r: "{scene.globe_radius}",
-                        fill: "{ocean_grad_url}",
-                        stroke: "rgba(96, 165, 250, 0.35)",
-                        stroke_width: "1.4",
-                    }
-                } else {
-                    rect {
-                        x: "0",
-                        y: "0",
-                        width: "{w}",
-                        height: "{h}",
-                        rx: "10",
-                        fill: "{ocean_grad_url}",
-                        stroke: "var(--dx-map-border, #3f3f46)",
-                        stroke_width: "1",
-                    }
-                }
-
-                g { "data-world-map-graticule": "", "aria-hidden": "true",
-                    for (gi, d) in scene.graticule.iter().enumerate() {
-                        path {
-                            key: "grat-{gi}",
-                            d: "{d}",
-                            fill: "none",
-                            stroke: "var(--dx-map-border, #3f3f46)",
-                            stroke_width: "0.55",
-                            stroke_opacity: "0.24",
+                    defs {
+                        radialGradient {
+                            id: "{ocean_grad_id}",
+                            cx: "40%",
+                            cy: "36%",
+                            r: "68%",
+                            stop { offset: "0%", stop_color: "{ocean_inner}" }
+                            stop { offset: "100%", stop_color: "{ocean_outer}" }
+                        }
+                        radialGradient {
+                            id: "{atmo_grad_id}",
+                            cx: "50%",
+                            cy: "50%",
+                            r: "50%",
+                            stop { offset: "86%", stop_color: "#38bdf8", stop_opacity: "0" }
+                            stop { offset: "100%", stop_color: "#60a5fa", stop_opacity: "0.26" }
+                        }
+                        if needs_anim_css {
+                            style { "{anim_css}" }
                         }
                     }
-                }
 
-                {countries_layer}
-                WorldMapSelectionOverlay { show_callout: show_selection_callout }
-                {routes_layer}
-                {markers_layer}
-                {labels_layer}
-                {callouts_layer}
+                    if scene.projection == MapProjection::Globe {
+                        circle {
+                            cx: "{w * 0.5}",
+                            cy: "{h * 0.5}",
+                            r: "{scene.globe_radius + 4.0}",
+                            fill: "{atmo_grad_url}",
+                            "aria-hidden": "true",
+                        }
+                        circle {
+                            cx: "{w * 0.5}",
+                            cy: "{h * 0.5}",
+                            r: "{scene.globe_radius}",
+                            fill: "{ocean_grad_url}",
+                            stroke: "rgba(96, 165, 250, 0.35)",
+                            stroke_width: "1.4",
+                        }
+                    } else {
+                        rect {
+                            x: "0",
+                            y: "0",
+                            width: "{w}",
+                            height: "{h}",
+                            rx: "10",
+                            fill: "{ocean_grad_url}",
+                            stroke: "var(--dx-map-border, #3f3f46)",
+                            stroke_width: "1",
+                        }
+                    }
 
-                if let Some(annotations) = children {
-                    {annotations}
+                    g { "data-world-map-graticule": "", "aria-hidden": "true",
+                        for (gi, d) in scene.graticule.iter().enumerate() {
+                            path {
+                                key: "grat-{gi}",
+                                d: "{d}",
+                                fill: "none",
+                                stroke: "var(--dx-map-border, #3f3f46)",
+                                stroke_width: "0.55",
+                                stroke_opacity: "0.24",
+                            }
+                        }
+                    }
+
+                    {countries_layer}
+                    WorldMapSelectionOverlay { show_callout: show_selection_callout }
+                    {routes_layer}
+                    {markers_layer}
+                    {labels_layer}
+                    {callouts_layer}
+
+                    if let Some(annotations) = children {
+                        {annotations}
+                    }
                 }
             }
 

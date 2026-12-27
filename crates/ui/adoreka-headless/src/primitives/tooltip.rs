@@ -2,12 +2,16 @@
 
 use dioxus::prelude::*;
 
-use crate::core::{ContentAlign, ContentSide, use_controlled, use_escape_layer, use_unique_id};
+use crate::core::{
+    ContentAlign, ContentSide, FloatingOptions, use_controlled, use_escape_layer, use_floating,
+    use_unique_id,
+};
 
 #[derive(Clone, Copy)]
 struct TooltipCtx {
     open: Memo<bool>,
     set_open: Callback<bool>,
+    trigger_id: Signal<String>,
     popup_id: Signal<String>,
     trigger_hovered: Signal<bool>,
     popup_hovered: Signal<bool>,
@@ -46,6 +50,7 @@ pub struct RootProps {
 #[component]
 pub fn Root(props: RootProps) -> Element {
     let (open, set_open) = use_controlled(props.open, props.default_open, props.on_open_change);
+    let trigger_id = use_unique_id();
     let popup_id = use_unique_id();
     let trigger_hovered = use_signal(|| false);
     let popup_hovered = use_signal(|| false);
@@ -54,6 +59,7 @@ pub fn Root(props: RootProps) -> Element {
     use_context_provider(|| TooltipCtx {
         open,
         set_open,
+        trigger_id,
         popup_id,
         trigger_hovered,
         popup_hovered,
@@ -86,10 +92,12 @@ pub struct TriggerProps {
 pub fn Trigger(props: TriggerProps) -> Element {
     let mut ctx = use_context::<TooltipCtx>();
     let is_open = (ctx.open)();
+    let tid = ctx.trigger_id.read().clone();
     let pid = ctx.popup_id.read().clone();
 
     rsx! {
         button {
+            id: "{tid}",
             r#type: "button",
             aria_describedby: if is_open { Some(pid) },
             "data-slot": "tooltip-trigger",
@@ -124,6 +132,12 @@ pub struct PopupProps {
     /// Alignment along the trigger axis.
     #[props(default)]
     pub align: ContentAlign,
+    /// Offset gap between trigger and tooltip in pixels.
+    #[props(default = 6.0)]
+    pub side_offset: f64,
+    /// Automatically flip/shift within the viewport using `use_floating` on `wasm32`.
+    #[props(default = true)]
+    pub auto_position: bool,
     /// Additional HTML attributes.
     #[props(extends = GlobalAttributes)]
     pub attributes: Vec<Attribute>,
@@ -135,6 +149,17 @@ pub struct PopupProps {
 #[component]
 pub fn Popup(props: PopupProps) -> Element {
     let mut ctx = use_context::<TooltipCtx>();
+    let floating = use_floating(
+        ctx.open,
+        ctx.trigger_id,
+        ctx.popup_id,
+        FloatingOptions {
+            side: props.side,
+            align: props.align,
+            side_offset: props.side_offset,
+            ..FloatingOptions::default()
+        },
+    );
     use_escape_layer(ctx.open, move || {
         ctx.trigger_hovered.set(false);
         ctx.popup_hovered.set(false);
@@ -148,6 +173,11 @@ pub fn Popup(props: PopupProps) -> Element {
         return rsx! {};
     }
     let pid = ctx.popup_id.read().clone();
+    let placement = if props.auto_position { floating.read().clone() } else { None };
+    let (side_attr, align_attr, style_attr) = match placement {
+        Some(pos) => (pos.side.as_str(), pos.align.as_str(), Some(pos.style)),
+        None => (props.side.as_str(), props.align.as_str(), None),
+    };
 
     rsx! {
         div {
@@ -155,8 +185,9 @@ pub fn Popup(props: PopupProps) -> Element {
             role: "tooltip",
             "data-slot": "tooltip-popup",
             "data-state": "open",
-            "data-side": props.side.as_str(),
-            "data-align": props.align.as_str(),
+            "data-side": side_attr,
+            "data-align": align_attr,
+            style: style_attr,
             onpointerenter: move |_| {
                 ctx.popup_hovered.set(true);
                 ctx.sync_open();

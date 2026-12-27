@@ -9,6 +9,7 @@
 //! - `cartesian/lines.rs`: Line, Area, `StackedArea`, `StackedAreaExpanded`, Scatter, and Sparkline.
 
 mod bars;
+mod composed;
 mod horizontal;
 mod lines;
 mod prepare;
@@ -170,7 +171,10 @@ pub(crate) fn build_cartesian_scene<'a>(
             | crate::data::ChartKind::DivergingBar
             | crate::data::ChartKind::Waterfall
     );
-    if is_bar {
+    let has_composed_override = ctx.visible.iter().any(|s| s.kind.is_some());
+    if has_composed_override && !is_stacked_or_waterfall && !ctx.is_spark {
+        composed::render_composed(&ctx, &mut ops, &mut gradients, &mut hit_buckets);
+    } else if is_bar {
         bars::render_bars(&ctx, &mut ops, &mut hit_buckets);
     } else {
         lines::render_lines_areas_scatter(&ctx, &mut ops, &mut gradients, &mut hit_buckets);

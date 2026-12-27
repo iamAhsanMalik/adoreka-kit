@@ -11,11 +11,87 @@ use dioxus::prelude::*;
 use crate::chart::canvas2d::export_scene_rc_to_png_data_url;
 
 use super::ChartContext;
+use super::brush_math::{compute_pan_range, compute_zoom_range};
 use super::types::{
     BrushAnchorState, ChartBrushEvent, ChartHoverEvent, HoverBucketState, HoverState,
 };
 
 impl ChartContext {
+    /// Returns the raw point/bucket count of the primary active dataset.
+    #[must_use]
+    pub fn raw_dataset_len(&self) -> usize {
+        if *self.kind.peek() == ChartKind::Candlestick {
+            return self.candles.peek().len();
+        }
+        let num = self.numeric_series.peek();
+        if !num.is_empty() {
+            return num.iter().map(adoreka_charts_core::NumericSeries::len).max().unwrap_or(0);
+        }
+        let cat = self.categorical_series.peek();
+        if !cat.is_empty() {
+            return cat.iter().map(adoreka_charts_core::CategoricalSeries::len).max().unwrap_or(0);
+        }
+        self.series.peek().iter().map(|s| s.points.len()).max().unwrap_or(0)
+    }
+
+    /// Sets an explicit inclusive raw-dataset brush window `(lo, hi)` and emits `on_brush`.
+    pub fn set_brush_range_raw(&mut self, next: Option<(usize, usize)>) {
+        let Some((lo, hi)) = next else {
+            self.reset_zoom();
+            return;
+        };
+        let total = self.raw_dataset_len();
+        if total < 2 {
+            return;
+        }
+        let max_idx = total - 1;
+        let lo = lo.min(max_idx);
+        let hi = hi.min(max_idx);
+        let clamped = if lo <= hi { (lo, hi) } else { (hi, lo) };
+        if clamped.0 == 0 && clamped.1 >= max_idx {
+            self.reset_zoom();
+            return;
+        }
+        if *self.brush_range.peek() == Some(clamped) {
+            return;
+        }
+        self.clear_selection();
+        self.set_hover(None);
+        self.brush_anchor.set(BrushAnchorState::PendingCapture);
+        self.last_applied_brush.set(Some(clamped));
+        self.brush_range.set(Some(clamped));
+        if let Some(cb) = self.on_brush {
+            cb.call(ChartBrushEvent { range: Some(clamped), start_label: None, end_label: None });
+        }
+    }
+
+    /// Zooms the active brush window in or out around `anchor_ratio` (`0.0..=1.0`).
+    pub fn zoom_brush_around(&mut self, anchor_ratio: f64, zoom_in: bool) {
+        if !*self.brush_enabled.peek() {
+            return;
+        }
+        let total = self.raw_dataset_len();
+        if total < 4 {
+            return;
+        }
+        let next = compute_zoom_range(*self.brush_range.peek(), total, anchor_ratio, zoom_in);
+        self.set_brush_range_raw(next);
+    }
+
+    /// Pans an active zoomed brush window horizontally by `delta_buckets`.
+    pub fn pan_brush_by(&mut self, delta_buckets: isize) {
+        if !*self.brush_enabled.peek() || delta_buckets == 0 {
+            return;
+        }
+        let Some(cur) = *self.brush_range.peek() else {
+            return;
+        };
+        let next = compute_pan_range(cur, self.raw_dataset_len(), delta_buckets);
+        if next != cur {
+            self.set_brush_range_raw(Some(next));
+        }
+    }
+
     /// Applies a brushed sub-window `(sub_lo, sub_hi)` relative to the currently visible buckets,
     /// mapping through `SceneIr::source_range_for` so zooming into LTTB/OHLC-downsampled charts
     /// slices the raw dataset for full-resolution detail.
