@@ -78,15 +78,17 @@ pub fn ChoiceCards(
     #[props(extends = GlobalAttributes)]
     attributes: Vec<Attribute>,
 ) -> Element {
-    let disabled_flags: Vec<bool> = options.iter().map(|opt| disabled || opt.disabled).collect();
     let active_idx = options.iter().position(|opt| opt.value == value).unwrap_or(0);
     let values: Vec<String> = options.iter().map(|opt| opt.value.clone()).collect();
     let roving: RovingState = use_roving_state(active_idx);
     let item_ids: Vec<String> = (0..options.len()).map(|i| roving.item_id(i)).collect();
-    for (idx, id) in item_ids.iter().enumerate() {
-        roving.register(idx, id.clone(), disabled_flags[idx]);
-    }
-    let roving_base_ids = item_ids.clone();
+    let entries: Vec<(String, bool)> = options
+        .iter()
+        .zip(item_ids.iter())
+        .map(|(opt, id)| (id.clone(), disabled || opt.disabled))
+        .collect();
+    roving.sync_items(entries);
+    let roving_base_ids = item_ids;
 
     rsx! {
         div {
@@ -126,7 +128,7 @@ pub fn ChoiceCards(
                     let selected = opt.value == value;
                     let is_disabled = disabled || opt.disabled;
                     let opt_value = opt.value.clone();
-                    let btn_id = roving_base_ids[idx].clone();
+                    let btn_id = roving_base_ids.get(idx).cloned().unwrap_or_default();
                     let tab_index = if idx == active_idx && !is_disabled { 0 } else { -1 };
                     rsx! {
                         button {

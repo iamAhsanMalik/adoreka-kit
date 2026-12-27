@@ -119,9 +119,11 @@ pub fn CommandPaletteFrame(
     let listbox_id = use_unique_id()();
     let dialog_id = use_unique_id();
     let mut open_sig = use_signal(|| open);
-    if *open_sig.peek() != open {
-        open_sig.set(open);
-    }
+    use_effect(use_reactive!(|(open,)| {
+        if *open_sig.peek() != open {
+            open_sig.set(open);
+        }
+    }));
     use_escape_layer(open_sig, move || {
         if open_sig()
             && let Some(handler) = on_close

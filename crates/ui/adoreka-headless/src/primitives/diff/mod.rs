@@ -1,8 +1,12 @@
 //! Pure-Rust line diff computation and accessible diff viewer primitives.
 
+mod algorithm;
+
 use dioxus::prelude::*;
 
 use crate::core::use_controlled;
+
+pub use algorithm::{DiffLine, DiffLineKind, compute_line_diff};
 
 /// Display mode for diff rendering.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -22,122 +26,6 @@ impl DiffMode {
             Self::Split => "split",
         }
     }
-}
-
-/// Classification of a single diff line.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum DiffLineKind {
-    /// Unchanged context line.
-    Context,
-    /// Line present only in the modified text.
-    Added,
-    /// Line removed from the original text.
-    Removed,
-}
-
-impl DiffLineKind {
-    /// Returns the `data-kind` token.
-    pub const fn as_str(&self) -> &'static str {
-        match self {
-            Self::Context => "context",
-            Self::Added => "added",
-            Self::Removed => "removed",
-        }
-    }
-
-    /// Returns the printable unified diff marker (`' '`, `'+'`, `'-'`).
-    pub const fn prefix(&self) -> char {
-        match self {
-            Self::Context => ' ',
-            Self::Added => '+',
-            Self::Removed => '-',
-        }
-    }
-
-    /// Returns the screen-reader prefix description for changed lines.
-    pub const fn aria_prefix(&self) -> Option<&'static str> {
-        match self {
-            Self::Context => None,
-            Self::Added => Some("Added"),
-            Self::Removed => Some("Removed"),
-        }
-    }
-}
-
-/// Single output row emitted by [`compute_line_diff`].
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct DiffLine {
-    /// Change classification.
-    pub kind: DiffLineKind,
-    /// One-based line number in original text, if present.
-    pub old_line: Option<usize>,
-    /// One-based line number in modified text, if present.
-    pub new_line: Option<usize>,
-    /// Line contents without trailing newline.
-    pub text: String,
-}
-
-/// Computes a deterministic line-by-line LCS diff between `original` and `modified`.
-pub fn compute_line_diff(original: &str, modified: &str) -> Vec<DiffLine> {
-    let a: Vec<&str> = original.lines().collect();
-    let b: Vec<&str> = modified.lines().collect();
-    let (n, m) = (a.len(), b.len());
-    let mut dp = vec![vec![0usize; m + 1]; n + 1];
-    for i in (0..n).rev() {
-        for j in (0..m).rev() {
-            dp[i][j] =
-                if a[i] == b[j] { dp[i + 1][j + 1] + 1 } else { dp[i + 1][j].max(dp[i][j + 1]) };
-        }
-    }
-    let (mut i, mut j) = (0usize, 0usize);
-    let mut out = Vec::with_capacity(n + m);
-    while i < n && j < m {
-        if a[i] == b[j] {
-            out.push(DiffLine {
-                kind: DiffLineKind::Context,
-                old_line: Some(i + 1),
-                new_line: Some(j + 1),
-                text: a[i].to_string(),
-            });
-            i += 1;
-            j += 1;
-        } else if dp[i + 1][j] >= dp[i][j + 1] {
-            out.push(DiffLine {
-                kind: DiffLineKind::Removed,
-                old_line: Some(i + 1),
-                new_line: None,
-                text: a[i].to_string(),
-            });
-            i += 1;
-        } else {
-            out.push(DiffLine {
-                kind: DiffLineKind::Added,
-                old_line: None,
-                new_line: Some(j + 1),
-                text: b[j].to_string(),
-            });
-            j += 1;
-        }
-    }
-    while i < n {
-        out.push(DiffLine {
-            kind: DiffLineKind::Removed,
-            old_line: Some(i + 1),
-            new_line: None,
-            text: a[i].to_string(),
-        });
-        i += 1;
-    }
-    while j < m {
-        out.push(DiffLine {
-            kind: DiffLineKind::Added,
-            old_line: None,
-            new_line: Some(j + 1),
-            text: b[j].to_string(),
-        });
-        j += 1;
-    }
-    out
 }
 
 #[derive(Clone, Copy)]

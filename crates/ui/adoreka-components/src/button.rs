@@ -1,6 +1,6 @@
 //! Styled `Button` and `IconButton` components built on semantic `--kit-*` tokens.
 
-use adoreka_headless::aria_bool;
+use adoreka_headless::{aria_bool, data_flag};
 use dioxus::prelude::*;
 
 /// Visual emphasis variant emitted via `data-variant`.
@@ -60,7 +60,7 @@ impl ButtonSize {
     }
 }
 
-/// Accessible styled button defaulting to `type="button"` and merging consumer `class`.
+/// Accessible styled button defaulting to `type="button"` and forwarding `class` and `attributes`.
 #[component]
 pub fn Button(
     /// Visual emphasis variant.
@@ -116,7 +116,7 @@ pub fn Button(
             "data-slot": "button",
             "data-variant": variant.as_str(),
             "data-size": size.as_str(),
-            "data-loading": if loading { "true" } else { "false" },
+            "data-loading": data_flag(loading),
             aria_busy: aria_bool(loading),
             onclick: move |evt| {
                 if !is_disabled && let Some(handler) = onclick {
@@ -188,7 +188,7 @@ pub fn IconButton(
             "data-slot": "icon-button",
             "data-variant": variant.as_str(),
             "data-size": size.as_str(),
-            "data-loading": if loading { "true" } else { "false" },
+            "data-loading": data_flag(loading),
             aria_busy: aria_bool(loading),
             onclick: move |evt| {
                 if !is_disabled && let Some(handler) = onclick {

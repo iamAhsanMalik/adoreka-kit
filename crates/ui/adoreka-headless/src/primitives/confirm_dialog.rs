@@ -71,12 +71,14 @@ pub fn ConfirmDialog(
     let dialog_id = use_unique_id();
     let mut open_sig = use_signal(|| open);
     let mut loading_sig = use_signal(|| loading);
-    if *open_sig.peek() != open {
-        open_sig.set(open);
-    }
-    if *loading_sig.peek() != loading {
-        loading_sig.set(loading);
-    }
+    use_effect(use_reactive!(|(open, loading)| {
+        if *open_sig.peek() != open {
+            open_sig.set(open);
+        }
+        if *loading_sig.peek() != loading {
+            loading_sig.set(loading);
+        }
+    }));
     use_escape_layer(open_sig, move || {
         if open_sig()
             && !loading_sig()
