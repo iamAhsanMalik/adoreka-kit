@@ -91,6 +91,15 @@ pub fn Root(
     #[props(default)] y2_scale: ReadSignal<YScaleKind>,
     #[props(default)] y2_domain: ReadSignal<ScaleDomain>,
     #[props(default)] y2_formatter: ReadSignal<Option<ValueFormatter>>,
+    /// Optional title displayed below the X-axis.
+    #[props(default)]
+    x_axis_title: ReadSignal<Option<String>>,
+    /// Optional title displayed above the primary (left) Y-axis.
+    #[props(default)]
+    y_axis_title: ReadSignal<Option<String>>,
+    /// Optional title displayed above the secondary (right) Y-axis.
+    #[props(default)]
+    y2_axis_title: ReadSignal<Option<String>>,
     #[props(default)] reference_lines: ReadSignal<Vec<ReferenceLine>>,
     #[props(default)] reference_bands: ReadSignal<Vec<ReferenceBand>>,
     #[props(default = false)] join_by_label: ReadSignal<bool>,
@@ -160,7 +169,7 @@ pub fn Root(
         } else {
             *width.read()
         };
-        let cfg = SceneConfig::new(chart_kind)
+        let mut cfg = SceneConfig::new(chart_kind)
             .with_curve(*curve.read())
             .with_size(eff_w, *height.read())
             .with_show_grid(*show_grid.read())
@@ -192,6 +201,15 @@ pub fn Root(
             .with_candle_style(*candle_style.read())
             .with_candle_volumes(candle_volumes.read().clone())
             .with_waterfall_totals(waterfall_totals.read().iter().copied());
+        if let Some(t) = x_axis_title.read().clone() {
+            cfg = cfg.with_x_axis_title(t);
+        }
+        if let Some(t) = y_axis_title.read().clone() {
+            cfg = cfg.with_y_axis_title(t);
+        }
+        if let Some(t) = y2_axis_title.read().clone() {
+            cfg = cfg.with_y2_axis_title(t);
+        }
 
         let hidden = hidden_sig.read();
         if chart_kind == ChartKind::Candlestick {

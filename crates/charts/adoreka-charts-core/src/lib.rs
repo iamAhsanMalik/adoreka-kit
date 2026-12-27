@@ -40,12 +40,12 @@ pub use math::{
 };
 pub use scene::{
     ADAPTIVE_AUTO_THRESHOLD, BrushAnchor, HitBucket, HitMode, JoinDuplicatePolicy,
-    LinearGradientDef, Paint, PeakCallout, PlotBox, ReferenceBand, ReferenceLine, Scale,
-    ScaleDomain, SceneConfig, SceneIr, SceneOp, SceneStats, SceneWarning, TextAlign, TextKind,
-    TooltipAnalytics, TooltipRow, ValueFormatter, XScaleKind, YScaleKind, build_chart_scene,
-    build_chart_scene_data, build_chart_scene_numeric, capture_brush_anchor, compute_peak_callout,
-    compute_tooltip_analytics, format_compact_number, format_timestamp_ms, hit_test_scene,
-    hit_test_scene_index, log_ticks, parse_timestamp_ms, resolve_brush_anchor,
+    LinearGradientDef, Paint, PeakCallout, PlotBox, ReferenceAxis, ReferenceBand, ReferenceLine,
+    Scale, ScaleDomain, SceneConfig, SceneIr, SceneOp, SceneStats, SceneWarning, TextAlign,
+    TextKind, TooltipAnalytics, TooltipRow, ValueFormatter, XScaleKind, YScaleKind,
+    build_chart_scene, build_chart_scene_data, build_chart_scene_numeric, capture_brush_anchor,
+    compute_peak_callout, compute_tooltip_analytics, format_compact_number, format_timestamp_ms,
+    hit_test_scene, hit_test_scene_index, log_ticks, parse_timestamp_ms, resolve_brush_anchor,
     resolve_brush_labels, should_use_canvas, time_ticks, to_csv_string, to_svg_string,
     to_svg_string_with_prefix,
 };

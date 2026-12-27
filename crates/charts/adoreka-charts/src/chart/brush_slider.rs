@@ -13,6 +13,9 @@ pub fn BrushSlider(
     #[props(default = true)] show_reset: bool,
 ) -> Element {
     let mut ctx = use_chart();
+    if !*ctx.brush_enabled.read() {
+        return rsx! {};
+    }
     let scene = ctx.scene.read();
     let total = ctx.raw_dataset_len();
     if total < 3 || !matches!(scene.hit_mode, HitMode::CartesianX | HitMode::Cartesian2D) {
@@ -21,6 +24,8 @@ pub fn BrushSlider(
     let max_idx = total - 1;
     let active = *ctx.brush_range.read();
     let (lo, hi) = active.map_or((0, max_idx), |(l, h)| (l.min(max_idx), h.min(max_idx)));
+    let start_valuetext = format!("Start index {} of {}", lo + 1, total);
+    let end_valuetext = format!("End index {} of {}", hi + 1, total);
     let denom = max_idx.max(1) as f64;
     let lo_pct = (lo as f64 / denom) * 100.0;
     let w_pct = ((hi.saturating_sub(lo)) as f64 / denom) * 100.0;
@@ -47,6 +52,7 @@ pub fn BrushSlider(
                     max: "{max_idx}",
                     value: "{lo}",
                     "aria-label": "Brush range start",
+                    "aria-valuetext": "{start_valuetext}",
                     style: "flex:1;min-width:90px;",
                     oninput: move |evt| {
                         if let Ok(next_lo) = evt.value().parse::<usize>() {
@@ -62,6 +68,7 @@ pub fn BrushSlider(
                     max: "{max_idx}",
                     value: "{hi}",
                     "aria-label": "Brush range end",
+                    "aria-valuetext": "{end_valuetext}",
                     style: "flex:1;min-width:90px;",
                     oninput: move |evt| {
                         if let Ok(next_hi) = evt.value().parse::<usize>() {

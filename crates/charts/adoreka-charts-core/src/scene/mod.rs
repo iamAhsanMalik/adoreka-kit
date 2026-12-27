@@ -45,7 +45,8 @@ pub use ir::{
     should_use_canvas,
 };
 pub use scale::{
-    ReferenceBand, ReferenceLine, Scale, ScaleDomain, XScaleKind, YScaleKind, log_ticks,
+    ReferenceAxis, ReferenceBand, ReferenceLine, Scale, ScaleDomain, XScaleKind, YScaleKind,
+    log_ticks,
 };
 #[cfg(any(feature = "cartesian", feature = "polar"))]
 use source::make_visible;

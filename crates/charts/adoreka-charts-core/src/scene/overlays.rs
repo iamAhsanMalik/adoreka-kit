@@ -5,11 +5,10 @@ use crate::data::YAxisSide;
 use crate::math::{nice_ticks, rect_path};
 
 use super::ir::{Paint, PlotBox, SceneOp, TextAlign, TextKind};
-use super::scale::{ReferenceBand, ReferenceLine, Scale, ScaleDomain, YScaleKind};
+use super::scale::{ReferenceAxis, ReferenceBand, ReferenceLine, Scale, ScaleDomain, YScaleKind};
 
 /// Builds a linear or logarithmic Y-axis [`Scale`] and its tick positions, sanitizing
 /// `domain` so `NaN`, `±Infinity`, or inverted bounds never poison scale math.
-#[allow(clippy::too_many_arguments)]
 pub(crate) fn build_y_scale(
     scale_kind: YScaleKind,
     domain: ScaleDomain,
@@ -128,7 +127,7 @@ pub(crate) fn render_reference_bands(
     let max_y = plot_box.y + plot_box.h;
 
     for band in bands {
-        if !band.from.is_finite() || !band.to.is_finite() {
+        if band.axis == ReferenceAxis::X || !band.from.is_finite() || !band.to.is_finite() {
             continue;
         }
         let scale = pick_scale(band.y_axis, y_scale, y2_scale);
@@ -178,7 +177,7 @@ pub(crate) fn render_reference_lines(
     let max_y = plot_box.y + plot_box.h;
 
     for rl in lines {
-        if !rl.value.is_finite() {
+        if rl.axis == ReferenceAxis::X || !rl.value.is_finite() {
             continue;
         }
         let scale = pick_scale(rl.y_axis, y_scale, y2_scale);
@@ -211,6 +210,97 @@ pub(crate) fn render_reference_lines(
                 y: (ry - 5.0).max(min_y + 10.0),
                 text: lbl.clone(),
                 align,
+                kind: TextKind::Axis,
+            });
+        }
+    }
+}
+
+/// Appends shaded vertical X-axis target bands (`ReferenceAxis::X`), clipped strictly to `plot_box`.
+#[cfg(feature = "cartesian")]
+pub(crate) fn render_x_reference_bands(
+    bands: &[ReferenceBand],
+    plot_box: PlotBox,
+    x_scale: &Scale,
+    ops: &mut Vec<SceneOp>,
+) {
+    let min_x = plot_box.x;
+    let max_x = plot_box.x + plot_box.w;
+
+    for band in bands {
+        if band.axis != ReferenceAxis::X || !band.from.is_finite() || !band.to.is_finite() {
+            continue;
+        }
+        let x_a = x_scale.map(band.from);
+        let x_b = x_scale.map(band.to);
+        if !x_a.is_finite() || !x_b.is_finite() {
+            continue;
+        }
+        let x_lo = x_a.min(x_b).clamp(min_x, max_x);
+        let x_hi = x_a.max(x_b).clamp(min_x, max_x);
+        let d = rect_path(x_lo, plot_box.y, (x_hi - x_lo).max(0.0), plot_box.y + plot_box.h);
+        if d.is_empty() {
+            continue;
+        }
+        let col = band.color.as_deref().unwrap_or("#6366f1");
+        ops.push(SceneOp::Path {
+            d,
+            fill: Paint::color(col),
+            fill_opacity: band.opacity,
+            stroke: Paint::None,
+            stroke_width: 0.0,
+        });
+        if let Some(ref lbl) = band.label
+            && !lbl.is_empty()
+        {
+            ops.push(SceneOp::Text {
+                x: f64::midpoint(x_lo, x_hi),
+                y: plot_box.y + 12.0,
+                text: lbl.clone(),
+                align: TextAlign::Middle,
+                kind: TextKind::Axis,
+            });
+        }
+    }
+}
+
+/// Appends vertical X-axis threshold lines (`ReferenceAxis::X`), skipping out-of-range values.
+#[cfg(feature = "cartesian")]
+pub(crate) fn render_x_reference_lines(
+    lines: &[ReferenceLine],
+    plot_box: PlotBox,
+    x_scale: &Scale,
+    ops: &mut Vec<SceneOp>,
+) {
+    let min_x = plot_box.x;
+    let max_x = plot_box.x + plot_box.w;
+
+    for rl in lines {
+        if rl.axis != ReferenceAxis::X || !rl.value.is_finite() {
+            continue;
+        }
+        let rx = x_scale.map(rl.value);
+        if !rx.is_finite() || rx < min_x - 1.0 || rx > max_x + 1.0 {
+            continue;
+        }
+        let col = rl.color.as_deref().unwrap_or("#f59e0b");
+        ops.push(SceneOp::Line {
+            x1: rx,
+            y1: plot_box.y,
+            x2: rx,
+            y2: plot_box.y + plot_box.h,
+            stroke: Paint::color(col),
+            stroke_width: 1.5,
+            dashed: rl.dashed,
+        });
+        if let Some(ref lbl) = rl.label
+            && !lbl.is_empty()
+        {
+            ops.push(SceneOp::Text {
+                x: (rx + 4.0).min(max_x - 4.0),
+                y: plot_box.y + 12.0,
+                text: lbl.clone(),
+                align: TextAlign::Start,
                 kind: TextKind::Axis,
             });
         }

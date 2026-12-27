@@ -28,7 +28,7 @@ use self::search::{CompareTable, SearchCompareBar, compare_arcs, compare_callout
 #[component]
 pub fn ChartsWorldMapPage() -> Element {
     let mut scenario = use_signal(|| "search");
-    let mut flat = use_signal(|| false);
+    let mut projection = use_signal(|| MapProjection::Globe);
     let scale_mode = use_signal(|| ChoroplethScale::Log);
     let status_filter = use_signal(|| None::<MarkerStatus>);
     let route_mode = use_signal(|| None::<RouteMode>);
@@ -44,7 +44,7 @@ pub fn ChartsWorldMapPage() -> Element {
     let mut styled = use_signal(|| true);
 
     let active = *scenario.read();
-    let is_flat = *flat.read();
+    let is_flat = *projection.read() == MapProjection::Flat;
     let is_styled = *styled.read();
     let cur_scale = *scale_mode.read();
     let cur_status = *status_filter.read();
@@ -100,15 +100,15 @@ pub fn ChartsWorldMapPage() -> Element {
                     }
                     DemoControlGroup {
                         label: Some("Projection"),
-                        DemoControlButton { active: !is_flat, on_click: move |()| flat.set(false), label: "3D Globe" }
-                        DemoControlButton { active: is_flat, on_click: move |()| flat.set(true), label: "2D Flat" }
+                        DemoControlButton { active: !is_flat, on_click: move |()| projection.set(MapProjection::Globe), label: "3D Globe" }
+                        DemoControlButton { active: is_flat, on_click: move |()| projection.set(MapProjection::Flat), label: "2D Flat" }
                     }
                 }),
                 ScenarioControls { active, scale_mode, status_filter, route_mode, route_animated, show_labels, wheel_zoom }
                 div { class: if is_styled { "adoreka-styled" } else { "" }, style: "width: 100%;",
                     world_map::Root {
-                        key: if is_flat { "map-flat-{active}" } else { "map-globe-{active}" },
-                        initial_projection: if is_flat { MapProjection::Flat } else { MapProjection::Globe },
+                        initial_projection: MapProjection::Globe,
+                        projection: Some(projection),
                         auto_rotate: false,
                         wheel_zoom: wz_on,
                         country_values,

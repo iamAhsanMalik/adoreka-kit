@@ -109,7 +109,18 @@ impl YScaleKind {
     }
 }
 
-/// Horizontal threshold / target reference line drawn across the Cartesian plot area.
+/// Axis orientation for a [`ReferenceLine`] or [`ReferenceBand`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+pub enum ReferenceAxis {
+    /// Horizontal reference on the Y-axis (default).
+    #[default]
+    Y,
+    /// Vertical reference on the X-axis.
+    X,
+}
+
+/// Threshold / target reference line drawn across the Cartesian plot area.
 #[derive(Debug, Clone, PartialEq)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 pub struct ReferenceLine {
@@ -124,12 +135,22 @@ pub struct ReferenceLine {
     /// Configured `y_axis` value (y axis).
     #[cfg_attr(feature = "serde", serde(default))]
     pub y_axis: YAxisSide,
+    /// Axis orientation (`Y` horizontal default, or `X` vertical).
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub axis: ReferenceAxis,
 }
 
 impl ReferenceLine {
     /// Returns or computes `new`.
     pub fn new(value: f64) -> Self {
-        Self { value, label: None, color: None, dashed: true, y_axis: YAxisSide::Left }
+        Self {
+            value,
+            label: None,
+            color: None,
+            dashed: true,
+            y_axis: YAxisSide::Left,
+            axis: ReferenceAxis::Y,
+        }
     }
 
     /// Returns or computes `with_label`.
@@ -159,9 +180,16 @@ impl ReferenceLine {
         self.y_axis = side;
         self
     }
+
+    /// Places this reference line vertically along the X-axis.
+    #[must_use]
+    pub const fn on_x_axis(mut self) -> Self {
+        self.axis = ReferenceAxis::X;
+        self
+    }
 }
 
-/// Shaded horizontal target zone drawn between `from` and `to` on the Y-axis.
+/// Shaded target zone drawn between `from` and `to` on the Y-axis or X-axis.
 #[derive(Debug, Clone, PartialEq)]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 pub struct ReferenceBand {
@@ -178,12 +206,23 @@ pub struct ReferenceBand {
     /// Configured `y_axis` value (y axis).
     #[cfg_attr(feature = "serde", serde(default))]
     pub y_axis: YAxisSide,
+    /// Axis orientation (`Y` horizontal default, or `X` vertical).
+    #[cfg_attr(feature = "serde", serde(default))]
+    pub axis: ReferenceAxis,
 }
 
 impl ReferenceBand {
     /// Returns or computes `new`.
     pub fn new(from: f64, to: f64) -> Self {
-        Self { from, to, label: None, color: None, opacity: 0.14, y_axis: YAxisSide::Left }
+        Self {
+            from,
+            to,
+            label: None,
+            color: None,
+            opacity: 0.14,
+            y_axis: YAxisSide::Left,
+            axis: ReferenceAxis::Y,
+        }
     }
 
     /// Returns or computes `with_label`.
@@ -211,6 +250,13 @@ impl ReferenceBand {
     #[must_use]
     pub fn with_y_axis(mut self, side: YAxisSide) -> Self {
         self.y_axis = side;
+        self
+    }
+
+    /// Places this reference band vertically along the X-axis.
+    #[must_use]
+    pub const fn on_x_axis(mut self) -> Self {
+        self.axis = ReferenceAxis::X;
         self
     }
 }

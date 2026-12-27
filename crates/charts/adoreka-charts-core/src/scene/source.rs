@@ -131,8 +131,6 @@ pub(super) fn hit_mode_for_kind(kind: ChartKind) -> HitMode {
 }
 
 #[cfg(any(feature = "cartesian", feature = "polar"))]
-// Internal factory packing the unified series metadata fields for Cartesian/polar builders.
-#[allow(clippy::too_many_arguments)]
 pub(super) fn make_visible<'a>(
     idx: usize,
     name: &str,

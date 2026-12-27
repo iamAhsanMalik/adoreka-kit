@@ -6,7 +6,9 @@ use std::sync::Arc;
 use crate::data::{ChartKind, SeriesKind, YAxisSide};
 use crate::math::{build_area_band_path, build_curve_path, rect_path, rounded_bar_path};
 
-use super::super::{HitBucket, LinearGradientDef, Paint, SceneOp, TooltipRow};
+use super::super::{
+    HitBucket, LinearGradientDef, Paint, SceneOp, TextAlign, TextKind, TooltipRow, format_opt,
+};
 use super::prepare::CartesianCtx;
 
 fn effective_series_kind(override_kind: Option<SeriesKind>, chart_kind: ChartKind) -> SeriesKind {
@@ -81,6 +83,25 @@ fn emit_bar_series(
                 stroke: Paint::None,
                 stroke_width: 0.0,
             });
+            if ctx.cfg.show_labels && ctx.n <= 24 {
+                let fmt = if side == YAxisSide::Right {
+                    ctx.cfg.y2_formatter.as_ref()
+                } else {
+                    ctx.cfg.y_formatter.as_ref()
+                };
+                let label_y = if py <= base_y {
+                    (py - 5.0).max(ctx.pad_t + 9.0)
+                } else {
+                    (py + 12.0).min(ctx.pad_t + ctx.plot_h + 12.0)
+                };
+                ops.push(SceneOp::Text {
+                    x: bx + bar_w * 0.5,
+                    y: label_y,
+                    text: format_opt(fmt, raw),
+                    align: TextAlign::Middle,
+                    kind: TextKind::Value,
+                });
+            }
         }
         row_slots[si] = Some(TooltipRow {
             name: Arc::clone(&s.name),

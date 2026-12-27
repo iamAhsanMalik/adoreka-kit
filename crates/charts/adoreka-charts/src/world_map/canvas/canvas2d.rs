@@ -13,12 +13,29 @@ use web_sys::{CanvasRenderingContext2d, HtmlCanvasElement, Path2d};
 
 use super::super::context::{HoveredMapTarget, WorldMapContext};
 
-fn resolve_css_color(color: &str) -> &str {
+fn is_light_document_theme() -> bool {
+    let Some(doc) = web_sys::window().and_then(|w| w.document()) else {
+        return false;
+    };
+    if let Some(root) = doc.document_element() {
+        if let Some(t) = root.get_attribute("data-theme") {
+            return t == "light";
+        }
+        if root.get_attribute("class").is_some_and(|c| c.split_whitespace().any(|w| w == "dark")) {
+            return false;
+        }
+    }
+    false
+}
+
+fn resolve_css_color(color: &str, light_mode: bool) -> &str {
     if color.starts_with("var(") {
         if color.contains("ocean") {
-            "#0b1220"
+            if light_mode { "#e0f2fe" } else { "#0b1220" }
         } else if color.contains("land-stroke") {
-            "#475569"
+            if light_mode { "#94a3b8" } else { "#475569" }
+        } else if light_mode {
+            "#f1f5f9"
         } else {
             "#1e293b"
         }
@@ -31,12 +48,13 @@ fn draw_ocean_and_graticule(
     ctx: &CanvasRenderingContext2d,
     scene: &ProjectedWorldScene,
     theme: MapTheme,
+    light_mode: bool,
 ) {
     let w = scene.width;
     let h = scene.height;
     let (inner_raw, outer_raw) = theme.ocean_colors();
-    let ocean_inner = resolve_css_color(inner_raw);
-    let ocean_outer = resolve_css_color(outer_raw);
+    let ocean_inner = resolve_css_color(inner_raw, light_mode);
+    let ocean_outer = resolve_css_color(outer_raw, light_mode);
 
     if scene.projection == MapProjection::Globe {
         let cx = w * 0.5;
@@ -91,10 +109,11 @@ fn draw_countries(
     ctx: &CanvasRenderingContext2d,
     scene: &ProjectedWorldScene,
     theme: MapTheme,
+    light_mode: bool,
     selected: Option<&str>,
     hovered: Option<&str>,
 ) {
-    let base_stroke = resolve_css_color(theme.land_stroke());
+    let base_stroke = resolve_css_color(theme.land_stroke(), light_mode);
     for country in &scene.countries {
         let Ok(path) = Path2d::new_with_path_string(&country.d) else {
             continue;
@@ -109,6 +128,7 @@ fn draw_countries(
             ctx.set_global_alpha(1.0);
             ctx.set_fill_style_str(resolve_css_color(
                 theme.country_fill(country.continent, country.index),
+                light_mode,
             ));
         }
         ctx.fill_with_path_2d(&path);
@@ -208,13 +228,17 @@ pub(super) fn draw_world_map_canvas(
     ctx.clear_rect(0.0, 0.0, f64::from(target_w), f64::from(target_h));
     let _ = ctx.scale(dpr, dpr);
 
-    draw_ocean_and_graticule(&ctx, scene, theme);
-    draw_countries(&ctx, scene, theme, selected_country, hovered_country);
+    let light_mode = is_light_document_theme();
+    draw_ocean_and_graticule(&ctx, scene, theme, light_mode);
+    draw_countries(&ctx, scene, theme, light_mode, selected_country, hovered_country);
     draw_routes_markers_labels(&ctx, scene);
 }
 
 pub(super) fn use_world_map_canvas_effect(ctx: WorldMapContext, is_canvas: bool) {
+    let theme_tick = use_signal(|| 0u32);
+    let _guard = use_hook(move || Rc::new(crate::chart::theme_bus::subscribe(theme_tick)));
     use_effect(move || {
+        let _ = *theme_tick.read();
         if !is_canvas {
             return;
         }
