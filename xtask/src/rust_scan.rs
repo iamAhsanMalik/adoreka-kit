@@ -8,15 +8,15 @@ use crate::{a11y_scan, component_scan, lexer};
 const MAX_LINES: usize = 350;
 const MAX_CHARTS_PER_PAGE: usize = 3;
 
-const FORBIDDEN_ALLOW_ATTRIBUTES: &[&str] = &[
-    "allow(warnings)",
-    "allow(clippy::all)",
-    "allow(clippy::pedantic)",
-    "allow(clippy::unwrap_used)",
-    "allow(clippy::expect_used)",
-    "allow(clippy::panic)",
-    "allow(unsafe_code)",
-    "allow(missing_docs)",
+const FORBIDDEN_LINTS: &[&str] = &[
+    "warnings",
+    "clippy::all",
+    "clippy::pedantic",
+    "clippy::unwrap_used",
+    "clippy::expect_used",
+    "clippy::panic",
+    "unsafe_code",
+    "missing_docs",
 ];
 
 /// Audits a single `.rs` source file for line endings, length cap, forbidden APIs, and clippy attrs.
@@ -140,53 +140,89 @@ fn check_clippy_attributes(
     let mut idx = 0usize;
     while idx < code_lines.len() {
         let compact: String = code_lines[idx].chars().filter(|c| !c.is_whitespace()).collect();
-        if compact.is_empty() {
-            idx += 1;
-            continue;
-        }
-        let attr_start = compact.contains("#[allow(")
-            || compact.contains("#![allow(")
-            || compact.contains("#[expect(")
-            || compact.contains("#![expect(");
-        if !attr_start {
+        if !has_lint_attr_start(&compact) {
             idx += 1;
             continue;
         }
         let start_idx = idx;
         let mut joined = compact;
-        while !joined.contains(']') && idx + 1 < code_lines.len() {
+        while !joined.contains(")]") && idx + 1 < code_lines.len() {
             idx += 1;
-            for ch in code_lines[idx].chars().filter(|c| !c.is_whitespace()) {
-                joined.push(ch);
-            }
+            joined.extend(code_lines[idx].chars().filter(|c| !c.is_whitespace()));
         }
-
-        for forbidden in FORBIDDEN_ALLOW_ATTRIBUTES {
-            if joined.contains(&format!("#[{forbidden}"))
-                || joined.contains(&format!("#![{forbidden}"))
-            {
-                errors.push(format!(
-                    "{rel}:{} uses forbidden blanket lint suppression `{forbidden}`.",
-                    start_idx + 1
-                ));
-            }
-        }
-
-        let is_clippy_suppress = joined.contains("#[allow(clippy::")
-            || joined.contains("#![allow(clippy::")
-            || joined.contains("#[expect(clippy::")
-            || joined.contains("#![expect(clippy::");
-        if is_clippy_suppress {
-            let prev =
-                start_idx.checked_sub(1).and_then(|i| raw_lines.get(i)).map_or("", |s| s.trim());
-            if !prev.starts_with("//") {
-                errors.push(format!(
-                    "{rel}:{} has #[allow/expect(clippy::...)] without a `//` rationale comment directly above it.",
-                    start_idx + 1
-                ));
-            }
-        }
+        report_lint_suppressions(rel, start_idx, raw_lines, &joined, errors);
         idx += 1;
+    }
+}
+
+fn has_lint_attr_start(compact: &str) -> bool {
+    compact.contains("#[allow(")
+        || compact.contains("#![allow(")
+        || compact.contains("#[expect(")
+        || compact.contains("#![expect(")
+}
+
+fn extract_lint_items(compact: &str) -> Vec<(&'static str, Vec<&str>)> {
+    let prefixes = [
+        ("#![allow(", "allow"),
+        ("#[allow(", "allow"),
+        ("#![expect(", "expect"),
+        ("#[expect(", "expect"),
+    ];
+    let mut results = Vec::new();
+    let mut offset = 0usize;
+    while offset < compact.len() {
+        let slice = &compact[offset..];
+        let next = prefixes
+            .iter()
+            .filter_map(|(prefix, kind)| slice.find(prefix).map(|pos| (pos, *prefix, *kind)))
+            .min_by_key(|(pos, _, _)| *pos);
+        let Some((pos, prefix, kind)) = next else {
+            break;
+        };
+        let inner_start = offset + pos + prefix.len();
+        let Some(rel_end) = compact[inner_start..].find(')') else {
+            break;
+        };
+        let inner = &compact[inner_start..inner_start + rel_end];
+        let items = inner
+            .split(',')
+            .map(str::trim)
+            .filter(|item| !item.is_empty() && !item.contains('='))
+            .collect();
+        results.push((kind, items));
+        offset = inner_start + rel_end + 1;
+    }
+    results
+}
+
+fn report_lint_suppressions(
+    rel: &str,
+    start_idx: usize,
+    raw_lines: &[&str],
+    joined: &str,
+    errors: &mut Vec<String>,
+) {
+    let prev = start_idx.checked_sub(1).and_then(|i| raw_lines.get(i)).map_or("", |s| s.trim());
+    for (kind, items) in extract_lint_items(joined) {
+        let mut needs_rationale = false;
+        for item in items {
+            if FORBIDDEN_LINTS.contains(&item) {
+                errors.push(format!(
+                    "{rel}:{} uses forbidden blanket lint suppression `{kind}({item})`.",
+                    start_idx + 1
+                ));
+            }
+            if item.starts_with("clippy::") {
+                needs_rationale = true;
+            }
+        }
+        if needs_rationale && !prev.starts_with("//") {
+            errors.push(format!(
+                "{rel}:{} has #[{kind}(clippy::...)] without a `//` rationale comment directly above it.",
+                start_idx + 1
+            ));
+        }
     }
 }
 
@@ -265,5 +301,32 @@ mod tests {
         super::check_clippy_attributes("demo.rs", &raw, &raw, &mut errors);
         assert!(errors.iter().any(|e| e.contains("allow(clippy::all)")));
         assert!(errors.iter().any(|e| e.contains("rationale comment")));
+    }
+
+    #[test]
+    fn catches_multi_item_allow_and_expect_lists() {
+        let raw = vec![
+            "#[allow(dead_code, clippy::unwrap_used)]",
+            "#[expect(dead_code, clippy::cast_precision_loss)]",
+            "fn f() {}",
+        ];
+        let mut errors = Vec::new();
+        super::check_clippy_attributes("demo.rs", &raw, &raw, &mut errors);
+        assert!(errors.iter().any(|e| e.contains("allow(clippy::unwrap_used)")));
+        assert!(errors.iter().any(|e| e.contains("demo.rs:1") && e.contains("rationale comment")));
+        assert!(errors.iter().any(|e| e.contains("demo.rs:2") && e.contains("rationale comment")));
+
+        let justified = vec![
+            "// Intentional numeric cast for SVG viewBox.",
+            "#[allow(dead_code, clippy::cast_precision_loss)]",
+        ];
+        let mut ok_errors = Vec::new();
+        super::check_clippy_attributes("demo.rs", &justified, &justified, &mut ok_errors);
+        assert_eq!(ok_errors, Vec::<String>::new());
+
+        let expect_bad = vec!["#[expect(warnings)]"];
+        let mut expect_errors = Vec::new();
+        super::check_clippy_attributes("demo.rs", &expect_bad, &expect_bad, &mut expect_errors);
+        assert!(expect_errors.iter().any(|e| e.contains("expect(warnings)")));
     }
 }

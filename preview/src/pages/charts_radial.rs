@@ -172,7 +172,7 @@ fn radial_series(
         return s;
     }
     if kind == ChartKind::RadialBar {
-        let vals = match env_mode {
+        let [v0, v1, v2] = match env_mode {
             "staging" => [71.0, 64.0, 82.0],
             "incident" => [48.0, 39.0, 62.0],
             _ => [94.0, 89.0, 97.0],
@@ -180,13 +180,13 @@ fn radial_series(
         return vec![ChartSeries::new(
             "Attainment",
             vec![
-                DataPoint::new("Latency SLA", vals[0]),
-                DataPoint::new("Uptime", vals[1]),
-                DataPoint::new("A11y Gate", vals[2]),
+                DataPoint::new("Latency SLA", v0),
+                DataPoint::new("Uptime", v1),
+                DataPoint::new("A11y Gate", v2),
             ],
         )];
     }
-    let vals = match market {
+    let [v0, v1, v2, v3] = match market {
         "sg" => [36.0, 34.0, 19.0, 11.0],
         "regional" => [29.0, 31.0, 24.0, 16.0],
         _ => [42.0, 28.0, 18.0, 12.0],
@@ -194,10 +194,10 @@ fn radial_series(
     vec![ChartSeries::new(
         "Share",
         vec![
-            DataPoint::new("Direct", vals[0]),
-            DataPoint::new("Organic", vals[1]),
-            DataPoint::new("Referral", vals[2]),
-            DataPoint::new("Social", vals[3]),
+            DataPoint::new("Direct", v0),
+            DataPoint::new("Organic", v1),
+            DataPoint::new("Referral", v2),
+            DataPoint::new("Social", v3),
         ],
     )]
 }

@@ -17,8 +17,9 @@ use self::samples::SAMPLES;
 /// Interactive client-side Data Studio page (1 live visualization mount at once).
 #[component]
 pub fn ChartsStudioPage() -> Element {
-    let raw_input = use_signal(|| SAMPLES[0].content.to_owned());
-    let active_sample = use_signal(|| SAMPLES[0].id);
+    let raw_input =
+        use_signal(|| SAMPLES.first().map_or_else(String::new, |s| s.content.to_owned()));
+    let active_sample = use_signal(|| SAMPLES.first().map_or("", |s| s.id));
     let has_header = use_signal(|| true);
     let override_mode = use_signal(|| None::<StudioMode>);
     let chart_kind = use_signal(|| ChartKind::Area);

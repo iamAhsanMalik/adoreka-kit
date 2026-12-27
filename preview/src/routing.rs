@@ -242,3 +242,7 @@ fn grid_seo(page: &str) -> (&'static str, &'static str) {
         ),
     }
 }
+
+#[cfg(test)]
+#[path = "ssr_smoke.rs"]
+mod ssr_smoke;

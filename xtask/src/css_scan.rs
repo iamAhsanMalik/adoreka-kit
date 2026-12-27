@@ -79,7 +79,7 @@ fn check_blitz_supports_guards(rel: &str, css: &str, errors: &mut Vec<String>) {
 
         let in_supports = !supports_stack.is_empty();
         if !in_supports && !pending_supports {
-            if lower.contains("backdrop-filter:") {
+            if contains_css_property(&lower, "backdrop-filter") {
                 errors.push(format!(
                     "{rel}:{} uses unguarded `backdrop-filter:` (wrap inside `@supports` for Dioxus Blitz compatibility).",
                     idx + 1
@@ -137,34 +137,72 @@ fn check_css_a11y(rel: &str, css: &str, errors: &mut Vec<String>) {
     }
 }
 
+fn contains_css_property(lower: &str, property: &str) -> bool {
+    let mut rest = lower;
+    while let Some(pos) = rest.find(property) {
+        let after = &rest[pos + property.len()..];
+        if after.trim_start().starts_with(':') {
+            return true;
+        }
+        rest = after;
+    }
+    false
+}
+
 fn strip_css_comments(src: &str) -> String {
     let bytes = src.as_bytes();
     let mut out = String::with_capacity(bytes.len());
     let mut i = 0;
+    let mut quote: Option<u8> = None;
 
     while i < bytes.len() {
-        if i + 1 < bytes.len() && bytes[i] == b'/' && bytes[i + 1] == b'*' {
-            i += 2;
-            while i < bytes.len() {
-                if bytes[i] == b'\n' {
-                    out.push('\n');
-                    i += 1;
-                } else if i + 1 < bytes.len() && bytes[i] == b'*' && bytes[i + 1] == b'/' {
-                    i += 2;
-                    break;
-                } else {
-                    i += 1;
-                }
+        if let Some(q) = quote {
+            if bytes[i] == b'\\' && i + 1 < bytes.len() {
+                out.push('\\');
+                i += 1;
+                push_next_char(src, &mut i, &mut out);
+                continue;
             }
-        } else if let Some(ch) = src[i..].chars().next() {
-            out.push(ch);
-            i += ch.len_utf8();
+            if bytes[i] == q {
+                quote = None;
+            }
+            push_next_char(src, &mut i, &mut out);
+            continue;
+        }
+        if bytes[i] == b'"' || bytes[i] == b'\'' {
+            quote = Some(bytes[i]);
+            push_next_char(src, &mut i, &mut out);
+        } else if i + 1 < bytes.len() && bytes[i] == b'/' && bytes[i + 1] == b'*' {
+            i = skip_css_comment(bytes, i + 2, &mut out);
         } else {
-            break;
+            push_next_char(src, &mut i, &mut out);
         }
     }
 
     out
+}
+
+fn push_next_char(src: &str, idx: &mut usize, out: &mut String) {
+    if let Some(ch) = src[*idx..].chars().next() {
+        out.push(ch);
+        *idx += ch.len_utf8();
+    } else {
+        *idx = src.len();
+    }
+}
+
+fn skip_css_comment(bytes: &[u8], mut i: usize, out: &mut String) -> usize {
+    while i < bytes.len() {
+        if bytes[i] == b'\n' {
+            out.push('\n');
+            i += 1;
+        } else if i + 1 < bytes.len() && bytes[i] == b'*' && bytes[i + 1] == b'/' {
+            return i + 2;
+        } else {
+            i += 1;
+        }
+    }
+    i
 }
 
 fn collect_css_recursive(dir: &Path, out: &mut Vec<PathBuf>) {
@@ -251,5 +289,26 @@ mod tests {
         let stripped = strip_css_comments(css);
         assert_eq!(stripped.lines().count(), 3);
         assert!(!stripped.contains("backdrop-filter"));
+    }
+
+    #[test]
+    fn preserves_css_strings_containing_comment_markers() {
+        let css = ".icon::before { content: \"/*\"; } .card { backdrop-filter : blur(6px); }";
+        let stripped = strip_css_comments(css);
+        assert!(stripped.contains("content: \"/*\""));
+        let mut errors = Vec::new();
+        check_blitz_supports_guards("test.css", &stripped, &mut errors);
+        assert_eq!(errors.len(), 1);
+    }
+
+    #[test]
+    fn flags_backdrop_filter_with_whitespace_before_colon() {
+        let mut errors = Vec::new();
+        check_blitz_supports_guards(
+            "test.css",
+            ".card { backdrop-filter\t : blur(8px); }",
+            &mut errors,
+        );
+        assert_eq!(errors.len(), 1);
     }
 }
