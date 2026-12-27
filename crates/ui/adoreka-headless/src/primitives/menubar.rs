@@ -4,15 +4,14 @@ use dioxus::prelude::keyboard_types::{Key, NamedKey};
 use dioxus::prelude::*;
 
 use crate::core::{
-    aria_bool, data_flag, roving_next_index, use_global_escape_listener, use_outside_dismiss,
+    RovingState, aria_bool, data_flag, use_escape_layer, use_outside_dismiss, use_roving_state,
     use_unique_id,
 };
 
 #[derive(Clone, Copy)]
 struct MenubarCtx {
     active_menu: Signal<Option<usize>>,
-    focused_menu: Signal<usize>,
-    menu_count: Signal<usize>,
+    roving: RovingState,
 }
 
 #[derive(Clone, Copy)]
@@ -35,13 +34,13 @@ pub struct RootProps {
 #[component]
 pub fn Root(props: RootProps) -> Element {
     let mut active_menu = use_signal(|| None::<usize>);
-    let focused_menu = use_signal(|| 0usize);
-    let menu_count = use_signal(|| 0usize);
+    let is_any_open = use_memo(move || active_menu.read().is_some());
+    let roving = use_roving_state(0);
     let root_id = use_unique_id();
 
-    use_context_provider(|| MenubarCtx { active_menu, focused_menu, menu_count });
+    use_context_provider(|| MenubarCtx { active_menu, roving });
     use_outside_dismiss(root_id, move || active_menu.set(None));
-    use_global_escape_listener(move || active_menu.set(None));
+    use_escape_layer(is_any_open, move || active_menu.set(None));
 
     let rid = root_id.read().clone();
     rsx! {
@@ -70,12 +69,8 @@ pub struct MenuProps {
 /// Single top-level menu slot inside a [`Root`] menubar.
 #[component]
 pub fn Menu(props: MenuProps) -> Element {
-    let mut bar = use_context::<MenubarCtx>();
+    let bar = use_context::<MenubarCtx>();
     let popup_id = use_unique_id();
-    use_hook(move || {
-        let next = (*bar.menu_count.peek()).max(props.index + 1);
-        bar.menu_count.set(next);
-    });
     use_context_provider(|| MenuCtx { index: props.index, popup_id });
 
     let is_open = *bar.active_menu.read() == Some(props.index);
@@ -109,11 +104,14 @@ pub fn Trigger(props: TriggerProps) -> Element {
     let menu = use_context::<MenuCtx>();
     let is_open = *bar.active_menu.read() == Some(menu.index);
     let is_disabled = (props.disabled)();
-    let tab_index = if *bar.focused_menu.read() == menu.index { 0 } else { -1 };
+    let trigger_id = bar.roving.item_id(menu.index);
+    bar.roving.register(menu.index, trigger_id.clone(), is_disabled);
+    let tab_index = if bar.roving.is_tab_stop(menu.index) { 0 } else { -1 };
     let pid = menu.popup_id.read().clone();
 
     rsx! {
         button {
+            id: "{trigger_id}",
             r#type: "button",
             role: "menuitem",
             aria_haspopup: "menu",
@@ -123,7 +121,7 @@ pub fn Trigger(props: TriggerProps) -> Element {
             tabindex: "{tab_index}",
             "data-slot": "menubar-trigger",
             "data-state": if is_open { "open" } else { "closed" },
-            onfocus: move |_| bar.focused_menu.set(menu.index),
+            onfocus: move |_| bar.roving.set_focused(menu.index),
             onmouseenter: move |_| {
                 if bar.active_menu.read().is_some() && !is_disabled {
                     bar.active_menu.set(Some(menu.index));
@@ -136,26 +134,21 @@ pub fn Trigger(props: TriggerProps) -> Element {
                 }
             },
             onkeydown: move |evt: KeyboardEvent| {
-                let count = *bar.menu_count.read();
-                let next = match evt.key() {
-                    Key::Named(NamedKey::ArrowRight) => {
-                        Some(roving_next_index(menu.index, count, 1, true))
-                    }
-                    Key::Named(NamedKey::ArrowLeft) => {
-                        Some(roving_next_index(menu.index, count, -1, true))
-                    }
+                let target = match evt.key() {
+                    Key::Named(NamedKey::ArrowRight) => bar.roving.focus_move(menu.index, 1, true),
+                    Key::Named(NamedKey::ArrowLeft) => bar.roving.focus_move(menu.index, -1, true),
+                    Key::Named(NamedKey::Home) => bar.roving.focus_first(),
+                    Key::Named(NamedKey::End) => bar.roving.focus_last(),
                     Key::Named(NamedKey::ArrowDown) => {
+                        evt.prevent_default();
                         bar.active_menu.set(Some(menu.index));
-                        None
+                        return;
                     }
-                    _ => None,
+                    _ => return,
                 };
-                if let Some(target) = next {
-                    evt.prevent_default();
-                    bar.focused_menu.set(target);
-                    if bar.active_menu.read().is_some() {
-                        bar.active_menu.set(Some(target));
-                    }
+                evt.prevent_default();
+                if bar.active_menu.read().is_some() {
+                    bar.active_menu.set(Some(target));
                 }
             },
             ..props.attributes,

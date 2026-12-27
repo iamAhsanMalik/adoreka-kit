@@ -1,10 +1,10 @@
 //! Accessible popover primitives with placement attributes, Escape, and outside dismissal.
 
 use dioxus::prelude::*;
+use dioxus_vdom::use_drop;
 
 use crate::core::{
-    ContentAlign, ContentSide, use_controlled, use_global_escape_listener, use_outside_dismiss,
-    use_unique_id,
+    ContentAlign, ContentSide, use_controlled, use_escape_layer, use_outside_dismiss, use_unique_id,
 };
 
 #[derive(Clone, Copy)]
@@ -15,6 +15,8 @@ struct PopoverCtx {
     popup_id: Signal<String>,
     title_id: Signal<String>,
     desc_id: Signal<String>,
+    has_title: Signal<bool>,
+    has_desc: Signal<bool>,
 }
 
 /// Props for [`Root`].
@@ -43,8 +45,19 @@ pub fn Root(props: RootProps) -> Element {
     let popup_id = use_unique_id();
     let title_id = use_unique_id();
     let desc_id = use_unique_id();
+    let has_title = use_signal(|| false);
+    let has_desc = use_signal(|| false);
 
-    use_context_provider(|| PopoverCtx { open, set_open, root_id, popup_id, title_id, desc_id });
+    use_context_provider(|| PopoverCtx {
+        open,
+        set_open,
+        root_id,
+        popup_id,
+        title_id,
+        desc_id,
+        has_title,
+        has_desc,
+    });
 
     let rid = root_id.read().clone();
     let is_open = open();
@@ -111,7 +124,7 @@ pub struct PopupProps {
 #[component]
 pub fn Popup(props: PopupProps) -> Element {
     let ctx = use_context::<PopoverCtx>();
-    use_global_escape_listener(move || {
+    use_escape_layer(ctx.open, move || {
         if (ctx.open)() {
             ctx.set_open.call(false);
         }
@@ -128,13 +141,15 @@ pub fn Popup(props: PopupProps) -> Element {
     let pid = ctx.popup_id.read().clone();
     let tid = ctx.title_id.read().clone();
     let did = ctx.desc_id.read().clone();
+    let labelledby = (*ctx.has_title.read()).then_some(tid);
+    let describedby = (*ctx.has_desc.read()).then_some(did);
 
     rsx! {
         div {
             id: "{pid}",
             role: "dialog",
-            aria_labelledby: "{tid}",
-            aria_describedby: "{did}",
+            aria_labelledby: labelledby,
+            aria_describedby: describedby,
             "data-slot": "popover-popup",
             "data-state": "open",
             "data-side": props.side.as_str(),
@@ -158,7 +173,17 @@ pub struct TitleProps {
 /// Accessible popover heading linked via `aria-labelledby`.
 #[component]
 pub fn Title(props: TitleProps) -> Element {
-    let ctx = use_context::<PopoverCtx>();
+    let mut ctx = use_context::<PopoverCtx>();
+    use_effect(move || {
+        if !*ctx.has_title.peek() {
+            ctx.has_title.set(true);
+        }
+    });
+    use_drop(move || {
+        if *ctx.has_title.peek() {
+            ctx.has_title.set(false);
+        }
+    });
     let tid = ctx.title_id.read().clone();
     rsx! {
         div { id: "{tid}", "data-slot": "popover-title", ..props.attributes, {props.children} }
@@ -178,7 +203,17 @@ pub struct DescriptionProps {
 /// Accessible popover description linked via `aria-describedby`.
 #[component]
 pub fn Description(props: DescriptionProps) -> Element {
-    let ctx = use_context::<PopoverCtx>();
+    let mut ctx = use_context::<PopoverCtx>();
+    use_effect(move || {
+        if !*ctx.has_desc.peek() {
+            ctx.has_desc.set(true);
+        }
+    });
+    use_drop(move || {
+        if *ctx.has_desc.peek() {
+            ctx.has_desc.set(false);
+        }
+    });
     let did = ctx.desc_id.read().clone();
     rsx! {
         p { id: "{did}", "data-slot": "popover-description", ..props.attributes, {props.children} }

@@ -3,8 +3,7 @@
 use dioxus::prelude::*;
 
 use crate::core::{
-    use_controlled, use_focus_trap, use_global_escape_listener, use_outside_scroll_lock,
-    use_unique_id,
+    use_controlled, use_escape_layer, use_focus_trap, use_outside_scroll_lock, use_unique_id,
 };
 
 #[derive(Clone, Copy)]
@@ -113,7 +112,7 @@ pub fn Popup(props: PopupProps) -> Element {
     let ctx = use_context::<AlertDialogCtx>();
     use_focus_trap(ctx.popup_id, ctx.open);
     use_outside_scroll_lock(ctx.popup_id, ctx.open);
-    use_global_escape_listener(move || {
+    use_escape_layer(ctx.open, move || {
         if (ctx.open)() {
             ctx.set_open.call(false);
         }

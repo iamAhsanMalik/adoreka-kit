@@ -29,9 +29,9 @@ pub struct RootProps {
     /// Form field name.
     #[props(default)]
     pub name: ReadSignal<String>,
-    /// Form field value.
-    #[props(default = ReadSignal::new(Signal::new(String::from("on"))))]
-    pub value: ReadSignal<String>,
+    /// Form field value (defaults to `"on"`).
+    #[props(default)]
+    pub value: Option<ReadSignal<String>>,
     /// Callback fired when toggled.
     #[props(default)]
     pub on_checked_change: Callback<bool>,
@@ -52,12 +52,13 @@ pub fn Root(props: RootProps) -> Element {
     let mut btn_ref: Signal<Option<Rc<MountedData>>> = use_signal(|| None);
     let is_checked = checked();
     let is_disabled = (props.disabled)();
+    let field_value = props.value.map_or_else(|| "on".to_owned(), |v| v.read().clone());
 
     rsx! {
         button {
             r#type: "button",
             role: "switch",
-            value: props.value,
+            value: "{field_value}",
             aria_checked: if is_checked { "true" } else { "false" },
             aria_required: if (props.required)() { "true" } else { "false" },
             disabled: is_disabled,

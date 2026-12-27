@@ -177,6 +177,12 @@ fn is_focusable(el: &HtmlElement) -> bool {
     {
         return false;
     }
+    if let Some(style) = window().and_then(|w| w.get_computed_style(el).ok().flatten())
+        && (style.get_property_value("display").ok().as_deref() == Some("none")
+            || style.get_property_value("visibility").ok().as_deref() == Some("hidden"))
+    {
+        return false;
+    }
     match el.tag_name().as_str() {
         "A" => el
             .dyn_ref::<HtmlAnchorElement>()
@@ -188,19 +194,26 @@ fn is_focusable(el: &HtmlElement) -> bool {
 }
 
 fn collect_focusable(container: &Element) -> Vec<HtmlElement> {
-    let Ok(nodes) = container.query_selector_all(FOCUSABLE_SELECTOR) else {
-        return Vec::new();
-    };
+    let Ok(nodes) = container.query_selector_all(FOCUSABLE_SELECTOR) else { return Vec::new() };
     (0..nodes.length())
         .filter_map(|i| nodes.item(i)?.dyn_into::<HtmlElement>().ok())
         .filter(is_focusable)
         .collect()
 }
 
+fn focus_first_or_container(container: &Element) {
+    let list = collect_focusable(container);
+    if let Some(first) = list.first() {
+        let _ = first.focus();
+    } else if let Some(host) = container.dyn_ref::<HtmlElement>() {
+        let _ = host.focus();
+    }
+}
+
 /// Pure-Rust RAII focus trap restoring focus to the prior element on drop.
 pub(crate) struct FocusTrapGuard {
     restore_focus: Option<HtmlElement>,
-    _keydown_guard: Option<EventListenerGuard>,
+    _guards: Vec<EventListenerGuard>,
 }
 
 impl FocusTrapGuard {
@@ -208,43 +221,47 @@ impl FocusTrapGuard {
         let doc = document()?;
         let container = doc.get_element_by_id(container_id)?;
         let restore_focus = doc.active_element().and_then(|el| el.dyn_into::<HtmlElement>().ok());
-
-        if let Some(first) = collect_focusable(&container).first() {
-            let _ = first.focus();
-        }
-
-        let container_clone = container.clone();
-        let doc_clone = doc;
-        let keydown_guard =
-            EventListenerGuard::new(container.into(), "keydown", false, None, move |evt| {
+        focus_first_or_container(&container);
+        let mut guards = Vec::new();
+        let (c_key, d_key) = (container.clone(), doc.clone());
+        if let Some(g) =
+            EventListenerGuard::new(container.clone().into(), "keydown", false, None, move |evt| {
                 let Ok(kb) = evt.dyn_into::<KeyboardEvent>() else { return };
                 if kb.key() != "Tab" {
                     return;
                 }
-                let focusables = collect_focusable(&container_clone);
+                let focusables = collect_focusable(&c_key);
+                kb.prevent_default();
                 if focusables.is_empty() {
+                    if let Some(host) = c_key.dyn_ref::<HtmlElement>() {
+                        let _ = host.focus();
+                    }
                     return;
                 }
-                kb.prevent_default();
-                let active = doc_clone.active_element();
+                let active = d_key.active_element();
                 let cur = active.as_ref().and_then(|act| {
                     focusables.iter().position(|el| el.as_ref() as &Element == act)
                 });
                 let next = if kb.shift_key() {
-                    match cur {
-                        Some(0) | None => focusables.len() - 1,
-                        Some(i) => i - 1,
-                    }
+                    cur.filter(|&i| i > 0).map_or(focusables.len() - 1, |i| i - 1)
                 } else {
-                    match cur {
-                        Some(i) if i + 1 < focusables.len() => i + 1,
-                        _ => 0,
-                    }
+                    cur.filter(|&i| i + 1 < focusables.len()).map_or(0, |i| i + 1)
                 };
                 let _ = focusables[next].focus();
-            });
-
-        Some(Self { restore_focus, _keydown_guard: keydown_guard })
+            })
+        {
+            guards.push(g);
+        }
+        let c_focus = container;
+        if let Some(g) = EventListenerGuard::new(doc.into(), "focusin", true, None, move |evt| {
+            let target = evt.target().and_then(|t| t.dyn_into::<Node>().ok());
+            if !c_focus.contains(target.as_ref()) {
+                focus_first_or_container(&c_focus);
+            }
+        }) {
+            guards.push(g);
+        }
+        Some(Self { restore_focus, _guards: guards })
     }
 }
 

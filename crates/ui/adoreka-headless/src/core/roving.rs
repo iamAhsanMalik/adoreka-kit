@@ -1,4 +1,9 @@
-//! Roving-tabindex keyboard navigation math shared across composite widgets.
+//! Roving-tabindex keyboard navigation math and DOM focus state shared across composite widgets.
+
+use dioxus::prelude::*;
+
+use crate::core::dom;
+use crate::core::hooks::use_unique_id;
 
 /// Axis orientation for roving focus and ARIA `aria-orientation` attributes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -40,5 +45,174 @@ pub const fn roving_next_index(
         if cur == 0 { if roving_loop { last } else { 0 } } else { cur - 1 }
     } else {
         cur
+    }
+}
+
+/// Returns the first enabled index in `disabled`, or `0` when all items are disabled or empty.
+pub fn roving_first_enabled(disabled: &[bool]) -> usize {
+    disabled.iter().position(|&d| !d).unwrap_or(0)
+}
+
+/// Returns the last enabled index in `disabled`, or `0` when all items are disabled or empty.
+pub fn roving_last_enabled(disabled: &[bool]) -> usize {
+    disabled.iter().rposition(|&d| !d).unwrap_or(0)
+}
+
+/// Computes the next enabled index skipping disabled entries.
+///
+/// Wraps when `roving_loop` is `true`; otherwise stops at the nearest enabled boundary.
+pub fn roving_next_enabled(
+    current: usize,
+    disabled: &[bool],
+    delta: isize,
+    roving_loop: bool,
+) -> usize {
+    let count = disabled.len();
+    if count == 0 {
+        return 0;
+    }
+    let cur = current.min(count - 1);
+    let mut candidate = cur;
+    for _ in 0..count {
+        let next = roving_next_index(candidate, count, delta, roving_loop);
+        if next == candidate {
+            return cur;
+        }
+        candidate = next;
+        if !disabled[candidate] {
+            return candidate;
+        }
+    }
+    cur
+}
+
+#[derive(Clone, PartialEq, Eq)]
+struct RovingEntry {
+    id: String,
+    disabled: bool,
+}
+
+/// Reactive roving-tabindex registry tracking item DOM IDs, disabled state, and active focus.
+#[derive(Clone, Copy)]
+pub struct RovingState {
+    base_id: Signal<String>,
+    /// Currently active roving tab-stop index.
+    pub focused_index: Signal<usize>,
+    items: Signal<Vec<RovingEntry>>,
+}
+
+/// Creates a [`RovingState`] rooted at `initial_index`.
+pub fn use_roving_state(initial_index: usize) -> RovingState {
+    let base_id = use_unique_id();
+    let focused_index = use_signal(|| initial_index);
+    let items = use_signal(Vec::new);
+    RovingState { base_id, focused_index, items }
+}
+
+impl RovingState {
+    /// Returns a deterministic DOM element ID for item `index`.
+    pub fn item_id(self, index: usize) -> String {
+        let base = self.base_id.read();
+        format!("{base}-item-{index}")
+    }
+
+    /// Registers or reactively updates item `index` without mutating state during render.
+    pub fn register(mut self, index: usize, id: String, disabled: bool) {
+        use_effect(move || {
+            let entry = RovingEntry { id: id.clone(), disabled };
+            let needs_update = self.items.peek().get(index) != Some(&entry);
+            if needs_update {
+                let mut list = self.items.write();
+                if list.len() <= index {
+                    list.resize_with(index + 1, || RovingEntry {
+                        id: String::new(),
+                        disabled: true,
+                    });
+                }
+                list[index] = entry;
+            }
+        });
+    }
+
+    /// Returns `true` when `index` is the single active `tabindex="0"` stop.
+    pub fn is_tab_stop(self, index: usize) -> bool {
+        *self.focused_index.read() == index
+    }
+
+    /// Updates `focused_index` to `index` without forcing DOM focus (use in `onfocus`).
+    pub fn set_focused(mut self, index: usize) {
+        if *self.focused_index.peek() != index {
+            self.focused_index.set(index);
+        }
+    }
+
+    /// Sets `focused_index` to `index` and moves DOM focus to that item if registered.
+    pub fn focus_index(mut self, index: usize) {
+        self.focused_index.set(index);
+        let id = self
+            .items
+            .peek()
+            .get(index)
+            .filter(|e| !e.id.is_empty())
+            .map_or_else(|| self.item_id(index), |e| e.id.clone());
+        dom::focus_element_by_id(&id);
+    }
+
+    /// Moves focus by `delta`, skipping disabled items, and returns the target index.
+    pub fn focus_move(self, current: usize, delta: isize, roving_loop: bool) -> usize {
+        let disabled: Vec<bool> = self.items.peek().iter().map(|e| e.disabled).collect();
+        let target = if disabled.is_empty() {
+            current
+        } else {
+            roving_next_enabled(current, &disabled, delta, roving_loop)
+        };
+        self.focus_index(target);
+        target
+    }
+
+    /// Moves focus to the first enabled item and returns its index.
+    pub fn focus_first(self) -> usize {
+        let disabled: Vec<bool> = self.items.peek().iter().map(|e| e.disabled).collect();
+        let target = roving_first_enabled(&disabled);
+        self.focus_index(target);
+        target
+    }
+
+    /// Moves focus to the last enabled item and returns its index.
+    pub fn focus_last(self) -> usize {
+        let disabled: Vec<bool> = self.items.peek().iter().map(|e| e.disabled).collect();
+        let target = roving_last_enabled(&disabled);
+        self.focus_index(target);
+        target
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn skips_disabled_items_with_loop() {
+        let disabled = [false, true, true, false];
+        assert_eq!(roving_next_enabled(0, &disabled, 1, true), 3);
+        assert_eq!(roving_next_enabled(3, &disabled, 1, true), 0);
+        assert_eq!(roving_next_enabled(0, &disabled, -1, true), 3);
+    }
+
+    #[test]
+    fn clamps_without_loop() {
+        let disabled = [true, false, true, false, true];
+        assert_eq!(roving_first_enabled(&disabled), 1);
+        assert_eq!(roving_last_enabled(&disabled), 3);
+        assert_eq!(roving_next_enabled(3, &disabled, 1, false), 3);
+        assert_eq!(roving_next_enabled(1, &disabled, -1, false), 1);
+    }
+
+    #[test]
+    fn handles_empty_and_all_disabled() {
+        assert_eq!(roving_next_enabled(0, &[], 1, true), 0);
+        assert_eq!(roving_first_enabled(&[true, true]), 0);
+        assert_eq!(roving_last_enabled(&[true, true]), 0);
+        assert_eq!(roving_next_enabled(1, &[true, true, true], 1, true), 1);
     }
 }

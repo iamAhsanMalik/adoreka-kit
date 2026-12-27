@@ -3,7 +3,7 @@
 use dioxus::prelude::keyboard_types::{Key, NamedKey};
 use dioxus::prelude::*;
 
-use crate::core::{aria_bool, data_flag, roving_next_index};
+use crate::core::{RovingState, aria_bool, data_flag, use_roving_state};
 
 /// Single selectable option card inside [`ChoiceCards`].
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -81,6 +81,12 @@ pub fn ChoiceCards(
     let disabled_flags: Vec<bool> = options.iter().map(|opt| disabled || opt.disabled).collect();
     let active_idx = options.iter().position(|opt| opt.value == value).unwrap_or(0);
     let values: Vec<String> = options.iter().map(|opt| opt.value.clone()).collect();
+    let roving: RovingState = use_roving_state(active_idx);
+    let item_ids: Vec<String> = (0..options.len()).map(|i| roving.item_id(i)).collect();
+    for (idx, id) in item_ids.iter().enumerate() {
+        roving.register(idx, id.clone(), disabled_flags[idx]);
+    }
+    let roving_base_ids = item_ids.clone();
 
     rsx! {
         div {
@@ -96,19 +102,21 @@ pub fn ChoiceCards(
                 }
                 let next_idx = match evt.key() {
                     Key::Named(NamedKey::ArrowRight | NamedKey::ArrowDown) => {
-                        Some(next_enabled_index(active_idx, &disabled_flags, 1))
+                        Some(roving.focus_move(active_idx, 1, true))
                     }
                     Key::Named(NamedKey::ArrowLeft | NamedKey::ArrowUp) => {
-                        Some(next_enabled_index(active_idx, &disabled_flags, -1))
+                        Some(roving.focus_move(active_idx, -1, true))
                     }
-                    Key::Named(NamedKey::Home) => disabled_flags.iter().position(|d| !*d),
-                    Key::Named(NamedKey::End) => disabled_flags.iter().rposition(|d| !*d),
+                    Key::Named(NamedKey::Home) => Some(roving.focus_first()),
+                    Key::Named(NamedKey::End) => Some(roving.focus_last()),
                     _ => None,
                 };
                 if let Some(idx) = next_idx {
                     evt.prevent_default();
-                    if let Some(handler) = on_change {
-                        handler.call(values[idx].clone());
+                    if let Some(handler) = on_change
+                        && let Some(val) = values.get(idx)
+                    {
+                        handler.call(val.clone());
                     }
                 }
             },
@@ -118,10 +126,12 @@ pub fn ChoiceCards(
                     let selected = opt.value == value;
                     let is_disabled = disabled || opt.disabled;
                     let opt_value = opt.value.clone();
+                    let btn_id = roving_base_ids[idx].clone();
                     let tab_index = if idx == active_idx && !is_disabled { 0 } else { -1 };
                     rsx! {
                         button {
                             key: "{opt_value}",
+                            id: "{btn_id}",
                             r#type: "button",
                             role: "radio",
                             tabindex: "{tab_index}",
@@ -130,8 +140,10 @@ pub fn ChoiceCards(
                             "data-slot": "choice-card",
                             "data-selected": data_flag(selected),
                             "data-disabled": data_flag(is_disabled),
+                            onfocus: move |_| roving.set_focused(idx),
                             onclick: move |_| {
                                 if !is_disabled && let Some(handler) = on_change {
+                                    roving.set_focused(idx);
                                     handler.call(opt_value.clone());
                                 }
                             },
@@ -148,16 +160,4 @@ pub fn ChoiceCards(
             }
         }
     }
-}
-
-fn next_enabled_index(current: usize, disabled_flags: &[bool], delta: isize) -> usize {
-    let count = disabled_flags.len();
-    let mut candidate = current;
-    for _ in 0..count {
-        candidate = roving_next_index(candidate, count, delta, true);
-        if !disabled_flags[candidate] {
-            return candidate;
-        }
-    }
-    current
 }

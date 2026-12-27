@@ -4,7 +4,7 @@ use dioxus::prelude::keyboard_types::{Key, NamedKey};
 use dioxus::prelude::*;
 
 use crate::core::{
-    aria_bool, data_flag, dom, roving_next_index, use_controlled, use_global_escape_listener,
+    aria_bool, data_flag, dom, roving_next_index, use_controlled, use_escape_layer,
     use_outside_dismiss, use_unique_id,
 };
 
@@ -141,7 +141,7 @@ pub fn Popup(props: PopupProps) -> Element {
             ctx.set_open.call(false);
         }
     });
-    use_global_escape_listener(move || {
+    use_escape_layer(ctx.open, move || {
         if (ctx.open)() {
             ctx.set_open.call(false);
         }

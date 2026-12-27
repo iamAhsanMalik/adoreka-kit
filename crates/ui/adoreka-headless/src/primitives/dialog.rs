@@ -1,9 +1,10 @@
 //! Accessible modal dialog primitives with focus trap, Escape stack, and scroll lock.
 
 use dioxus::prelude::*;
+use dioxus_vdom::use_drop;
 
 use crate::core::{
-    data_flag, use_controlled, use_focus_trap, use_global_escape_listener, use_outside_dismiss,
+    data_flag, use_controlled, use_escape_layer, use_focus_trap, use_outside_dismiss,
     use_outside_scroll_lock, use_unique_id,
 };
 
@@ -15,6 +16,8 @@ struct DialogCtx {
     popup_id: Signal<String>,
     title_id: Signal<String>,
     desc_id: Signal<String>,
+    has_title: Signal<bool>,
+    has_desc: Signal<bool>,
 }
 
 /// Props for [`Root`].
@@ -42,6 +45,8 @@ pub fn Root(props: RootProps) -> Element {
     let popup_id = use_unique_id();
     let title_id = use_unique_id();
     let desc_id = use_unique_id();
+    let has_title = use_signal(|| false);
+    let has_desc = use_signal(|| false);
 
     use_context_provider(|| DialogCtx {
         open,
@@ -50,6 +55,8 @@ pub fn Root(props: RootProps) -> Element {
         popup_id,
         title_id,
         desc_id,
+        has_title,
+        has_desc,
     });
 
     rsx! { {props.children} }
@@ -128,10 +135,11 @@ pub struct PopupProps {
 pub fn Popup(props: PopupProps) -> Element {
     let ctx = use_context::<DialogCtx>();
     let is_open = (ctx.open)();
+    let modal_open = use_memo(move || ctx.is_modal && (ctx.open)());
 
-    use_focus_trap(ctx.popup_id, ctx.open);
-    use_outside_scroll_lock(ctx.popup_id, ctx.open);
-    use_global_escape_listener(move || {
+    use_focus_trap(ctx.popup_id, modal_open);
+    use_outside_scroll_lock(ctx.popup_id, modal_open);
+    use_escape_layer(ctx.open, move || {
         if (ctx.open)() {
             ctx.set_open.call(false);
         }
@@ -148,14 +156,16 @@ pub fn Popup(props: PopupProps) -> Element {
     let pid = ctx.popup_id.read().clone();
     let tid = ctx.title_id.read().clone();
     let did = ctx.desc_id.read().clone();
+    let labelledby = (*ctx.has_title.read()).then_some(tid);
+    let describedby = (*ctx.has_desc.read()).then_some(did);
 
     rsx! {
         div {
             id: "{pid}",
             role: "dialog",
             aria_modal: if ctx.is_modal { "true" } else { "false" },
-            aria_labelledby: "{tid}",
-            aria_describedby: "{did}",
+            aria_labelledby: labelledby,
+            aria_describedby: describedby,
             tabindex: "-1",
             "data-slot": "dialog-popup",
             "data-state": "open",
@@ -179,7 +189,17 @@ pub struct TitleProps {
 /// Accessible dialog heading wired via `aria-labelledby`.
 #[component]
 pub fn Title(props: TitleProps) -> Element {
-    let ctx = use_context::<DialogCtx>();
+    let mut ctx = use_context::<DialogCtx>();
+    use_effect(move || {
+        if !*ctx.has_title.peek() {
+            ctx.has_title.set(true);
+        }
+    });
+    use_drop(move || {
+        if *ctx.has_title.peek() {
+            ctx.has_title.set(false);
+        }
+    });
     let tid = ctx.title_id.read().clone();
     rsx! {
         h2 {
@@ -204,7 +224,17 @@ pub struct DescriptionProps {
 /// Accessible dialog description wired via `aria-describedby`.
 #[component]
 pub fn Description(props: DescriptionProps) -> Element {
-    let ctx = use_context::<DialogCtx>();
+    let mut ctx = use_context::<DialogCtx>();
+    use_effect(move || {
+        if !*ctx.has_desc.peek() {
+            ctx.has_desc.set(true);
+        }
+    });
+    use_drop(move || {
+        if *ctx.has_desc.peek() {
+            ctx.has_desc.set(false);
+        }
+    });
     let did = ctx.desc_id.read().clone();
     rsx! {
         p {
