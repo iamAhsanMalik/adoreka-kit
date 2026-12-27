@@ -3,14 +3,13 @@
 use dioxus::prelude::keyboard_types::{Key, NamedKey};
 use dioxus::prelude::*;
 
-use crate::core::{Orientation, data_flag, roving_next_index};
+use crate::core::{Orientation, RovingState, data_flag, use_roving_state};
 
 #[derive(Clone, Copy)]
 struct ToolbarCtx {
     disabled: ReadSignal<bool>,
-    horizontal: ReadSignal<bool>,
-    focused_index: Signal<usize>,
-    item_count: Signal<usize>,
+    horizontal: Option<ReadSignal<bool>>,
+    roving: RovingState,
 }
 
 /// Props for [`Root`].
@@ -20,8 +19,8 @@ pub struct RootProps {
     #[props(default)]
     pub disabled: ReadSignal<bool>,
     /// Horizontal navigation when `true`, vertical when `false`.
-    #[props(default = ReadSignal::new(Signal::new(true)))]
-    pub horizontal: ReadSignal<bool>,
+    #[props(default)]
+    pub horizontal: Option<ReadSignal<bool>>,
     /// Accessible label for the toolbar container.
     #[props(default)]
     pub aria_label: Option<String>,
@@ -35,17 +34,15 @@ pub struct RootProps {
 /// Grouping container exposing `role="toolbar"` and `aria-orientation`.
 #[component]
 pub fn Root(props: RootProps) -> Element {
-    let focused_index = use_signal(|| 0usize);
-    let item_count = use_signal(|| 0usize);
+    let roving = use_roving_state(0);
     use_context_provider(|| ToolbarCtx {
         disabled: props.disabled,
         horizontal: props.horizontal,
-        focused_index,
-        item_count,
+        roving,
     });
 
-    let orientation =
-        if (props.horizontal)() { Orientation::Horizontal } else { Orientation::Vertical };
+    let is_horiz = props.horizontal.is_none_or(|h| h());
+    let orientation = if is_horiz { Orientation::Horizontal } else { Orientation::Vertical };
     rsx! {
         div {
             role: "toolbar",
@@ -81,51 +78,54 @@ pub struct ButtonProps {
 /// Action button participating in toolbar roving tabindex.
 #[component]
 pub fn Button(props: ButtonProps) -> Element {
-    let mut ctx = use_context::<ToolbarCtx>();
-    use_hook(move || {
-        let next = (*ctx.item_count.peek()).max(props.index + 1);
-        ctx.item_count.set(next);
-    });
-
+    let ctx = use_context::<ToolbarCtx>();
     let is_disabled = (ctx.disabled)() || (props.disabled)();
-    let tab_index = if *ctx.focused_index.read() == props.index { 0 } else { -1 };
+    let btn_id = ctx.roving.item_id(props.index);
+    ctx.roving.register(props.index, btn_id.clone(), is_disabled);
+    let tab_index = if ctx.roving.is_tab_stop(props.index) { 0 } else { -1 };
 
     rsx! {
         button {
+            id: "{btn_id}",
             r#type: "button",
             disabled: is_disabled,
             tabindex: "{tab_index}",
             "data-slot": "toolbar-button",
             "data-disabled": data_flag(is_disabled),
-            onfocus: move |_| ctx.focused_index.set(props.index),
+            onfocus: move |_| ctx.roving.set_focused(props.index),
             onclick: move |evt| {
                 if !is_disabled {
                     props.on_click.call(evt);
                 }
             },
             onkeydown: move |evt: KeyboardEvent| {
-                let count = *ctx.item_count.read();
-                let horiz = (ctx.horizontal)();
-                let next = match evt.key() {
+                let horiz = ctx.horizontal.is_none_or(|h| h());
+                match evt.key() {
                     Key::Named(NamedKey::ArrowRight) if horiz => {
-                        Some(roving_next_index(props.index, count, 1, true))
+                        evt.prevent_default();
+                        ctx.roving.focus_move(props.index, 1, true);
                     }
                     Key::Named(NamedKey::ArrowLeft) if horiz => {
-                        Some(roving_next_index(props.index, count, -1, true))
+                        evt.prevent_default();
+                        ctx.roving.focus_move(props.index, -1, true);
                     }
                     Key::Named(NamedKey::ArrowDown) if !horiz => {
-                        Some(roving_next_index(props.index, count, 1, true))
+                        evt.prevent_default();
+                        ctx.roving.focus_move(props.index, 1, true);
                     }
                     Key::Named(NamedKey::ArrowUp) if !horiz => {
-                        Some(roving_next_index(props.index, count, -1, true))
+                        evt.prevent_default();
+                        ctx.roving.focus_move(props.index, -1, true);
                     }
-                    Key::Named(NamedKey::Home) => Some(0),
-                    Key::Named(NamedKey::End) => Some(count.saturating_sub(1)),
-                    _ => None,
-                };
-                if let Some(target) = next {
-                    evt.prevent_default();
-                    ctx.focused_index.set(target);
+                    Key::Named(NamedKey::Home) => {
+                        evt.prevent_default();
+                        ctx.roving.focus_first();
+                    }
+                    Key::Named(NamedKey::End) => {
+                        evt.prevent_default();
+                        ctx.roving.focus_last();
+                    }
+                    _ => {}
                 }
             },
             ..props.attributes,
@@ -146,7 +146,7 @@ pub struct SeparatorProps {
 #[component]
 pub fn Separator(props: SeparatorProps) -> Element {
     let ctx = use_context::<ToolbarCtx>();
-    let orientation = if (ctx.horizontal)() { "vertical" } else { "horizontal" };
+    let orientation = if ctx.horizontal.is_none_or(|h| h()) { "vertical" } else { "horizontal" };
     rsx! {
         div {
             role: "separator",

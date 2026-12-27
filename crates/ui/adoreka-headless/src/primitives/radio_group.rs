@@ -3,7 +3,7 @@
 use dioxus::prelude::keyboard_types::{Key, NamedKey};
 use dioxus::prelude::*;
 
-use crate::core::{Orientation, data_flag, roving_next_index, use_controlled};
+use crate::core::{Orientation, RovingState, data_flag, use_controlled, use_roving_state};
 
 #[derive(Clone, Copy)]
 struct RadioGroupCtx {
@@ -12,8 +12,8 @@ struct RadioGroupCtx {
     horizontal: bool,
     roving_loop: bool,
     disabled: ReadSignal<bool>,
-    item_count: Signal<usize>,
-    focused_index: Signal<usize>,
+    roving: RovingState,
+    values: Signal<Vec<String>>,
 }
 
 /// Props for [`Root`].
@@ -51,8 +51,8 @@ pub struct RootProps {
 pub fn Root(props: RootProps) -> Element {
     let (value, set_value) =
         use_controlled(props.value, props.default_value, props.on_value_change);
-    let item_count = use_signal(|| 0usize);
-    let focused_index = use_signal(|| 0usize);
+    let roving = use_roving_state(0);
+    let values = use_signal(Vec::new);
 
     use_context_provider(|| RadioGroupCtx {
         value,
@@ -60,8 +60,8 @@ pub fn Root(props: RootProps) -> Element {
         horizontal: props.horizontal,
         roving_loop: props.roving_loop,
         disabled: props.disabled,
-        item_count,
-        focused_index,
+        roving,
+        values,
     });
 
     let orientation =
@@ -101,18 +101,35 @@ pub struct ItemProps {
 #[component]
 pub fn Item(props: ItemProps) -> Element {
     let mut ctx = use_context::<RadioGroupCtx>();
-    use_hook(move || {
-        let next_len = (*ctx.item_count.peek()).max(props.index + 1);
-        ctx.item_count.set(next_len);
-    });
-
     let is_checked = ctx.value.read().as_str() == props.value;
     let is_disabled = (ctx.disabled)() || (props.disabled)();
-    let tab_index = if is_checked || *ctx.focused_index.read() == props.index { 0 } else { -1 };
+    let item_id = ctx.roving.item_id(props.index);
+    ctx.roving.register(props.index, item_id.clone(), is_disabled);
+
+    let val_reg = props.value.clone();
+    let idx = props.index;
+    use_effect(move || {
+        let needs_update = ctx.values.peek().get(idx) != Some(&val_reg);
+        if needs_update {
+            let mut list = ctx.values.write();
+            if list.len() <= idx {
+                list.resize(idx + 1, String::new());
+            }
+            list[idx].clone_from(&val_reg);
+        }
+    });
+    use_hook(move || {
+        if is_checked {
+            ctx.roving.set_focused(idx);
+        }
+    });
+
+    let tab_index = if ctx.roving.is_tab_stop(props.index) { 0 } else { -1 };
     let val_click = props.value.clone();
 
     rsx! {
         button {
+            id: "{item_id}",
             r#type: "button",
             role: "radio",
             aria_checked: if is_checked { "true" } else { "false" },
@@ -123,29 +140,29 @@ pub fn Item(props: ItemProps) -> Element {
             "data-checked": data_flag(is_checked),
             "data-unchecked": data_flag(!is_checked),
             "data-disabled": data_flag(is_disabled),
-            onfocus: move |_| ctx.focused_index.set(props.index),
-            onclick: move |_| ctx.set_value.call(val_click.clone()),
+            onfocus: move |_| ctx.roving.set_focused(props.index),
+            onclick: move |_| {
+                ctx.roving.set_focused(props.index);
+                ctx.set_value.call(val_click.clone());
+            },
             onkeydown: move |evt: KeyboardEvent| {
-                let count = *ctx.item_count.peek();
-                let delta = match (ctx.horizontal, evt.key()) {
+                let target = match (ctx.horizontal, evt.key()) {
                     (true, Key::Named(NamedKey::ArrowRight))
-                    | (false, Key::Named(NamedKey::ArrowDown)) => 1,
+                    | (false, Key::Named(NamedKey::ArrowDown)) => {
+                        ctx.roving.focus_move(props.index, 1, ctx.roving_loop)
+                    }
                     (true, Key::Named(NamedKey::ArrowLeft))
-                    | (false, Key::Named(NamedKey::ArrowUp)) => -1,
-                    (_, Key::Named(NamedKey::Home)) => {
-                        evt.prevent_default();
-                        ctx.focused_index.set(0);
-                        return;
+                    | (false, Key::Named(NamedKey::ArrowUp)) => {
+                        ctx.roving.focus_move(props.index, -1, ctx.roving_loop)
                     }
-                    (_, Key::Named(NamedKey::End)) => {
-                        evt.prevent_default();
-                        ctx.focused_index.set(count.saturating_sub(1));
-                        return;
-                    }
+                    (_, Key::Named(NamedKey::Home)) => ctx.roving.focus_first(),
+                    (_, Key::Named(NamedKey::End)) => ctx.roving.focus_last(),
                     _ => return,
                 };
                 evt.prevent_default();
-                ctx.focused_index.set(roving_next_index(props.index, count, delta, ctx.roving_loop));
+                if let Some(next_val) = ctx.values.peek().get(target).filter(|v| !v.is_empty()) {
+                    ctx.set_value.call(next_val.clone());
+                }
             },
             ..props.attributes,
             {props.children}

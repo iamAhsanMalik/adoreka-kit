@@ -1,8 +1,11 @@
 //! Accessible carousel primitives (`aria-roledescription="carousel"`, slide navigation).
 
+use dioxus::prelude::keyboard_types::{Key, NamedKey};
 use dioxus::prelude::*;
 
-use crate::core::{aria_bool, data_flag, roving_next_index, use_controlled};
+use crate::core::{
+    RovingState, aria_bool, data_flag, roving_next_index, use_controlled, use_roving_state,
+};
 
 /// Carousel scroll/navigation axis emitted as `data-orientation`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -31,6 +34,7 @@ struct CarouselCtx {
     slide_count: Signal<usize>,
     loop_slides: bool,
     orientation: CarouselOrientation,
+    roving: RovingState,
 }
 
 /// Props for [`Root`].
@@ -66,12 +70,14 @@ pub fn Root(props: RootProps) -> Element {
     let (active, set_active) =
         use_controlled(props.active_index, props.default_index, props.on_index_change);
     let slide_count = use_signal(|| 0usize);
+    let roving = use_roving_state(props.default_index);
     use_context_provider(|| CarouselCtx {
         active,
         set_active,
         slide_count,
         loop_slides: props.loop_slides,
         orientation: props.orientation,
+        roving,
     });
     rsx! {
         section {
@@ -267,16 +273,43 @@ pub struct IndicatorProps {
 pub fn Indicator(props: IndicatorProps) -> Element {
     let ctx = use_context::<CarouselCtx>();
     let is_active = (ctx.active)() == props.index;
+    let item_id = ctx.roving.item_id(props.index);
+    ctx.roving.register(props.index, item_id.clone(), false);
+    let tab_index = if ctx.roving.is_tab_stop(props.index) { 0 } else { -1 };
     let label = format!("Go to slide {}", props.index + 1);
     rsx! {
         button {
+            id: "{item_id}",
             r#type: "button",
             role: "tab",
+            tabindex: "{tab_index}",
             aria_label: "{label}",
             aria_selected: aria_bool(is_active),
             "data-slot": "carousel-indicator",
             "data-active": data_flag(is_active),
-            onclick: move |_| ctx.set_active.call(props.index),
+            onfocus: move |_| ctx.roving.set_focused(props.index),
+            onclick: move |_| {
+                ctx.roving.set_focused(props.index);
+                ctx.set_active.call(props.index);
+            },
+            onkeydown: move |evt: KeyboardEvent| {
+                let horiz = ctx.orientation == CarouselOrientation::Horizontal;
+                let target = match (horiz, evt.key()) {
+                    (true, Key::Named(NamedKey::ArrowRight))
+                    | (false, Key::Named(NamedKey::ArrowDown)) => {
+                        ctx.roving.focus_move(props.index, 1, ctx.loop_slides)
+                    }
+                    (true, Key::Named(NamedKey::ArrowLeft))
+                    | (false, Key::Named(NamedKey::ArrowUp)) => {
+                        ctx.roving.focus_move(props.index, -1, ctx.loop_slides)
+                    }
+                    (_, Key::Named(NamedKey::Home)) => ctx.roving.focus_first(),
+                    (_, Key::Named(NamedKey::End)) => ctx.roving.focus_last(),
+                    _ => return,
+                };
+                evt.prevent_default();
+                ctx.set_active.call(target);
+            },
             ..props.attributes,
         }
     }

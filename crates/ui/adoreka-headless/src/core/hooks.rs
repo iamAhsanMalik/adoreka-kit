@@ -1,5 +1,6 @@
 //! Reactive hooks for unique IDs, controlled state, Escape stacks, focus traps, and dismissal.
 
+use std::cell::RefCell;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -86,6 +87,42 @@ where
 /// Registers a global Escape listener so open overlays dismiss on Escape regardless of focus.
 pub fn use_global_escape_listener(on_escape: impl FnMut() + Clone + 'static) {
     use_global_keydown_listener("Escape", on_escape);
+}
+
+thread_local! {
+    static DISMISS_STACK: RefCell<Vec<usize>> = const { RefCell::new(Vec::new()) };
+}
+
+fn next_layer_id() -> usize {
+    static NEXT_LAYER_ID: AtomicUsize = AtomicUsize::new(1);
+    NEXT_LAYER_ID.fetch_add(1, Ordering::Relaxed)
+}
+
+/// Registers a LIFO Escape dismissal handler active only while this overlay is topmost.
+pub fn use_escape_layer(
+    active: impl Readable<Target = bool> + Copy + 'static,
+    on_escape: impl FnMut() + Clone + 'static,
+) {
+    let layer_id = use_hook(next_layer_id);
+    use_effect_with_cleanup(move || {
+        let guard = if active.cloned() {
+            DISMISS_STACK.with(|stack| stack.borrow_mut().push(layer_id));
+            let mut handler = on_escape.clone();
+            dom::add_document_keydown_listener("Escape", move || {
+                let is_top =
+                    DISMISS_STACK.with(|stack| stack.borrow().last().copied() == Some(layer_id));
+                if is_top {
+                    handler();
+                }
+            })
+        } else {
+            None
+        };
+        move || {
+            DISMISS_STACK.with(|stack| stack.borrow_mut().retain(|&id| id != layer_id));
+            drop(guard);
+        }
+    });
 }
 
 /// Registers a document-level `keydown` listener for `key` (zero `document::eval`).
@@ -175,7 +212,7 @@ pub fn use_animated_open(open: impl Readable<Target = bool> + Copy + 'static) ->
         });
         if open.cloned() {
             show_in_dom.set(true);
-        } else {
+        } else if *show_in_dom.peek() {
             let element = mounted.peek().clone();
             spawn(async move {
                 if let Some(el) = element {

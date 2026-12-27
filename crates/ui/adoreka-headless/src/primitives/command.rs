@@ -3,13 +3,12 @@
 use dioxus::prelude::keyboard_types::{Key, NamedKey};
 use dioxus::prelude::*;
 
-use crate::core::{aria_bool, data_flag, roving_next_index, use_unique_id};
+use crate::core::{RovingState, aria_bool, data_flag, use_roving_state, use_unique_id};
 
 #[derive(Clone, Copy)]
 struct CommandCtx {
     query: Signal<String>,
-    focused_index: Signal<usize>,
-    item_count: Signal<usize>,
+    roving: RovingState,
     list_id: Signal<String>,
     on_select: Callback<String>,
 }
@@ -31,16 +30,9 @@ pub struct RootProps {
 #[component]
 pub fn Root(props: RootProps) -> Element {
     let query = use_signal(String::new);
-    let focused_index = use_signal(|| 0usize);
-    let item_count = use_signal(|| 0usize);
+    let roving = use_roving_state(0);
     let list_id = use_unique_id();
-    use_context_provider(|| CommandCtx {
-        query,
-        focused_index,
-        item_count,
-        list_id,
-        on_select: props.on_select,
-    });
+    use_context_provider(|| CommandCtx { query, roving, list_id, on_select: props.on_select });
     rsx! { div { "data-slot": "command", ..props.attributes, {props.children} } }
 }
 
@@ -61,33 +53,40 @@ pub fn Input(props: InputProps) -> Element {
     let mut ctx = use_context::<CommandCtx>();
     let lid = ctx.list_id.read().clone();
     let val = ctx.query.read().clone();
+    let active_desc = ctx.roving.item_id(*ctx.roving.focused_index.read());
     rsx! {
         input {
             r#type: "text",
             role: "combobox",
             aria_expanded: "true",
             aria_controls: "{lid}",
+            aria_activedescendant: "{active_desc}",
             value: "{val}",
             placeholder: "{props.placeholder}",
             "data-slot": "command-input",
             oninput: move |evt| {
                 ctx.query.set(evt.value());
-                ctx.focused_index.set(0);
+                ctx.roving.set_focused(0);
             },
             onkeydown: move |evt: KeyboardEvent| {
-                let count = *ctx.item_count.read();
-                let cur = *ctx.focused_index.read();
+                let cur = *ctx.roving.focused_index.peek();
                 match evt.key() {
                     Key::Named(NamedKey::ArrowDown) => {
                         evt.prevent_default();
-                        ctx.focused_index.set(roving_next_index(cur, count, 1, true));
+                        ctx.roving.focus_move(cur, 1, true);
                     }
                     Key::Named(NamedKey::ArrowUp) => {
                         evt.prevent_default();
-                        ctx.focused_index.set(roving_next_index(cur, count, -1, true));
+                        ctx.roving.focus_move(cur, -1, true);
                     }
-                    Key::Named(NamedKey::Home) => ctx.focused_index.set(0),
-                    Key::Named(NamedKey::End) => ctx.focused_index.set(count.saturating_sub(1)),
+                    Key::Named(NamedKey::Home) => {
+                        evt.prevent_default();
+                        ctx.roving.focus_first();
+                    }
+                    Key::Named(NamedKey::End) => {
+                        evt.prevent_default();
+                        ctx.roving.focus_last();
+                    }
                     _ => {}
                 }
             },
@@ -190,16 +189,15 @@ pub struct ItemProps {
 /// Selectable command entry (`role="option"`, `aria-selected`).
 #[component]
 pub fn Item(props: ItemProps) -> Element {
-    let mut ctx = use_context::<CommandCtx>();
-    use_hook(move || {
-        let next = (*ctx.item_count.peek()).max(props.index + 1);
-        ctx.item_count.set(next);
-    });
-    let is_focused = *ctx.focused_index.read() == props.index;
+    let ctx = use_context::<CommandCtx>();
     let is_disabled = (props.disabled)();
+    let item_id = ctx.roving.item_id(props.index);
+    ctx.roving.register(props.index, item_id.clone(), is_disabled);
+    let is_focused = ctx.roving.is_tab_stop(props.index);
     let val = props.value.clone();
     rsx! {
         button {
+            id: "{item_id}",
             r#type: "button",
             role: "option",
             aria_selected: aria_bool(is_focused),
@@ -207,7 +205,7 @@ pub fn Item(props: ItemProps) -> Element {
             "data-slot": "command-item",
             "data-selected": data_flag(is_focused),
             "data-disabled": data_flag(is_disabled),
-            onfocus: move |_| ctx.focused_index.set(props.index),
+            onfocus: move |_| ctx.roving.set_focused(props.index),
             onclick: move |_| {
                 if !is_disabled {
                     ctx.on_select.call(val.clone());

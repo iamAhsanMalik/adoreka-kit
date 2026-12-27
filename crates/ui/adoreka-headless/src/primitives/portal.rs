@@ -59,11 +59,22 @@ pub struct PortalInProps {
 /// Sends `children` into the registered [`PortalOut`] host without emitting local markup.
 #[component]
 pub fn PortalIn(props: PortalInProps) -> Element {
-    let slot = try_use_context::<PortalCtx>()
-        .and_then(|ctx| ctx.portals.peek().get(&props.portal.0).copied());
-    if let Some(mut slot) = slot {
-        slot.set(props.children);
-    }
+    let portal_id = props.portal.0;
+    let children = props.children.clone();
+    use_effect(move || {
+        if let Some(mut slot) = try_use_context::<PortalCtx>()
+            .and_then(|ctx| ctx.portals.peek().get(&portal_id).copied())
+        {
+            slot.set(children.clone());
+        }
+    });
+    use_drop(move || {
+        if let Some(mut slot) = try_consume_context::<PortalCtx>()
+            .and_then(|ctx| ctx.portals.peek().get(&portal_id).copied())
+        {
+            slot.set(VNode::empty());
+        }
+    });
     rsx! {}
 }
 

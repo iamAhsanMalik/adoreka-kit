@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use dioxus::prelude::keyboard_types::{Key, NamedKey};
 use dioxus::prelude::*;
 
-use crate::core::{Orientation, data_flag, roving_next_index, use_controlled};
+use crate::core::{Orientation, RovingState, data_flag, use_controlled, use_roving_state};
 
 #[derive(Clone, Copy)]
 struct ToggleGroupCtx {
@@ -13,8 +13,7 @@ struct ToggleGroupCtx {
     horizontal: bool,
     roving_loop: bool,
     disabled: ReadSignal<bool>,
-    focused_index: Signal<usize>,
-    item_count: Signal<usize>,
+    roving: RovingState,
     toggle: Callback<usize>,
 }
 
@@ -53,8 +52,7 @@ pub struct RootProps {
 pub fn Root(props: RootProps) -> Element {
     let (pressed, set_pressed) =
         use_controlled(props.pressed, props.default_pressed, props.on_pressed_change);
-    let focused_index = use_signal(|| 0usize);
-    let item_count = use_signal(|| 0usize);
+    let roving = use_roving_state(0);
     let allow_multiple = props.allow_multiple_pressed;
 
     let toggle = use_callback(move |idx: usize| {
@@ -75,8 +73,7 @@ pub fn Root(props: RootProps) -> Element {
         horizontal: props.horizontal,
         roving_loop: props.roving_loop,
         disabled: props.disabled,
-        focused_index,
-        item_count,
+        roving,
         toggle,
     });
 
@@ -114,18 +111,16 @@ pub struct ItemProps {
 /// Individual toggle button participating in group roving focus.
 #[component]
 pub fn Item(props: ItemProps) -> Element {
-    let mut ctx = use_context::<ToggleGroupCtx>();
-    use_hook(move || {
-        let next_len = (*ctx.item_count.peek()).max(props.index + 1);
-        ctx.item_count.set(next_len);
-    });
-
+    let ctx = use_context::<ToggleGroupCtx>();
     let is_pressed = ctx.pressed.read().contains(&props.index);
     let is_disabled = (ctx.disabled)() || (props.disabled)();
-    let tab_index = if *ctx.focused_index.read() == props.index { 0 } else { -1 };
+    let item_id = ctx.roving.item_id(props.index);
+    ctx.roving.register(props.index, item_id.clone(), is_disabled);
+    let tab_index = if ctx.roving.is_tab_stop(props.index) { 0 } else { -1 };
 
     rsx! {
         button {
+            id: "{item_id}",
             r#type: "button",
             aria_pressed: if is_pressed { "true" } else { "false" },
             disabled: is_disabled,
@@ -134,10 +129,9 @@ pub fn Item(props: ItemProps) -> Element {
             "data-state": if is_pressed { "on" } else { "off" },
             "data-pressed": data_flag(is_pressed),
             "data-disabled": data_flag(is_disabled),
-            onfocus: move |_| ctx.focused_index.set(props.index),
+            onfocus: move |_| ctx.roving.set_focused(props.index),
             onclick: move |_| ctx.toggle.call(props.index),
             onkeydown: move |evt: KeyboardEvent| {
-                let count = *ctx.item_count.peek();
                 let delta = match (ctx.horizontal, evt.key()) {
                     (true, Key::Named(NamedKey::ArrowRight))
                     | (false, Key::Named(NamedKey::ArrowDown)) => 1,
@@ -145,18 +139,18 @@ pub fn Item(props: ItemProps) -> Element {
                     | (false, Key::Named(NamedKey::ArrowUp)) => -1,
                     (_, Key::Named(NamedKey::Home)) => {
                         evt.prevent_default();
-                        ctx.focused_index.set(0);
+                        ctx.roving.focus_first();
                         return;
                     }
                     (_, Key::Named(NamedKey::End)) => {
                         evt.prevent_default();
-                        ctx.focused_index.set(count.saturating_sub(1));
+                        ctx.roving.focus_last();
                         return;
                     }
                     _ => return,
                 };
                 evt.prevent_default();
-                ctx.focused_index.set(roving_next_index(props.index, count, delta, ctx.roving_loop));
+                ctx.roving.focus_move(props.index, delta, ctx.roving_loop);
             },
             ..props.attributes,
             {props.children}

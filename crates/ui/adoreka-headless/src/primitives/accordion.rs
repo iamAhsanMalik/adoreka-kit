@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use dioxus::prelude::keyboard_types::{Key, NamedKey};
 use dioxus::prelude::*;
 
-use crate::core::{Orientation, data_flag, roving_next_index, use_unique_id};
+use crate::core::{Orientation, RovingState, data_flag, use_roving_state, use_unique_id};
 
 #[derive(Clone, Copy)]
 struct AccordionCtx {
@@ -15,8 +15,7 @@ struct AccordionCtx {
     horizontal: bool,
     roving_loop: bool,
     disabled: ReadSignal<bool>,
-    item_count: Signal<usize>,
-    focused_index: Signal<usize>,
+    roving: RovingState,
 }
 
 #[derive(Clone, Copy)]
@@ -56,8 +55,7 @@ pub struct RootProps {
 #[component]
 pub fn Root(props: RootProps) -> Element {
     let open_items = use_signal(HashSet::<usize>::new);
-    let item_count = use_signal(|| 0usize);
-    let focused_index = use_signal(|| 0usize);
+    let roving = use_roving_state(0);
 
     use_context_provider(|| AccordionCtx {
         open_items,
@@ -66,8 +64,7 @@ pub fn Root(props: RootProps) -> Element {
         horizontal: props.horizontal,
         roving_loop: props.roving_loop,
         disabled: props.disabled,
-        item_count,
-        focused_index,
+        roving,
     });
 
     let orientation =
@@ -109,8 +106,6 @@ pub fn Item(props: ItemProps) -> Element {
     let content_id = use_unique_id();
 
     use_hook(move || {
-        let next_len = (*ctx.item_count.peek()).max(props.index + 1);
-        ctx.item_count.set(next_len);
         if props.default_open {
             ctx.open_items.write().insert(props.index);
         }
@@ -179,6 +174,7 @@ pub fn Trigger(props: TriggerProps) -> Element {
     let is_disabled = (root.disabled)() || (item.disabled)();
     let tid = item.trigger_id.read().clone();
     let cid = item.content_id.read().clone();
+    root.roving.register(item.index, tid.clone(), is_disabled);
 
     rsx! {
         button {
@@ -191,7 +187,7 @@ pub fn Trigger(props: TriggerProps) -> Element {
             "data-state": if is_open { "open" } else { "closed" },
             "data-open": data_flag(is_open),
             "data-closed": data_flag(!is_open),
-            onfocus: move |_| root.focused_index.set(item.index),
+            onfocus: move |_| root.roving.set_focused(item.index),
             onclick: move |_| {
                 let mut open = root.open_items.write();
                 if open.contains(&item.index) {
@@ -206,7 +202,6 @@ pub fn Trigger(props: TriggerProps) -> Element {
                 }
             },
             onkeydown: move |evt: KeyboardEvent| {
-                let count = *root.item_count.peek();
                 let delta = match (root.horizontal, evt.key()) {
                     (true, Key::Named(NamedKey::ArrowRight))
                     | (false, Key::Named(NamedKey::ArrowDown)) => 1,
@@ -214,18 +209,18 @@ pub fn Trigger(props: TriggerProps) -> Element {
                     | (false, Key::Named(NamedKey::ArrowUp)) => -1,
                     (_, Key::Named(NamedKey::Home)) => {
                         evt.prevent_default();
-                        root.focused_index.set(0);
+                        root.roving.focus_first();
                         return;
                     }
                     (_, Key::Named(NamedKey::End)) => {
                         evt.prevent_default();
-                        root.focused_index.set(count.saturating_sub(1));
+                        root.roving.focus_last();
                         return;
                     }
                     _ => return,
                 };
                 evt.prevent_default();
-                root.focused_index.set(roving_next_index(item.index, count, delta, root.roving_loop));
+                root.roving.focus_move(item.index, delta, root.roving_loop);
             },
             ..props.attributes,
             {props.children}

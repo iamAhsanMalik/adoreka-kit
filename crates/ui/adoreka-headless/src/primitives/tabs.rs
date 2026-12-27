@@ -3,7 +3,7 @@
 use dioxus::prelude::keyboard_types::{Key, NamedKey};
 use dioxus::prelude::*;
 
-use crate::core::{Orientation, data_flag, roving_next_index, use_controlled, use_unique_id};
+use crate::core::{Orientation, RovingState, data_flag, use_controlled, use_roving_state};
 
 #[derive(Clone, Copy)]
 struct TabsCtx {
@@ -11,9 +11,7 @@ struct TabsCtx {
     set_value: Callback<String>,
     horizontal: bool,
     roving_loop: bool,
-    base_id: Signal<String>,
-    tab_count: Signal<usize>,
-    focused_index: Signal<usize>,
+    roving: RovingState,
 }
 
 /// Props for [`Root`].
@@ -45,18 +43,14 @@ pub struct RootProps {
 pub fn Root(props: RootProps) -> Element {
     let (value, set_value) =
         use_controlled(props.value, props.default_value, props.on_value_change);
-    let base_id = use_unique_id();
-    let tab_count = use_signal(|| 0usize);
-    let focused_index = use_signal(|| 0usize);
+    let roving = use_roving_state(0);
 
     use_context_provider(|| TabsCtx {
         value,
         set_value,
         horizontal: props.horizontal,
         roving_loop: props.roving_loop,
-        base_id,
-        tab_count,
-        focused_index,
+        roving,
     });
 
     let orientation =
@@ -118,18 +112,21 @@ pub struct TabProps {
 /// Selectable tab button (`role="tab"`, `aria-selected`, roving `tabindex`).
 #[component]
 pub fn Tab(props: TabProps) -> Element {
-    let mut ctx = use_context::<TabsCtx>();
-    use_hook(move || {
-        let next_len = (*ctx.tab_count.peek()).max(props.index + 1);
-        ctx.tab_count.set(next_len);
-    });
-
+    let ctx = use_context::<TabsCtx>();
     let is_selected = ctx.value.read().as_str() == props.value;
     let is_disabled = (props.disabled)();
-    let tab_index = if is_selected || *ctx.focused_index.read() == props.index { 0 } else { -1 };
-    let base = ctx.base_id.read().clone();
-    let tab_id = format!("{base}-tab-{}", props.value);
-    let panel_id = format!("{base}-panel-{}", props.value);
+    let tab_id = ctx.roving.item_id(props.index);
+    let panel_id = format!("{tab_id}-panel");
+    ctx.roving.register(props.index, tab_id.clone(), is_disabled);
+
+    let idx = props.index;
+    use_hook(move || {
+        if is_selected {
+            ctx.roving.set_focused(idx);
+        }
+    });
+
+    let tab_index = if ctx.roving.is_tab_stop(props.index) { 0 } else { -1 };
     let val_click = props.value.clone();
 
     rsx! {
@@ -145,10 +142,12 @@ pub fn Tab(props: TabProps) -> Element {
             "data-state": if is_selected { "active" } else { "inactive" },
             "data-selected": data_flag(is_selected),
             "data-disabled": data_flag(is_disabled),
-            onfocus: move |_| ctx.focused_index.set(props.index),
-            onclick: move |_| ctx.set_value.call(val_click.clone()),
+            onfocus: move |_| ctx.roving.set_focused(props.index),
+            onclick: move |_| {
+                ctx.roving.set_focused(props.index);
+                ctx.set_value.call(val_click.clone());
+            },
             onkeydown: move |evt: KeyboardEvent| {
-                let count = *ctx.tab_count.peek();
                 let delta = match (ctx.horizontal, evt.key()) {
                     (true, Key::Named(NamedKey::ArrowRight))
                     | (false, Key::Named(NamedKey::ArrowDown)) => 1,
@@ -156,18 +155,18 @@ pub fn Tab(props: TabProps) -> Element {
                     | (false, Key::Named(NamedKey::ArrowUp)) => -1,
                     (_, Key::Named(NamedKey::Home)) => {
                         evt.prevent_default();
-                        ctx.focused_index.set(0);
+                        ctx.roving.focus_first();
                         return;
                     }
                     (_, Key::Named(NamedKey::End)) => {
                         evt.prevent_default();
-                        ctx.focused_index.set(count.saturating_sub(1));
+                        ctx.roving.focus_last();
                         return;
                     }
                     _ => return,
                 };
                 evt.prevent_default();
-                ctx.focused_index.set(roving_next_index(props.index, count, delta, ctx.roving_loop));
+                ctx.roving.focus_move(props.index, delta, ctx.roving_loop);
             },
             ..props.attributes,
             {props.children}
@@ -200,9 +199,8 @@ pub fn Panel(props: PanelProps) -> Element {
     if !is_selected && !props.keep_mounted {
         return rsx! {};
     }
-    let base = ctx.base_id.read().clone();
-    let tab_id = format!("{base}-tab-{}", props.value);
-    let panel_id = format!("{base}-panel-{}", props.value);
+    let tab_id = ctx.roving.item_id(props.index);
+    let panel_id = format!("{tab_id}-panel");
 
     rsx! {
         div {

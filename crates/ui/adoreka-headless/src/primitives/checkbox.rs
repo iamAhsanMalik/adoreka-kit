@@ -60,9 +60,9 @@ pub struct RootProps {
     /// Optional hidden `<input>` form field name.
     #[props(default)]
     pub name: ReadSignal<String>,
-    /// Optional form field value.
-    #[props(default = ReadSignal::new(Signal::new(String::from("on"))))]
-    pub value: ReadSignal<String>,
+    /// Optional form field value (defaults to `"on"`).
+    #[props(default)]
+    pub value: Option<ReadSignal<String>>,
     /// Callback invoked when checked state changes.
     #[props(default)]
     pub on_checked_change: Callback<CheckboxState>,
@@ -94,6 +94,7 @@ pub fn Root(props: RootProps) -> Element {
 
     let cur = state();
     let is_disabled = (props.disabled)();
+    let field_value = props.value.map_or_else(|| "on".to_owned(), |v| v.read().clone());
 
     rsx! {
         button {
@@ -131,7 +132,7 @@ pub fn Root(props: RootProps) -> Element {
             aria_hidden: "true",
             hidden: true,
             name: props.name,
-            value: props.value,
+            value: "{field_value}",
             disabled: is_disabled,
             checked: cur == CheckboxState::Checked,
         }
