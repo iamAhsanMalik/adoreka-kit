@@ -27,7 +27,7 @@ fn TooltipAnalyticsBody(
     let Some(bucket) = scene.hit_buckets.get(bucket_idx) else {
         return rsx! {};
     };
-    let is_sequential = scene.hit_mode == HitMode::CartesianX;
+    let is_sequential = matches!(scene.hit_mode, HitMode::CartesianX | HitMode::Cartesian2D);
     let meta = compute_tooltip_analytics(&scene, bucket);
 
     rsx! {

@@ -24,6 +24,64 @@ fn nearest_sorted_index(
     Some(if d_prev <= d_curr { pos - 1 } else { pos })
 }
 
+fn bucket_min_dist_sq(b: &HitBucket, rel_x: f64, rel_y: f64) -> f64 {
+    let mut best = f64::INFINITY;
+    for row in &b.rows {
+        if let (Some(px), Some(py)) = (row.px, row.py)
+            && px.is_finite()
+            && py.is_finite()
+        {
+            let d2 = (px - rel_x).powi(2) + (py - rel_y).powi(2);
+            if d2 < best {
+                best = d2;
+            }
+        }
+    }
+    if best.is_finite() {
+        return best;
+    }
+    if let (Some(bx), Some(by)) = (b.x, b.y)
+        && bx.is_finite()
+        && by.is_finite()
+    {
+        return (bx - rel_x).powi(2) + (by - rel_y).powi(2);
+    }
+    f64::INFINITY
+}
+
+fn nearest_2d_sorted_x(buckets: &[HitBucket], rel_x: f64, rel_y: f64) -> Option<usize> {
+    if buckets.is_empty() {
+        return None;
+    }
+    let center = buckets.partition_point(|b| b.x.unwrap_or(0.0) < rel_x);
+    let mut best_idx = None;
+    let mut best_d2 = f64::INFINITY;
+
+    for (i, b) in buckets.iter().enumerate().skip(center) {
+        let dx = b.x.unwrap_or(0.0) - rel_x;
+        if dx * dx > best_d2 {
+            break;
+        }
+        let d2 = bucket_min_dist_sq(b, rel_x, rel_y);
+        if d2 < best_d2 {
+            best_d2 = d2;
+            best_idx = Some(i);
+        }
+    }
+    for (i, b) in buckets.iter().enumerate().take(center).rev() {
+        let dx = rel_x - b.x.unwrap_or(0.0);
+        if dx * dx > best_d2 {
+            break;
+        }
+        let d2 = bucket_min_dist_sq(b, rel_x, rel_y);
+        if d2 < best_d2 {
+            best_d2 = d2;
+            best_idx = Some(i);
+        }
+    }
+    best_idx
+}
+
 #[inline]
 fn angle_in_arc(deg: f64, start_deg: f64, end_deg: f64) -> bool {
     if end_deg <= start_deg {
@@ -52,6 +110,16 @@ pub fn hit_test_scene_index(scene: &SceneIr, rel_x: f64, rel_y: f64) -> Option<u
                 return None;
             }
             nearest_sorted_index(&scene.hit_buckets, rel_x, |b| b.x.unwrap_or(0.0))
+        }
+        HitMode::Cartesian2D => {
+            if rel_x < scene.plot_box.x - 10.0
+                || rel_x > scene.plot_box.x + scene.plot_box.w + 10.0
+                || rel_y < scene.plot_box.y - 10.0
+                || rel_y > scene.plot_box.y + scene.plot_box.h + 10.0
+            {
+                return None;
+            }
+            nearest_2d_sorted_x(&scene.hit_buckets, rel_x, rel_y)
         }
         HitMode::CartesianY => {
             if rel_y < scene.plot_box.y - 10.0 || rel_y > scene.plot_box.y + scene.plot_box.h + 10.0
@@ -312,7 +380,7 @@ pub fn compute_peak_callout(scene: &SceneIr) -> Option<PeakCallout> {
     let short_lbl: String = best.label.chars().take(14).collect();
 
     match scene.hit_mode {
-        HitMode::CartesianX => {
+        HitMode::CartesianX | HitMode::Cartesian2D => {
             let ax = best.x?;
             let ay = best
                 .rows
@@ -561,5 +629,57 @@ mod tests {
             "StackedBar peak should report stacked sum (1650), got {}",
             stacked_peak.text
         );
+    }
+
+    #[test]
+    fn scatter_2d_hit_test_selects_nearest_point_on_stacked_x() {
+        let mk_bucket = |index: usize, x: f64, y: f64| HitBucket {
+            index,
+            label: format!("p{index}"),
+            x: Some(x),
+            y: Some(y),
+            in_r: None,
+            out_r: None,
+            start_deg: None,
+            end_deg: None,
+            primary_value: Some(y),
+            rows: vec![TooltipRow {
+                name: std::sync::Arc::from("S"),
+                color: std::sync::Arc::from("#6366f1"),
+                raw: y,
+                value: None,
+                px: Some(x),
+                py: Some(y),
+                y_axis: crate::data::YAxisSide::Left,
+            }],
+        };
+        let scene = SceneIr {
+            width: 200.0,
+            height: 120.0,
+            plot_box: PlotBox { x: 0.0, y: 0.0, w: 200.0, h: 120.0 },
+            ops: Vec::new(),
+            gradients: Vec::new(),
+            hit_buckets: vec![
+                mk_bucket(0, 100.0, 20.0),
+                mk_bucket(1, 100.0, 80.0),
+                mk_bucket(2, 106.0, 78.0),
+            ],
+            hit_mode: HitMode::Cartesian2D,
+            stats: SceneStats::default(),
+            formatter: None,
+            y2_formatter: None,
+            x_scale: None,
+            y_scale: None,
+            y2_scale: None,
+            clip_marks: false,
+            warnings: Vec::new(),
+        }
+        .finalize_stats();
+
+        assert_eq!(hit_test_scene_index(&scene, 100.0, 22.0), Some(0));
+        assert_eq!(hit_test_scene_index(&scene, 100.0, 79.0), Some(1));
+        assert_eq!(hit_test_scene_index(&scene, 107.0, 78.0), Some(2));
+        // Outside plot_box + 10px margin returns None.
+        assert_eq!(hit_test_scene_index(&scene, 100.0, 140.0), None);
     }
 }

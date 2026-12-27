@@ -165,9 +165,39 @@ fn hit_mode_for_kind(kind: ChartKind) -> HitMode {
     match kind {
         ChartKind::Pie | ChartKind::Donut => HitMode::PolarSlice,
         ChartKind::HorizontalBar => HitMode::CartesianY,
+        ChartKind::Scatter => HitMode::Cartesian2D,
         ChartKind::Radar => HitMode::PolarRadar,
         ChartKind::RadialBar => HitMode::PolarRing,
         _ => HitMode::CartesianX,
+    }
+}
+
+#[cfg(any(feature = "cartesian", feature = "polar"))]
+fn make_visible<'a>(
+    idx: usize,
+    name: &str,
+    color: Option<&str>,
+    y_axis: YAxisSide,
+    source: SeriesSource<'a>,
+    palette: &[String],
+    lttb_cap: Option<usize>,
+) -> VisibleSeries<'a> {
+    let color_arc: Arc<str> = match color {
+        Some(c) => Arc::from(c),
+        None => Arc::from(palette_color(palette, idx)),
+    };
+    let source = match lttb_cap {
+        Some(cap) => maybe_downsample_source(source, cap),
+        None => source,
+    };
+    #[cfg(not(feature = "cartesian"))]
+    let _ = y_axis;
+    VisibleSeries {
+        name: Arc::from(name),
+        color: color_arc,
+        source,
+        #[cfg(feature = "cartesian")]
+        y_axis,
     }
 }
 
@@ -275,36 +305,6 @@ pub fn build_chart_scene_data(
         } else {
             None
         };
-        // Cohesive helper scoped to visible series preparation.
-        #[allow(clippy::items_after_statements)]
-        fn make_visible<'a>(
-            idx: usize,
-            name: &str,
-            color: Option<&str>,
-            y_axis: YAxisSide,
-            source: SeriesSource<'a>,
-            palette: &[String],
-            lttb_cap: Option<usize>,
-        ) -> VisibleSeries<'a> {
-            let color_arc: Arc<str> = match color {
-                Some(c) => Arc::from(c),
-                None => Arc::from(palette_color(palette, idx)),
-            };
-            let source = match lttb_cap {
-                Some(cap) => maybe_downsample_source(source, cap),
-                None => source,
-            };
-            #[cfg(not(feature = "cartesian"))]
-            let _ = y_axis;
-            VisibleSeries {
-                name: Arc::from(name),
-                color: color_arc,
-                source,
-                #[cfg(feature = "cartesian")]
-                y_axis,
-            }
-        }
-
         let visible: Vec<VisibleSeries<'_>> = match data {
             ChartData::Series(series) => series
                 .iter()

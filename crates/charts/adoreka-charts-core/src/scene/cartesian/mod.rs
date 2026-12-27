@@ -32,8 +32,13 @@ pub(crate) fn build_cartesian_scene<'a>(
     h: f64,
     cfg: &'a SceneConfig,
 ) -> SceneIr {
+    let hit_mode = if cfg.kind == crate::data::ChartKind::Scatter {
+        HitMode::Cartesian2D
+    } else {
+        HitMode::CartesianX
+    };
     let Some(prepared) = prepare::prepare_cartesian(visible, w, h, cfg) else {
-        return empty_scene(w, h, HitMode::CartesianX);
+        return empty_scene(w, h, hit_mode);
     };
     let ctx = prepared.ctx;
     let pad_l = prepared.pad_l;
@@ -194,7 +199,7 @@ pub(crate) fn build_cartesian_scene<'a>(
         ops,
         gradients,
         hit_buckets,
-        hit_mode: HitMode::CartesianX,
+        hit_mode,
         stats: SceneStats { source_spans: prepared.source_spans, ..SceneStats::default() },
         formatter,
         y2_formatter,

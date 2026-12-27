@@ -50,6 +50,7 @@ struct ResolvedTheme {
     val_font: String,
     axis_font: String,
     var_cache: std::collections::HashMap<String, String>,
+    var_cache_scene: Option<std::rc::Weak<adoreka_charts_core::SceneIr>>,
 }
 
 #[cfg(all(target_arch = "wasm32", feature = "canvas"))]
@@ -81,16 +82,21 @@ impl ResolvedTheme {
             val_font: format!("600 11px {font_family}"),
             axis_font: format!("500 10.5px {font_family}"),
             var_cache: std::collections::HashMap::new(),
+            var_cache_scene: None,
         }
     }
 
     fn populate_var_cache(
         &mut self,
-        scene: &adoreka_charts_core::SceneIr,
+        scene: &std::rc::Rc<adoreka_charts_core::SceneIr>,
         existing_style: Option<&web_sys::CssStyleDeclaration>,
         window: &web_sys::Window,
         style_el: &web_sys::Element,
     ) {
+        let weak = std::rc::Rc::downgrade(scene);
+        if self.var_cache_scene.as_ref().is_some_and(|prev| std::rc::Weak::ptr_eq(prev, &weak)) {
+            return;
+        }
         use adoreka_charts_core::{Paint, SceneOp};
         let mut missing: Vec<String> = Vec::new();
         let mut check = |raw: &str| {
@@ -120,6 +126,7 @@ impl ResolvedTheme {
             }
         }
         if missing.is_empty() {
+            self.var_cache_scene = Some(weak);
             return;
         }
         let owned_style;
@@ -133,6 +140,7 @@ impl ResolvedTheme {
             let resolved = resolve_css_color(&raw, st_ref);
             self.var_cache.insert(raw, resolved);
         }
+        self.var_cache_scene = Some(weak);
     }
 }
 

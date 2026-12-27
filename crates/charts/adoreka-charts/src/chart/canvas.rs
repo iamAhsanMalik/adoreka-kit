@@ -86,7 +86,8 @@ pub fn Canvas(
     let a11y_scene = Rc::clone(&scene);
     let is_canvas = ctx.active_renderer() == "canvas";
     let has_selection = ctx.has_valid_selection();
-    let is_brushable = *ctx.brush_enabled.read() && scene.hit_mode == HitMode::CartesianX;
+    let is_brushable = *ctx.brush_enabled.read()
+        && matches!(scene.hit_mode, HitMode::CartesianX | HitMode::Cartesian2D);
     let sid = ctx.surface_id.read().clone();
     let mut surface_rect = use_signal(|| None::<(f64, f64, f64, f64)>);
     let mut mounted_surface = use_signal(|| None::<Rc<MountedData>>);
@@ -106,34 +107,10 @@ pub fn Canvas(
     #[cfg(all(target_arch = "wasm32", feature = "canvas"))]
     let size_tick = use_signal(|| 0u32);
     #[cfg(all(target_arch = "wasm32", feature = "canvas"))]
-    type RafClosureSlot =
-        Rc<std::cell::RefCell<Option<wasm_bindgen::closure::Closure<dyn FnMut()>>>>;
+    use crate::chart::resize_observer::{RafClosureSlot, ResizeObserverGuard};
     #[cfg(all(target_arch = "wasm32", feature = "canvas"))]
-    struct CanvasResizeGuard {
-        observer: Option<web_sys::ResizeObserver>,
-        _cb: Option<
-            wasm_bindgen::closure::Closure<dyn FnMut(js_sys::Array, web_sys::ResizeObserver)>,
-        >,
-        raf_id: Rc<std::cell::Cell<Option<i32>>>,
-        _raf_cb: RafClosureSlot,
-    }
-    #[cfg(all(target_arch = "wasm32", feature = "canvas"))]
-    impl Drop for CanvasResizeGuard {
-        fn drop(&mut self) {
-            if let Some(obs) = self.observer.take() {
-                obs.disconnect();
-            }
-            if let Some(id) = self.raf_id.take()
-                && let Some(win) = web_sys::window()
-            {
-                let _ = win.cancel_animation_frame(id);
-            }
-            *self._raf_cb.borrow_mut() = None;
-            self._cb = None;
-        }
-    }
-    #[cfg(all(target_arch = "wasm32", feature = "canvas"))]
-    let _canvas_ro_guard = use_hook(|| Rc::new(std::cell::RefCell::new(None::<CanvasResizeGuard>)));
+    let _canvas_ro_guard =
+        use_hook(|| Rc::new(std::cell::RefCell::new(None::<ResizeObserverGuard>)));
     #[cfg(all(target_arch = "wasm32", feature = "canvas"))]
     {
         let cache = Rc::clone(&path_cache);
@@ -214,12 +191,8 @@ pub fn Canvas(
                     );
                     if let Ok(obs) = web_sys::ResizeObserver::new(cb.as_ref().unchecked_ref()) {
                         obs.observe(&el);
-                        *ro_holder.borrow_mut() = Some(CanvasResizeGuard {
-                            observer: Some(obs),
-                            _cb: Some(cb),
-                            raf_id,
-                            _raf_cb: raf_cb_slot,
-                        });
+                        *ro_holder.borrow_mut() =
+                            Some(ResizeObserverGuard::new(obs, cb, raf_id, raf_cb_slot));
                     }
                 }
                 let sc = Rc::clone(&ctx.scene.read());
@@ -344,7 +317,7 @@ pub fn Canvas(
         let (vx, vy) = tf.element_to_viewbox(coords.x, coords.y);
         did_brush_drag.set(false);
         if *ctx.brush_enabled.peek()
-            && sc.hit_mode == HitMode::CartesianX
+            && matches!(sc.hit_mode, HitMode::CartesianX | HitMode::Cartesian2D)
             && let Some(idx) = hit_test_scene_index(&sc, vx, vy)
         {
             let clamped_vx = vx.clamp(sc.plot_box.x, sc.plot_box.x + sc.plot_box.w);

@@ -8,6 +8,8 @@ mod color;
 pub mod context;
 pub mod legend;
 mod overlay;
+#[cfg(all(target_arch = "wasm32", feature = "canvas"))]
+mod resize_observer;
 pub mod root;
 mod svg_layer;
 #[cfg(all(target_arch = "wasm32", any(feature = "canvas", feature = "world-map")))]

@@ -1,4 +1,3 @@
-// ALLOW_LARGE_FILE: cohesive core module migrated verbatim from adoreka-charts v0.1.0; scheduled for submodule split in follow-up refactor
 //! Forward/inverse map projections for orthographic 3D Globe and equirectangular Flat maps,
 //! with exact antimeridian polygon ring splitting (Flat) and circular horizon arc clipping (Globe).
 

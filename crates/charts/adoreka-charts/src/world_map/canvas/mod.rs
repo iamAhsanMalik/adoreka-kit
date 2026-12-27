@@ -127,7 +127,7 @@ pub fn Canvas(
                         refresh_svg_rect(&data, svg_rect).await;
                     }
                 },
-                onkeydown: move |evt| handle_map_keydown(evt, ctx, active_pin_idx),
+                onkeydown: move |evt| handle_map_keydown(&evt, ctx, active_pin_idx),
                 onwheel: move |evt| {
                     let mods = evt.modifiers();
                     let allow = *ctx.wheel_zoom.peek() || mods.ctrl() || mods.meta();
