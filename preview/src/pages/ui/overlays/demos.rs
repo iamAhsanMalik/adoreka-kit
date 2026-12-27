@@ -121,21 +121,37 @@ pub fn render_context_menu(_s: bool) -> Element {
 
 pub fn render_dialog(_s: bool) -> Element {
     rsx! {
-        div { style: "display: flex; flex-wrap: wrap; gap: 0.5rem;",
+        div { style: "display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: center;",
             dialog::Root { open: None, is_modal: true,
-                dialog::Trigger { "Open Modal Dialog" }
+                dialog::Trigger { "Invite Team Member" }
                 dialog::Backdrop {}
                 dialog::Popup {
-                    dialog::Title { "Workspace Settings" }
-                    dialog::Description { "Traps focus, locks background scroll, and dismisses on Escape." }
-                    dialog::Close { "Done" }
+                    dialog::Title { "Invite Team Member" }
+                    dialog::Description { "Send a workspace invite with Editor permissions. Traps focus and dismisses on Escape." }
+                    div { style: "display: flex; flex-direction: column; gap: 0.5rem; margin: 0.75rem 0;",
+                        label { style: "font-size: 0.75rem; font-weight: 600; color: var(--kit-fg-secondary);", "Email address" }
+                        input {
+                            r#type: "email",
+                            aria_label: "Collaborator email",
+                            placeholder: "alex@company.com",
+                            style: "min-height: 2.25rem; padding: 0.375rem 0.625rem; border: 1px solid var(--kit-border-strong); border-radius: 6px; background: var(--kit-surface); color: var(--kit-fg);",
+                        }
+                    }
+                    div { style: "display: flex; justify-content: flex-end; gap: 0.5rem;",
+                        dialog::Close { "Cancel" }
+                        dialog::Close { "Send Invite" }
+                    }
                 }
             }
             dialog::Root { open: None, is_modal: false,
-                dialog::Trigger { "Open Non-Modal Dialog" }
+                dialog::Trigger { "Open Token Inspector" }
                 dialog::Popup {
-                    dialog::Title { "Floating Inspector" }
-                    dialog::Description { "Non-modal variant with aria-modal=\"false\"." }
+                    dialog::Title { "Token Inspector" }
+                    dialog::Description { "Non-modal dialog (aria-modal=\"false\") letting you interact with the page while open." }
+                    div { style: "display: flex; flex-direction: column; gap: 0.25rem; margin: 0.5rem 0; font-family: var(--kit-font-mono); font-size: 0.75rem; color: var(--kit-fg-secondary);",
+                        span { "--kit-radius: 6px" }
+                        span { "--kit-h-control: 42px" }
+                    }
                     dialog::Close { "Close" }
                 }
             }
@@ -146,20 +162,22 @@ pub fn render_dialog(_s: bool) -> Element {
 pub fn render_drawer(_s: bool) -> Element {
     rsx! {
         div { style: "display: flex; flex-wrap: wrap; gap: 0.5rem;",
-            for (label, side) in [
-                ("Left", DrawerSide::Left),
-                ("Right", DrawerSide::Right),
-                ("Top", DrawerSide::Top),
-                ("Bottom", DrawerSide::Bottom),
+            for (label, side, summary) in [
+                ("Left", DrawerSide::Left, "Navigation links and workspace switcher."),
+                ("Right", DrawerSide::Right, "Filter active records by status, owner, and date range."),
+                ("Top", DrawerSide::Top, "Quick announcements and deployment status banner."),
+                ("Bottom", DrawerSide::Bottom, "Mobile-friendly action sheet with drag handle."),
             ] {
                 drawer::Root { key: "{label}", open: None, side,
                     drawer::Trigger { "Open {label}" }
                     drawer::Backdrop {}
                     drawer::Popup {
                         drawer::Handle {}
-                        drawer::Title { "{label} Drawer" }
-                        drawer::Description { "Slide-over sheet anchored to DrawerSide::{label}." }
-                        drawer::Close { "Close" }
+                        drawer::Title { "{label} Sheet" }
+                        drawer::Description { "{summary}" }
+                        div { style: "display: flex; justify-content: flex-end; gap: 0.5rem; margin-top: 0.75rem;",
+                            drawer::Close { "Done" }
+                        }
                     }
                 }
             }

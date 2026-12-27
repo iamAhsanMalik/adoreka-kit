@@ -2,6 +2,7 @@
 
 mod demos_a;
 mod demos_b;
+mod demos_media;
 mod specs_a;
 mod specs_b;
 mod specs_c;
@@ -98,7 +99,7 @@ pub const MEDIA_ENTRIES: &[UiComponentEntry] = &[
         badge: Some("Docs"),
         summary: "Headless PDF viewer state & toolbar with page, zoom, rotate, and fit/view modes.",
         spec: &specs_b::PDF_VIEWER_SPEC,
-        render: demos_b::render_pdf_viewer,
+        render: demos_media::render_pdf_viewer,
     },
     UiComponentEntry {
         id: "ui-qr-code",
@@ -108,7 +109,7 @@ pub const MEDIA_ENTRIES: &[UiComponentEntry] = &[
         badge: Some("SVG"),
         summary: "Pure-Rust SVG QR matrix, Code128 barcode, TOTP timer, and payload formatters.",
         spec: &specs_c::QR_CODE_SPEC,
-        render: demos_b::render_qr_code,
+        render: demos_media::render_qr_code,
     },
     UiComponentEntry {
         id: "ui-questionnaire",
@@ -138,6 +139,6 @@ pub const MEDIA_ENTRIES: &[UiComponentEntry] = &[
         badge: Some("Media"),
         summary: "Accessible video player shell with play, mute, rate, PiP, fullscreen, and seek.",
         spec: &specs_c::VIDEO_PLAYER_SPEC,
-        render: demos_b::render_video_player,
+        render: demos_media::render_video_player,
     },
 ];

@@ -72,29 +72,40 @@ pub fn render_diff(_s: bool) -> Element {
 #[component]
 fn DiffDemo() -> Element {
     let mut mode = use_signal(|| DiffMode::Unified);
-    let original = "fn greet() {\n    println!(\"hello\");\n}\n";
-    let modified = "fn greet(name: &str) {\n    println!(\"hello, {name}\");\n}\n";
+    let mut file_idx = use_signal(|| 0usize);
+    let files = [
+        (
+            "src/router.rs",
+            "pub fn resolve_route(hash: &str) -> &'static str {\n    match hash {\n        \"\" | \"/\" => \"home\",\n        \"/charts\" => \"charts\",\n        _ => \"home\",\n    }\n}\n\npub fn page_title(id: &str) -> &'static str {\n    match id {\n        \"charts\" => \"Charts\",\n        _ => \"Adoreka Kit\",\n    }\n}\n",
+            "pub fn resolve_route(hash: &str) -> &'static str {\n    let clean = hash.trim_start_matches('#').trim_end_matches('/');\n    match clean {\n        \"\" | \"/\" | \"/landing\" => \"landing\",\n        \"/charts\" => \"charts\",\n        \"/data-grid\" => \"data-grid\",\n        _ => \"docs\",\n    }\n}\n\npub fn page_title(id: &str) -> &'static str {\n    match id {\n        \"charts\" => \"Charts & WorldMap\",\n        \"data-grid\" => \"Data Grid\",\n        _ => \"Adoreka Kit\",\n    }\n}\n",
+        ),
+        (
+            "assets/tokens.css",
+            ":root {\n  --kit-radius: 4px;\n  --kit-canvas: #ffffff;\n  --kit-fg: #111113;\n  --kit-border: #d4d4d8;\n}\n\n[data-theme=\"dark\"] {\n  --kit-canvas: #09090b;\n  --kit-fg: #fafafa;\n}\n",
+            ":root {\n  --kit-radius: 6px;\n  --kit-canvas: #f7f7f8;\n  --kit-surface: #ffffff;\n  --kit-fg: #111113;\n  --kit-border: #e4e4e8;\n}\n\n[data-theme=\"dark\"] {\n  --kit-canvas: #0f1013;\n  --kit-surface: #17171c;\n  --kit-fg: #e2e2e7;\n}\n",
+        ),
+    ];
+    let cur_file = *file_idx.read();
+    let (fname, original, modified) = files[cur_file];
     let lines = compute_line_diff(original, modified);
     let current = *mode.read();
 
     rsx! {
-        div { style: "display: flex; flex-direction: column; gap: 0.5rem;",
-            div { style: "display: flex; gap: 0.5rem; align-items: center;",
-                button {
-                    r#type: "button",
-                    "data-slot": "button",
-                    "data-variant": if current == DiffMode::Unified { "primary" } else { "outline" },
-                    "data-size": "sm",
-                    onclick: move |_| mode.set(DiffMode::Unified),
-                    "Unified"
+        div { style: "display: flex; flex-direction: column; gap: 0.625rem;",
+            div { style: "display: flex; gap: 0.5rem; align-items: center; flex-wrap: wrap;",
+                for (idx, (name, _, _)) in files.iter().enumerate() {
+                    button {
+                        key: "{name}",
+                        r#type: "button",
+                        "data-slot": "button",
+                        "data-variant": if cur_file == idx { "primary" } else { "outline" },
+                        "data-size": "xs",
+                        onclick: move |_| file_idx.set(idx),
+                        "{name}"
+                    }
                 }
-                button {
-                    r#type: "button",
-                    "data-slot": "button",
-                    "data-variant": if current == DiffMode::Split { "primary" } else { "outline" },
-                    "data-size": "sm",
-                    onclick: move |_| mode.set(DiffMode::Split),
-                    "Split"
+                span { style: "margin-inline-start: auto; font-size: 0.75rem; color: var(--kit-fg-muted);",
+                    "Mode: {current.as_str()}"
                 }
             }
             diff::Root {
@@ -103,9 +114,11 @@ fn DiffDemo() -> Element {
                 mode: Some(current),
                 on_mode_change: move |next| mode.set(next),
                 diff::Header {
-                    diff::Title { "src/main.rs" }
-                    diff::Stats {}
-                    diff::ModeToggle {}
+                    diff::Title { "{fname}" }
+                    div { style: "display: flex; align-items: center; gap: 0.5rem;",
+                        diff::Stats {}
+                        diff::ModeToggle {}
+                    }
                 }
                 diff::Body { lines }
             }
