@@ -1,8 +1,6 @@
 //! Live interactive demos for Media & Workspace (part 2: remaining 6 primitives).
 
-use adoreka_kit::ui::pdf_viewer::{self, PdfFitMode, PdfViewMode};
-use adoreka_kit::ui::qr_code::{self, QrErrorCorrection, QrShape, QrStatus, QrTimerStyle};
-use adoreka_kit::ui::{message_scroller, questionnaire, settings, video_player};
+use adoreka_kit::ui::{message_scroller, questionnaire, settings};
 use dioxus::prelude::*;
 
 pub fn render_message_scroller(_s: bool) -> Element {
@@ -23,62 +21,6 @@ pub fn render_message_scroller(_s: bool) -> Element {
                 }
             }
             message_scroller::JumpToBottom { aria_label: "Jump to latest message".to_owned(), "Latest ↓" }
-        }
-    }
-}
-
-pub fn render_pdf_viewer(_s: bool) -> Element {
-    rsx! {
-        pdf_viewer::Root {
-            total_pages: 12,
-            fit_mode: PdfFitMode::Width,
-            view_mode: PdfViewMode::Single,
-            div { style: "display: flex; gap: 0.5rem; flex-wrap: wrap; align-items: center; margin-bottom: 0.5rem;",
-                pdf_viewer::SidebarToggle { "Thumbnails" }
-                pdf_viewer::PrevPageTrigger { "Previous" }
-                pdf_viewer::NextPageTrigger { "Next" }
-                pdf_viewer::ZoomOutTrigger { "−" }
-                pdf_viewer::ZoomInTrigger { "+" }
-                pdf_viewer::RotateTrigger { "Rotate" }
-            }
-            pdf_viewer::Viewport {
-                style: "padding: 1.5rem; border: 1px solid var(--kit-border); border-radius: 6px; text-align: center;",
-                "PDF Viewport placeholder (12 pages · Width fit · Single view)"
-            }
-        }
-    }
-}
-
-pub fn render_qr_code(_s: bool) -> Element {
-    rsx! {
-        div { style: "display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 1rem;",
-            for (lbl, shape, status) in [
-                ("Square / Active", QrShape::Square, QrStatus::Active),
-                ("Dots / Active", QrShape::Dots, QrStatus::Active),
-                ("Rounded / Expired", QrShape::Rounded, QrStatus::Expired),
-            ] {
-                qr_code::Root {
-                    key: "{lbl}",
-                    value: "https://adoreka.dev/kit".to_owned(),
-                    level: QrErrorCorrection::Medium,
-                    shape,
-                    status,
-                    qr_code::Frame {
-                        aria_label: "{lbl} QR code".to_owned(),
-                        if status == QrStatus::Expired {
-                            qr_code::StatusOverlay { "Expired" }
-                        }
-                    }
-                    qr_code::Caption { "{lbl}" }
-                    qr_code::Timer { remaining_secs: 28, style_kind: QrTimerStyle::Bar }
-                    qr_code::SecretKey { value: "JBSW Y3DP EHPK 3PXP".to_owned() }
-                    qr_code::Barcode {
-                        value: "ADOREKA-08".to_owned(),
-                        aria_label: "Sample Code128 barcode".to_owned(),
-                        style: "max-width: 180px;",
-                    }
-                }
-            }
         }
     }
 }
@@ -229,29 +171,6 @@ fn SettingsDemo() -> Element {
                         }
                     }
                 }
-            }
-        }
-    }
-}
-
-pub fn render_video_player(_s: bool) -> Element {
-    rsx! {
-        video_player::Root { duration: 120.0,
-            video_player::Viewport {
-                aria_label: "Sample video viewport",
-                style: "width: 100%; max-height: 160px; background: var(--kit-muted); border-radius: 6px;",
-            }
-            div { style: "display: flex; gap: 0.5rem; flex-wrap: wrap; align-items: center; margin-top: 0.5rem;",
-                video_player::PlayTrigger { "Play" }
-                video_player::MuteTrigger { "Mute" }
-                video_player::PlaybackRateTrigger { "1x" }
-                video_player::PipTrigger { "Picture-in-Picture" }
-                video_player::FullscreenTrigger { "Fullscreen" }
-                video_player::TimeDisplay {}
-            }
-            div { style: "display: flex; flex-direction: column; gap: 0.5rem; margin-top: 0.5rem;",
-                video_player::SeekBar {}
-                video_player::VolumeSlider {}
             }
         }
     }

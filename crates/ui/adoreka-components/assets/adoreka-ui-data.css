@@ -83,7 +83,8 @@
   [data-slot="diff-stats"] { font-size: 0.75rem; color: var(--kit-fg-muted); }
   [data-slot="diff-mode-toggle"] { min-height: 1.75rem; padding: 0.125rem 0.5rem; border: 1px solid var(--kit-border); border-radius: var(--kit-radius-sm); background-color: var(--kit-surface); color: var(--kit-fg); cursor: pointer; }
   [data-slot="diff-body"] { display: flex; flex-direction: column; }
-  [data-slot="diff-line"] { padding: 0.125rem 0.75rem; white-space: pre-wrap; color: var(--kit-fg); }
+  [data-slot="diff"][data-mode="split"] [data-slot="diff-body"] { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 0.25rem; }
+  [data-slot="diff-line"] { display: flex; gap: 0.5rem; padding: 0.125rem 0.75rem; white-space: pre; overflow-x: auto; color: var(--kit-fg); }
   [data-slot="diff-line"][data-kind="added"] { background-color: var(--kit-success-soft); color: var(--kit-success); }
   [data-slot="diff-line"][data-kind="removed"] { background-color: var(--kit-danger-soft); color: var(--kit-danger); }
 
@@ -267,6 +268,7 @@
   [data-slot="settings-item-description"] { font-size: 0.75rem; color: var(--kit-fg-secondary); }
   [data-slot="settings-item-control"] { flex-shrink: 0; }
   @media (max-width: 640px) {
+    [data-slot="diff"][data-mode="split"] [data-slot="diff-body"] { grid-template-columns: 1fr; }
     [data-slot="settings-sidebar"] {
       flex-direction: row;
       flex-wrap: wrap;
