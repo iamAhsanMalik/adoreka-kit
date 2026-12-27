@@ -1,6 +1,5 @@
 //! Headless confirmation alert-dialog primitive.
 
-use dioxus::prelude::keyboard_types::{Key, NamedKey};
 use dioxus::prelude::*;
 
 use crate::core::{
@@ -71,18 +70,22 @@ pub fn ConfirmDialog(
     let dialog_id = use_unique_id();
     let mut open_sig = use_signal(|| open);
     let mut loading_sig = use_signal(|| loading);
-    use_effect(use_reactive!(|(open, loading)| {
+    let mut on_cancel_sig = use_signal(|| on_cancel);
+    use_effect(use_reactive!(|(open, loading, on_cancel)| {
         if *open_sig.peek() != open {
             open_sig.set(open);
         }
         if *loading_sig.peek() != loading {
             loading_sig.set(loading);
         }
+        if *on_cancel_sig.peek() != on_cancel {
+            on_cancel_sig.set(on_cancel);
+        }
     }));
     use_escape_layer(open_sig, move || {
         if open_sig()
             && !loading_sig()
-            && let Some(handler) = on_cancel
+            && let Some(handler) = *on_cancel_sig.peek()
         {
             handler.call(());
         }
@@ -111,14 +114,8 @@ pub fn ConfirmDialog(
                         handler.call(());
                     }
                 },
-                onkeydown: move |evt| {
-                    if evt.key() == Key::Named(NamedKey::Escape) && !loading {
-                        evt.prevent_default();
-                        if let Some(handler) = on_cancel {
-                            handler.call(());
-                        }
-                    }
-                },
+                // Escape dismissal is handled once by `use_escape_layer`.
+                onkeydown: move |_| {},
             }
             div {
                 id: "{did}",
@@ -130,14 +127,6 @@ pub fn ConfirmDialog(
                 "data-slot": "confirm-dialog",
                 "data-tone": tone.as_str(),
                 "data-loading": data_flag(loading),
-                onkeydown: move |evt| {
-                    if evt.key() == Key::Named(NamedKey::Escape) && !loading {
-                        evt.prevent_default();
-                        if let Some(handler) = on_cancel {
-                            handler.call(());
-                        }
-                    }
-                },
                 ..attributes,
                 h2 { id: title_id, "data-slot": "confirm-dialog-title", {title} }
                 if let Some(desc) = description {

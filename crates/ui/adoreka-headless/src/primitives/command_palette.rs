@@ -119,14 +119,22 @@ pub fn CommandPaletteFrame(
     let listbox_id = use_unique_id()();
     let dialog_id = use_unique_id();
     let mut open_sig = use_signal(|| open);
-    use_effect(use_reactive!(|(open,)| {
+    let mut on_close_sig = use_signal(|| on_close);
+    use_effect(use_reactive!(|(open, on_close)| {
         if *open_sig.peek() != open {
             open_sig.set(open);
+            if open {
+                query.set(String::new());
+                active_idx.set(0);
+            }
+        }
+        if *on_close_sig.peek() != on_close {
+            on_close_sig.set(on_close);
         }
     }));
     use_escape_layer(open_sig, move || {
         if open_sig()
-            && let Some(handler) = on_close
+            && let Some(handler) = *on_close_sig.peek()
         {
             handler.call(());
         }
@@ -143,17 +151,13 @@ pub fn CommandPaletteFrame(
     let count = filtered.len();
     let clamped_idx = if count == 0 { 0 } else { active_idx().min(count - 1) };
     let filtered_ids: Vec<String> = filtered.iter().map(|i| i.id.clone()).collect();
+    let active_descendant =
+        (!filtered.is_empty()).then(|| format!("{listbox_id}-opt-{clamped_idx}"));
 
     rsx! {
         div {
             "data-slot": "command-palette-portal",
             onkeydown: move |evt| match evt.key() {
-                Key::Named(NamedKey::Escape) => {
-                    evt.prevent_default();
-                    if let Some(handler) = on_close {
-                        handler.call(());
-                    }
-                }
                 Key::Named(NamedKey::ArrowDown) if count > 0 => {
                     evt.prevent_default();
                     active_idx.set((clamped_idx + 1) % count);
@@ -162,11 +166,12 @@ pub fn CommandPaletteFrame(
                     evt.prevent_default();
                     active_idx.set(if clamped_idx == 0 { count - 1 } else { clamped_idx - 1 });
                 }
-                Key::Named(NamedKey::Enter) if !filtered_ids.is_empty() => {
-                    evt.prevent_default();
-                    let chosen = filtered_ids[clamped_idx].clone();
-                    if let Some(handler) = on_select {
-                        handler.call(chosen);
+                Key::Named(NamedKey::Enter) => {
+                    if let Some(chosen) = filtered_ids.get(clamped_idx).cloned() {
+                        evt.prevent_default();
+                        if let Some(handler) = on_select {
+                            handler.call(chosen);
+                        }
                     }
                 }
                 _ => {}
@@ -179,14 +184,8 @@ pub fn CommandPaletteFrame(
                         handler.call(());
                     }
                 },
-                onkeydown: move |evt| {
-                    if evt.key() == Key::Named(NamedKey::Escape) {
-                        evt.prevent_default();
-                        if let Some(handler) = on_close {
-                            handler.call(());
-                        }
-                    }
-                },
+                // Escape dismissal is handled once by `use_escape_layer`.
+                onkeydown: move |_| {},
             }
             div {
                 id: "{did}",
@@ -202,6 +201,7 @@ pub fn CommandPaletteFrame(
                         role: "combobox",
                         aria_expanded: aria_bool(true),
                         aria_controls: listbox_id.clone(),
+                        aria_activedescendant: active_descendant,
                         "aria-label": "Search commands",
                         placeholder,
                         value: query(),
@@ -237,9 +237,11 @@ fn render_command_list(
                 {
                     let selected = idx == clamped_idx;
                     let item_id = item.id.clone();
+                    let opt_id = format!("{listbox_id}-opt-{idx}");
                     rsx! {
                         button {
                             key: "{item_id}",
+                            id: "{opt_id}",
                             r#type: "button",
                             role: "option",
                             aria_selected: aria_bool(selected),

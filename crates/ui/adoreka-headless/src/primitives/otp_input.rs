@@ -55,8 +55,8 @@ impl OtpCtx {
         while chars.len() < self.length {
             chars.push(' ');
         }
-        if idx < self.length {
-            chars[idx] = ch.unwrap_or(' ');
+        if let Some(slot) = chars.get_mut(idx) {
+            *slot = ch.unwrap_or(' ');
         }
         let next: String = chars.into_iter().collect::<String>().trim_end().to_string();
         self.set_value.call(next);

@@ -9,15 +9,16 @@ use crate::core::{data_flag, use_controlled};
 struct NumberFieldCtx {
     value: Memo<f64>,
     set_value: Callback<f64>,
-    min: f64,
-    max: f64,
-    step: f64,
+    min: Signal<f64>,
+    max: Signal<f64>,
+    step: Signal<f64>,
     disabled: ReadSignal<bool>,
 }
 
 impl NumberFieldCtx {
     fn clamp(&self, v: f64) -> f64 {
-        if v.is_finite() { v.clamp(self.min, self.max) } else { self.min.max(0.0).min(self.max) }
+        let (min, max) = (*self.min.peek(), *self.max.peek());
+        if v.is_finite() { v.clamp(min, max) } else { min.max(0.0).min(max) }
     }
 
     fn adjust(&self, delta: f64) {
@@ -37,10 +38,10 @@ pub struct RootProps {
     #[props(default = 0.0)]
     pub default_value: f64,
     /// Minimum allowed value.
-    #[props(default = f64::MIN)]
+    #[props(default = f64::NEG_INFINITY)]
     pub min: f64,
     /// Maximum allowed value.
-    #[props(default = f64::MAX)]
+    #[props(default = f64::INFINITY)]
     pub max: f64,
     /// Step increment/decrement amount.
     #[props(default = 1.0)]
@@ -64,15 +65,29 @@ pub fn Root(props: RootProps) -> Element {
     let min = if props.min.is_finite() { props.min } else { -1_000_000.0 };
     let max = if props.max.is_finite() && props.max >= min { props.max } else { min + 2_000_000.0 };
     let step = if props.step.is_finite() && props.step > 0.0 { props.step } else { 1.0 };
+    let mut min_sig = use_signal(|| min);
+    let mut max_sig = use_signal(|| max);
+    let mut step_sig = use_signal(|| step);
+    use_effect(use_reactive!(|(min, max, step)| {
+        if min_sig.peek().to_bits() != min.to_bits() {
+            min_sig.set(min);
+        }
+        if max_sig.peek().to_bits() != max.to_bits() {
+            max_sig.set(max);
+        }
+        if step_sig.peek().to_bits() != step.to_bits() {
+            step_sig.set(step);
+        }
+    }));
     let (value, set_value) =
         use_controlled(props.value, props.default_value.clamp(min, max), props.on_value_change);
 
     use_context_provider(|| NumberFieldCtx {
         value,
         set_value,
-        min,
-        max,
-        step,
+        min: min_sig,
+        max: max_sig,
+        step: step_sig,
         disabled: props.disabled,
     });
 
@@ -118,6 +133,8 @@ pub struct InputProps {
 pub fn Input(props: InputProps) -> Element {
     let ctx = use_context::<NumberFieldCtx>();
     let cur = (ctx.value)();
+    let min = *ctx.min.read();
+    let max = *ctx.max.read();
     let is_disabled = (ctx.disabled)();
     rsx! {
         input {
@@ -125,8 +142,8 @@ pub fn Input(props: InputProps) -> Element {
             inputmode: "decimal",
             role: "spinbutton",
             aria_label: props.aria_label,
-            aria_valuemin: "{ctx.min}",
-            aria_valuemax: "{ctx.max}",
+            aria_valuemin: "{min}",
+            aria_valuemax: "{max}",
             aria_valuenow: "{cur}",
             disabled: is_disabled,
             value: "{cur}",
@@ -136,32 +153,35 @@ pub fn Input(props: InputProps) -> Element {
                     ctx.set_value.call(ctx.clamp(parsed));
                 }
             },
-            onkeydown: move |evt: KeyboardEvent| match evt.key() {
-                Key::Named(NamedKey::ArrowUp) => {
-                    evt.prevent_default();
-                    ctx.adjust(ctx.step);
+            onkeydown: move |evt: KeyboardEvent| {
+                let (lo, hi, step) = (*ctx.min.peek(), *ctx.max.peek(), *ctx.step.peek());
+                match evt.key() {
+                    Key::Named(NamedKey::ArrowUp) => {
+                        evt.prevent_default();
+                        ctx.adjust(step);
+                    }
+                    Key::Named(NamedKey::ArrowDown) => {
+                        evt.prevent_default();
+                        ctx.adjust(-step);
+                    }
+                    Key::Named(NamedKey::PageUp) => {
+                        evt.prevent_default();
+                        ctx.adjust(step * 10.0);
+                    }
+                    Key::Named(NamedKey::PageDown) => {
+                        evt.prevent_default();
+                        ctx.adjust(-step * 10.0);
+                    }
+                    Key::Named(NamedKey::Home) => {
+                        evt.prevent_default();
+                        ctx.set_value.call(lo);
+                    }
+                    Key::Named(NamedKey::End) => {
+                        evt.prevent_default();
+                        ctx.set_value.call(hi);
+                    }
+                    _ => {}
                 }
-                Key::Named(NamedKey::ArrowDown) => {
-                    evt.prevent_default();
-                    ctx.adjust(-ctx.step);
-                }
-                Key::Named(NamedKey::PageUp) => {
-                    evt.prevent_default();
-                    ctx.adjust(ctx.step * 10.0);
-                }
-                Key::Named(NamedKey::PageDown) => {
-                    evt.prevent_default();
-                    ctx.adjust(-ctx.step * 10.0);
-                }
-                Key::Named(NamedKey::Home) => {
-                    evt.prevent_default();
-                    ctx.set_value.call(ctx.min);
-                }
-                Key::Named(NamedKey::End) => {
-                    evt.prevent_default();
-                    ctx.set_value.call(ctx.max);
-                }
-                _ => {}
             },
             ..props.attributes,
         }
@@ -186,7 +206,7 @@ pub struct IncrementProps {
 #[component]
 pub fn Increment(props: IncrementProps) -> Element {
     let ctx = use_context::<NumberFieldCtx>();
-    let at_max = (ctx.value)() >= ctx.max;
+    let at_max = (ctx.value)() >= *ctx.max.read();
     let is_disabled = (ctx.disabled)() || at_max;
     rsx! {
         button {
@@ -194,7 +214,7 @@ pub fn Increment(props: IncrementProps) -> Element {
             aria_label: "{props.aria_label}",
             disabled: is_disabled,
             "data-slot": "number-field-increment",
-            onclick: move |_| ctx.adjust(ctx.step),
+            onclick: move |_| ctx.adjust(*ctx.step.peek()),
             ..props.attributes,
             {props.children}
         }
@@ -219,7 +239,7 @@ pub struct DecrementProps {
 #[component]
 pub fn Decrement(props: DecrementProps) -> Element {
     let ctx = use_context::<NumberFieldCtx>();
-    let at_min = (ctx.value)() <= ctx.min;
+    let at_min = (ctx.value)() <= *ctx.min.read();
     let is_disabled = (ctx.disabled)() || at_min;
     rsx! {
         button {
@@ -227,7 +247,7 @@ pub fn Decrement(props: DecrementProps) -> Element {
             aria_label: "{props.aria_label}",
             disabled: is_disabled,
             "data-slot": "number-field-decrement",
-            onclick: move |_| ctx.adjust(-ctx.step),
+            onclick: move |_| ctx.adjust(-*ctx.step.peek()),
             ..props.attributes,
             {props.children}
         }

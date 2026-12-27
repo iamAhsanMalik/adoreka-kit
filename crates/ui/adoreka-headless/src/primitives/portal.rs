@@ -61,7 +61,17 @@ pub struct PortalInProps {
 pub fn PortalIn(props: PortalInProps) -> Element {
     let portal_id = props.portal.0;
     let children = props.children.clone();
+    let mut last_portal = use_signal(|| portal_id);
     use_effect(use_reactive!(|(portal_id, children)| {
+        let prev_id = *last_portal.peek();
+        if prev_id != portal_id {
+            if let Some(mut prev_slot) = try_use_context::<PortalCtx>()
+                .and_then(|ctx| ctx.portals.peek().get(&prev_id).copied())
+            {
+                prev_slot.set(VNode::empty());
+            }
+            last_portal.set(portal_id);
+        }
         if let Some(mut slot) = try_use_context::<PortalCtx>()
             .and_then(|ctx| ctx.portals.peek().get(&portal_id).copied())
         {
@@ -69,8 +79,9 @@ pub fn PortalIn(props: PortalInProps) -> Element {
         }
     }));
     use_drop(move || {
+        let prev_id = *last_portal.peek();
         if let Some(mut slot) = try_consume_context::<PortalCtx>()
-            .and_then(|ctx| ctx.portals.peek().get(&portal_id).copied())
+            .and_then(|ctx| ctx.portals.peek().get(&prev_id).copied())
         {
             slot.set(VNode::empty());
         }

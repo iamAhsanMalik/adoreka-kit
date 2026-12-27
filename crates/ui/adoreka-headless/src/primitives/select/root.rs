@@ -5,9 +5,28 @@ use dioxus::prelude::*;
 
 use super::context::{SelectBaseCtx, SelectValueCtx, fallback_label};
 use crate::core::{
-    aria_bool, data_flag, use_controlled, use_escape_layer, use_outside_dismiss, use_roving_state,
-    use_unique_id,
+    RovingState, aria_bool, data_flag, use_controlled, use_escape_layer, use_outside_dismiss,
+    use_roving_state, use_unique_id,
 };
+
+fn use_select_pending_focus(
+    open: Memo<bool>,
+    roving: RovingState,
+    mut pending_focus: Signal<Option<bool>>,
+) {
+    use_effect(move || {
+        let is_open = open();
+        let pending = *pending_focus.read();
+        if is_open && let Some(first) = pending {
+            pending_focus.set(None);
+            if first {
+                roving.focus_first();
+            } else {
+                roving.focus_last();
+            }
+        }
+    });
+}
 
 /// Props for [`Root`].
 #[derive(Props, Clone, PartialEq)]
@@ -52,7 +71,10 @@ pub fn Root<T: Clone + PartialEq + 'static>(props: RootProps<T>) -> Element {
     let trigger_id = use_unique_id();
     let popup_id = use_unique_id();
     let roving = use_roving_state(0);
+    let pending_focus = use_signal(|| None::<bool>);
     let typeahead = use_signal(String::new);
+
+    use_select_pending_focus(open, roving, pending_focus);
 
     let controlled_val = props.value;
     use_effect(move || {
@@ -75,6 +97,7 @@ pub fn Root<T: Clone + PartialEq + 'static>(props: RootProps<T>) -> Element {
         trigger_id,
         popup_id,
         roving,
+        pending_focus,
         selected_labels,
         item_labels,
         typeahead,
@@ -151,7 +174,10 @@ pub fn Multi<T: Clone + PartialEq + 'static>(props: MultiProps<T>) -> Element {
     let trigger_id = use_unique_id();
     let popup_id = use_unique_id();
     let roving = use_roving_state(0);
+    let pending_focus = use_signal(|| None::<bool>);
     let typeahead = use_signal(String::new);
+
+    use_select_pending_focus(open, roving, pending_focus);
 
     let controlled_vals = props.value;
     use_effect(move || {
@@ -172,6 +198,7 @@ pub fn Multi<T: Clone + PartialEq + 'static>(props: MultiProps<T>) -> Element {
         trigger_id,
         popup_id,
         roving,
+        pending_focus,
         selected_labels,
         item_labels,
         typeahead,
@@ -218,7 +245,7 @@ pub struct TriggerProps {
 /// Combobox trigger button (`role="combobox"`, `aria-haspopup="listbox"`).
 #[component]
 pub fn Trigger(props: TriggerProps) -> Element {
-    let ctx = use_context::<SelectBaseCtx>();
+    let mut ctx = use_context::<SelectBaseCtx>();
     let is_open = (ctx.open)();
     let is_disabled = (ctx.disabled)();
     let tid = ctx.trigger_id.read().clone();
@@ -240,12 +267,20 @@ pub fn Trigger(props: TriggerProps) -> Element {
                 }
             },
             onkeydown: move |evt: KeyboardEvent| {
-                if matches!(evt.key(), Key::Named(NamedKey::ArrowDown | NamedKey::ArrowUp))
-                    && !is_disabled
-                {
-                    evt.prevent_default();
-                    ctx.set_open.call(true);
-                    ctx.roving.focus_first();
+                if !is_disabled {
+                    match evt.key() {
+                        Key::Named(NamedKey::ArrowDown) => {
+                            evt.prevent_default();
+                            ctx.pending_focus.set(Some(true));
+                            ctx.set_open.call(true);
+                        }
+                        Key::Named(NamedKey::ArrowUp) => {
+                            evt.prevent_default();
+                            ctx.pending_focus.set(Some(false));
+                            ctx.set_open.call(true);
+                        }
+                        _ => {}
+                    }
                 }
             },
             ..props.attributes,

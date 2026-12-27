@@ -132,7 +132,7 @@ pub fn Item<T: Clone + PartialEq + 'static>(props: ItemProps<T>) -> Element {
     let item_label = props.text_value.clone().or_else(|| fallback_label(&props.value));
     let reg_label = item_label.clone().unwrap_or_default().to_lowercase();
     let idx = props.index;
-    use_effect(move || {
+    use_effect(use_reactive!(|(idx, reg_label)| {
         if reg_label.is_empty() {
             return;
         }
@@ -146,10 +146,16 @@ pub fn Item<T: Clone + PartialEq + 'static>(props: ItemProps<T>) -> Element {
                 list.push((idx, reg_label.clone()));
             }
         }
-    });
+    }));
 
-    let val_sel = props.value.clone();
-    let selected = use_memo(move || val_ctx.is_selected(&val_sel));
+    let next_val = props.value.clone();
+    let mut val_sel = use_signal(|| next_val.clone());
+    use_effect(use_reactive!(|(next_val,)| {
+        if *val_sel.peek() != next_val {
+            val_sel.set(next_val.clone());
+        }
+    }));
+    let selected = use_memo(move || val_ctx.is_selected(&val_sel.read()));
     use_context_provider(|| SelectItemCtx { selected });
 
     let is_selected = selected();

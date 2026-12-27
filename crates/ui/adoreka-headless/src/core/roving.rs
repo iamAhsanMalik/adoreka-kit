@@ -79,7 +79,32 @@ pub fn roving_next_enabled(
             return cur;
         }
         candidate = next;
-        if !disabled[candidate] {
+        if disabled.get(candidate).copied() == Some(false) {
+            return candidate;
+        }
+    }
+    cur
+}
+
+fn next_enabled_entry(
+    current: usize,
+    items: &[RovingEntry],
+    delta: isize,
+    roving_loop: bool,
+) -> usize {
+    let count = items.len();
+    if count == 0 {
+        return current;
+    }
+    let cur = current.min(count - 1);
+    let mut candidate = cur;
+    for _ in 0..count {
+        let next = roving_next_index(candidate, count, delta, roving_loop);
+        if next == candidate {
+            return cur;
+        }
+        candidate = next;
+        if items.get(candidate).is_some_and(|e| !e.disabled) {
             return candidate;
         }
     }
@@ -173,11 +198,9 @@ impl RovingState {
 
     /// Moves focus by `delta`, skipping disabled items, and returns the target index.
     pub fn focus_move(self, current: usize, delta: isize, roving_loop: bool) -> usize {
-        let disabled: Vec<bool> = self.items.peek().iter().map(|e| e.disabled).collect();
-        let target = if disabled.is_empty() {
-            current
-        } else {
-            roving_next_enabled(current, &disabled, delta, roving_loop)
+        let target = {
+            let items = self.items.peek();
+            next_enabled_entry(current, &items, delta, roving_loop)
         };
         self.focus_index(target);
         target
@@ -185,16 +208,14 @@ impl RovingState {
 
     /// Moves focus to the first enabled item and returns its index.
     pub fn focus_first(self) -> usize {
-        let disabled: Vec<bool> = self.items.peek().iter().map(|e| e.disabled).collect();
-        let target = roving_first_enabled(&disabled);
+        let target = self.items.peek().iter().position(|e| !e.disabled).unwrap_or(0);
         self.focus_index(target);
         target
     }
 
     /// Moves focus to the last enabled item and returns its index.
     pub fn focus_last(self) -> usize {
-        let disabled: Vec<bool> = self.items.peek().iter().map(|e| e.disabled).collect();
-        let target = roving_last_enabled(&disabled);
+        let target = self.items.peek().iter().rposition(|e| !e.disabled).unwrap_or(0);
         self.focus_index(target);
         target
     }

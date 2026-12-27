@@ -6,12 +6,12 @@ use super::matrix::{
     QrErrorCorrection, QrShape, QrStatus, QrTimerStyle, encode_code128_bars, encode_qr_matrix,
 };
 
-#[derive(Clone)]
+#[derive(Clone, Copy)]
 struct QrCtx {
-    value: String,
-    level: QrErrorCorrection,
-    shape: QrShape,
-    status: QrStatus,
+    value: Signal<String>,
+    level: Signal<QrErrorCorrection>,
+    shape: Signal<QrShape>,
+    status: Signal<QrStatus>,
 }
 
 /// Props for [`Root`].
@@ -38,18 +38,40 @@ pub struct RootProps {
 /// Top-level QR code container.
 #[component]
 pub fn Root(props: RootProps) -> Element {
+    let value = props.value;
+    let level = props.level;
+    let shape = props.shape;
+    let status = props.status;
+    let mut value_sig = use_signal(|| value.clone());
+    let mut level_sig = use_signal(|| level);
+    let mut shape_sig = use_signal(|| shape);
+    let mut status_sig = use_signal(|| status);
+    use_effect(use_reactive!(|(value, level, shape, status)| {
+        if *value_sig.peek() != value {
+            value_sig.set(value.clone());
+        }
+        if *level_sig.peek() != level {
+            level_sig.set(level);
+        }
+        if *shape_sig.peek() != shape {
+            shape_sig.set(shape);
+        }
+        if *status_sig.peek() != status {
+            status_sig.set(status);
+        }
+    }));
     use_context_provider(|| QrCtx {
-        value: props.value,
-        level: props.level,
-        shape: props.shape,
-        status: props.status,
+        value: value_sig,
+        level: level_sig,
+        shape: shape_sig,
+        status: status_sig,
     });
     rsx! {
         div {
             "data-slot": "qr-code",
-            "data-level": props.level.as_str(),
-            "data-shape": props.shape.as_str(),
-            "data-status": props.status.as_str(),
+            "data-level": level.as_str(),
+            "data-shape": shape.as_str(),
+            "data-status": status.as_str(),
             ..props.attributes,
             {props.children}
         }
@@ -74,9 +96,9 @@ pub struct FrameProps {
 #[component]
 pub fn Frame(props: FrameProps) -> Element {
     let ctx = use_context::<QrCtx>();
-    let matrix = encode_qr_matrix(ctx.value.as_bytes(), ctx.level);
+    let matrix = encode_qr_matrix(ctx.value.read().as_bytes(), *ctx.level.read());
     let s = matrix.size;
-    let rx = match ctx.shape {
+    let rx = match *ctx.shape.read() {
         QrShape::Square => "0",
         QrShape::Rounded => "0.25",
         QrShape::Dots => "0.5",
@@ -153,7 +175,7 @@ pub fn StatusOverlay(props: StatusOverlayProps) -> Element {
         div {
             role: "status",
             "data-slot": "qr-status-overlay",
-            "data-status": ctx.status.as_str(),
+            "data-status": ctx.status.read().as_str(),
             ..props.attributes,
             {props.children}
         }

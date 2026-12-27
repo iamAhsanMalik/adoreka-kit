@@ -40,8 +40,9 @@ pub fn Item<T: Clone + PartialEq + 'static>(props: ItemProps<T>) -> Element {
     let label_filter = label.clone();
     let is_match = label.is_empty() || default_combobox_filter(&base.query.read(), &label);
 
-    use_effect(move || {
-        let disabled = (props.disabled)();
+    let disabled_sig = props.disabled;
+    use_effect(use_reactive!(|(idx, label_filter)| {
+        let disabled = disabled_sig();
         let matches = !disabled
             && (label_filter.is_empty()
                 || default_combobox_filter(&base.query.read(), &label_filter));
@@ -51,16 +52,16 @@ pub fn Item<T: Clone + PartialEq + 'static>(props: ItemProps<T>) -> Element {
         } else if !matches && present {
             base.matched.write().retain(|&m| m != idx);
         }
-    });
+    }));
     use_drop(move || {
         base.matched.write().retain(|&m| m != idx);
     });
 
     let val_enter = props.value.clone();
     let label_enter = label.clone();
-    use_effect(move || {
+    use_effect(use_reactive!(|(idx, val_enter, label_enter)| {
         let pending = *base.pending_select.read();
-        let disabled = (props.disabled)();
+        let disabled = disabled_sig();
         let matches =
             label_enter.is_empty() || default_combobox_filter(&base.query.peek(), &label_enter);
         if !disabled && pending == Some(idx) && matches {
@@ -72,10 +73,16 @@ pub fn Item<T: Clone + PartialEq + 'static>(props: ItemProps<T>) -> Element {
             val_ctx.on_change.call(val_enter.clone());
             base.set_open.call(false);
         }
-    });
+    }));
 
-    let val_sel = props.value.clone();
-    let selected = use_memo(move || val_ctx.selected.read().as_ref() == Some(&val_sel));
+    let next_val = props.value.clone();
+    let mut val_sel = use_signal(|| next_val.clone());
+    use_effect(use_reactive!(|(next_val,)| {
+        if *val_sel.peek() != next_val {
+            val_sel.set(next_val.clone());
+        }
+    }));
+    let selected = use_memo(move || val_ctx.selected.read().as_ref() == Some(&*val_sel.read()));
     use_context_provider(|| ComboboxItemCtx { selected });
 
     if !is_match {

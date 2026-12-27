@@ -32,8 +32,8 @@ impl DiffMode {
 struct DiffCtx {
     mode: Memo<DiffMode>,
     set_mode: Callback<DiffMode>,
-    added: usize,
-    removed: usize,
+    added: Signal<usize>,
+    removed: Signal<usize>,
 }
 
 /// Props for [`Root`].
@@ -65,10 +65,37 @@ pub struct RootProps {
 #[component]
 pub fn Root(props: RootProps) -> Element {
     let (mode, set_mode) = use_controlled(props.mode, props.default_mode, props.on_mode_change);
-    let lines = compute_line_diff(&props.original, &props.modified);
-    let added = lines.iter().filter(|l| l.kind == DiffLineKind::Added).count();
-    let removed = lines.iter().filter(|l| l.kind == DiffLineKind::Removed).count();
-    use_context_provider(|| DiffCtx { mode, set_mode, added, removed });
+    let orig_prop = props.original;
+    let mod_prop = props.modified;
+    let mut original_sig = use_signal(|| orig_prop.clone());
+    let mut modified_sig = use_signal(|| mod_prop.clone());
+    use_effect(use_reactive!(|(orig_prop, mod_prop)| {
+        if *original_sig.peek() != orig_prop {
+            original_sig.set(orig_prop.clone());
+        }
+        if *modified_sig.peek() != mod_prop {
+            modified_sig.set(mod_prop.clone());
+        }
+    }));
+    let counts = use_memo(move || {
+        let lines = compute_line_diff(&original_sig.read(), &modified_sig.read());
+        let added = lines.iter().filter(|l| l.kind == DiffLineKind::Added).count();
+        let removed = lines.iter().filter(|l| l.kind == DiffLineKind::Removed).count();
+        (added, removed)
+    });
+    let (init_added, init_removed) = *counts.peek();
+    let mut added_sig = use_signal(|| init_added);
+    let mut removed_sig = use_signal(|| init_removed);
+    use_effect(move || {
+        let (a, r) = *counts.read();
+        if *added_sig.peek() != a {
+            added_sig.set(a);
+        }
+        if *removed_sig.peek() != r {
+            removed_sig.set(r);
+        }
+    });
+    use_context_provider(|| DiffCtx { mode, set_mode, added: added_sig, removed: removed_sig });
     rsx! {
         section {
             aria_label: "Code diff",
@@ -124,12 +151,14 @@ pub struct StatsProps {
 #[component]
 pub fn Stats(props: StatsProps) -> Element {
     let ctx = use_context::<DiffCtx>();
+    let added = *ctx.added.read();
+    let removed = *ctx.removed.read();
     rsx! {
         span {
             "data-slot": "diff-stats",
-            aria_label: "{ctx.added} additions, {ctx.removed} deletions",
+            aria_label: "{added} additions, {removed} deletions",
             ..props.attributes,
-            "+{ctx.added} -{ctx.removed}"
+            "+{added} -{removed}"
         }
     }
 }

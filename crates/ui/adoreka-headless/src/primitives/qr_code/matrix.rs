@@ -165,8 +165,11 @@ pub fn encode_qr_matrix(data: &[u8], level: QrErrorCorrection) -> QrMatrix {
     const SIZE: usize = 21;
     let mut modules = vec![false; SIZE * SIZE];
     let mut set = |x: usize, y: usize, val: bool| {
-        if x < SIZE && y < SIZE {
-            modules[y * SIZE + x] = val;
+        if x < SIZE
+            && y < SIZE
+            && let Some(cell) = modules.get_mut(y * SIZE + x)
+        {
+            *cell = val;
         }
     };
     for (ox, oy) in [(0, 0), (SIZE - 7, 0), (0, SIZE - 7)] {

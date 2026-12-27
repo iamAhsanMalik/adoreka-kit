@@ -70,16 +70,23 @@ pub struct ImageProps {
 pub fn Image(props: ImageProps) -> Element {
     let mut ctx = use_context::<AvatarCtx>();
     let img_id = use_unique_id();
+    let src = props.src.cloned();
+    let mut last_src = use_signal(|| src.clone());
 
-    use_effect(move || {
-        let src = props.src.cloned();
+    use_effect(use_reactive!(|(src,)| {
+        if *last_src.peek() != src {
+            last_src.set(src.clone());
+            ctx.state.set(AvatarState::Loading);
+        }
         let status = dom::check_image_complete(&img_id.cloned(), &src);
         match status {
-            ImageLoadStatus::Loaded => ctx.state.set(AvatarState::Loaded),
+            ImageLoadStatus::Loaded | ImageLoadStatus::Unsupported => {
+                ctx.state.set(AvatarState::Loaded);
+            }
             ImageLoadStatus::Error => ctx.state.set(AvatarState::Error),
-            ImageLoadStatus::Pending | ImageLoadStatus::Unsupported => {}
+            ImageLoadStatus::Pending => {}
         }
-    });
+    }));
 
     let loaded = *ctx.state.read() == AvatarState::Loaded;
 
