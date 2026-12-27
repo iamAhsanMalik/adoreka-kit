@@ -93,6 +93,7 @@ pub fn Tooltip(
     /// Optional custom tooltip content overriding the default analytics card.
     #[props(default)]
     children: Option<Element>,
+    #[props(extends = GlobalAttributes)] attributes: Vec<Attribute>,
 ) -> Element {
     let ctx = use_chart();
     // Hysteresis state prevents 238px flip-flopping right at the chart midpoint.
@@ -101,62 +102,103 @@ pub fn Tooltip(
     if mode == TooltipMode::Off {
         return rsx! {};
     }
-
     if let Some(custom) = children {
         return rsx! {
-            div {
-                class: "{class}",
-                "data-chart-tooltip": "",
-                "data-mode": mode.as_str(),
-                {custom}
-            }
+            div { class: "{class}", "data-chart-tooltip": "", "data-mode": mode.as_str(), ..attributes, {custom} }
         };
     }
-
     let hover_bucket = ctx.effective_hover_bucket();
     let scene_rc = Rc::clone(&ctx.scene.read());
     let hide_label = *ctx.hide_tooltip_label.read();
     let show_total = *ctx.show_tooltip_total.read();
     let indicator = *ctx.tooltip_indicator.read();
-
     if mode == TooltipMode::Inline {
-        let bucket = hover_bucket.and_then(|h| scene_rc.hit_buckets.get(h.bucket_idx));
-        let is_active = bucket.is_some();
-        return rsx! {
-            div {
-                role: "status",
-                "aria-live": "polite",
-                "aria-atomic": "true",
-                class: "{class}",
-                "data-chart-tooltip": "",
-                "data-mode": "inline",
-                "data-active": if is_active { "true" } else { "false" },
-                if let Some(b) = bucket {
-                    if !hide_label {
-                        span { "data-tooltip-label": "", "{b.label}" }
-                    }
-                    for (i, r) in b.rows.iter().enumerate() {
-                        span { key: "ir-{i}", "data-tooltip-row": "",
-                            span { "data-tooltip-swatch": "", "aria-hidden": "true", style: "background:{r.color}" }
-                            span { "{r.name}: " }
-                            strong { "{scene_rc.format_row_value(r)}" }
-                        }
-                    }
-                } else {
-                    span { "data-tooltip-empty": "", "{empty_label}" }
-                }
-            }
-        };
+        return render_inline_tooltip(
+            &scene_rc,
+            hover_bucket,
+            &class,
+            &empty_label,
+            hide_label,
+            attributes,
+        );
     }
-
     let active_bucket = match hover_bucket {
         Some(h) if !(mode == TooltipMode::Cursor && h.is_synced) => {
             scene_rc.hit_buckets.get(h.bucket_idx).map(|b| (h, b))
         }
         _ => None,
     };
+    let sr_announcement = format_sr_announcement(&scene_rc, active_bucket);
+    let is_active = active_bucket.is_some();
+    let style_pos = compute_tooltip_style(&ctx, &scene_rc, mode, active_bucket, &flipped_left);
+    let is_selected = active_bucket.is_some_and(|(h, _)| h.is_selected);
 
-    let sr_announcement = active_bucket
+    rsx! {
+        div {
+            role: "status", "aria-live": "polite", "aria-atomic": "true",
+            "data-chart-sr-live": "", style: crate::SR_ONLY_STYLE,
+            "{sr_announcement}"
+        }
+        div {
+            role: if is_active { Some("tooltip") } else { None },
+            "aria-hidden": if is_active { None } else { Some("true") },
+            class: "{class}", style: "{style_pos}", "data-chart-tooltip": "",
+            "data-mode": mode.as_str(),
+            "data-indicator": if is_active { Some(indicator.as_str()) } else { None },
+            "data-selected": is_active.then_some(if is_selected { "true" } else { "false" }),
+            "data-active": if is_active { "true" } else { "false" },
+            ..attributes,
+            if let Some((h, _)) = active_bucket {
+                TooltipAnalyticsBody {
+                    scene: SceneProp(scene_rc), bucket_idx: h.bucket_idx, hide_label,
+                    show_total, total_label, vs_avg_label,
+                }
+            }
+        }
+    }
+}
+
+fn render_inline_tooltip(
+    scene_rc: &Rc<adoreka_charts_core::SceneIr>,
+    hover_bucket: Option<crate::chart::context::HoverBucketState>,
+    class: &str,
+    empty_label: &str,
+    hide_label: bool,
+    attributes: Vec<Attribute>,
+) -> Element {
+    let bucket = hover_bucket.and_then(|h| scene_rc.hit_buckets.get(h.bucket_idx));
+    rsx! {
+        div {
+            role: "status", "aria-live": "polite", "aria-atomic": "true",
+            class: "{class}", "data-chart-tooltip": "", "data-mode": "inline",
+            "data-active": if bucket.is_some() { "true" } else { "false" },
+            ..attributes,
+            if let Some(b) = bucket {
+                if !hide_label {
+                    span { "data-tooltip-label": "", "{b.label}" }
+                }
+                for (i, r) in b.rows.iter().enumerate() {
+                    span { key: "ir-{i}", "data-tooltip-row": "",
+                        span { "data-tooltip-swatch": "", "aria-hidden": "true", style: "background:{r.color}" }
+                        span { "{r.name}: " }
+                        strong { "{scene_rc.format_row_value(r)}" }
+                    }
+                }
+            } else {
+                span { "data-tooltip-empty": "", "{empty_label}" }
+            }
+        }
+    }
+}
+
+fn format_sr_announcement(
+    scene_rc: &adoreka_charts_core::SceneIr,
+    active_bucket: Option<(
+        crate::chart::context::HoverBucketState,
+        &adoreka_charts_core::HitBucket,
+    )>,
+) -> String {
+    active_bucket
         .filter(|(h, _)| h.is_keyboard || h.is_selected)
         .map(|(_, bucket)| {
             let mut s = bucket.label.clone();
@@ -173,29 +215,28 @@ pub fn Tooltip(
             }
             s
         })
-        .unwrap_or_default();
+        .unwrap_or_default()
+}
 
-    let is_active = active_bucket.is_some();
-    let style_pos = match active_bucket {
+fn compute_tooltip_style(
+    ctx: &crate::chart::context::ChartContext,
+    scene_rc: &adoreka_charts_core::SceneIr,
+    mode: TooltipMode,
+    active_bucket: Option<(
+        crate::chart::context::HoverBucketState,
+        &adoreka_charts_core::HitBucket,
+    )>,
+    flipped_left: &Cell<bool>,
+) -> String {
+    match active_bucket {
         Some((h, bucket)) if mode == TooltipMode::Cursor && !h.is_selected && !h.is_keyboard => {
-            let (cx, cy) = (*ctx.hover_pointer.read()).unwrap_or_else(|| {
-                (
-                    bucket.x.unwrap_or(scene_rc.width * 0.5),
-                    bucket.y.unwrap_or(28.0),
-                )
-            });
-            let flip = if let Some(bx) = bucket.x {
-                let prev = flipped_left.get();
-                let next = if prev {
-                    bx >= scene_rc.width * 0.48
-                } else {
-                    bx > scene_rc.width * 0.60
-                };
+            let (cx, cy) = (*ctx.hover_pointer.read())
+                .unwrap_or_else(|| (bucket.x.unwrap_or(scene_rc.width * 0.5), bucket.y.unwrap_or(28.0)));
+            let flip = bucket.x.is_some_and(|bx| {
+                let next = if flipped_left.get() { bx >= scene_rc.width * 0.48 } else { bx > scene_rc.width * 0.60 };
                 flipped_left.set(next);
                 next
-            } else {
-                false
-            };
+            });
             let left_px = if flip { cx - 224.0 } else { cx + 14.0 };
             format!(
                 "display:block;position:fixed;left:0;top:0;right:auto;bottom:auto;transform:translate3d(clamp(10px, {:.1}px, calc(100vw - 240px)), clamp(12px, {:.1}px, calc(100vh - 160px)), 0);will-change:transform;pointer-events:none;",
@@ -203,50 +244,7 @@ pub fn Tooltip(
                 cy - 28.0
             )
         }
-        Some(_) => {
-            "display:block;position:absolute;left:auto;top:auto;right:14px;bottom:14px;transform:none;pointer-events:none;"
-                .to_string()
-        }
+        Some(_) => "display:block;position:absolute;left:auto;top:auto;right:14px;bottom:14px;transform:none;pointer-events:none;".to_string(),
         None => "display:none;pointer-events:none;".to_string(),
-    };
-    let is_selected = active_bucket.is_some_and(|(h, _)| h.is_selected);
-
-    // Single `rsx!` block keeps `data-chart-sr-live` mounted continuously across idle <-> active
-    // transitions so NVDA/VoiceOver reliably announce the very first keyboard/selection event.
-    rsx! {
-        div {
-            role: "status",
-            "aria-live": "polite",
-            "aria-atomic": "true",
-            "data-chart-sr-live": "",
-            style: crate::SR_ONLY_STYLE,
-            "{sr_announcement}"
-        }
-        div {
-            role: if is_active { Some("tooltip") } else { None },
-            "aria-hidden": if is_active { None } else { Some("true") },
-            class: "{class}",
-            style: "{style_pos}",
-            "data-chart-tooltip": "",
-            "data-mode": mode.as_str(),
-            "data-indicator": if is_active { Some(indicator.as_str()) } else { None },
-            "data-selected": if is_active {
-                Some(if is_selected { "true" } else { "false" })
-            } else {
-                None
-            },
-            "data-active": if is_active { "true" } else { "false" },
-
-            if let Some((h, _)) = active_bucket {
-                TooltipAnalyticsBody {
-                    scene: SceneProp(scene_rc),
-                    bucket_idx: h.bucket_idx,
-                    hide_label,
-                    show_total,
-                    total_label,
-                    vs_avg_label,
-                }
-            }
-        }
     }
 }

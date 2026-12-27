@@ -66,12 +66,12 @@ fn member_columns(agg: Aggregate) -> Vec<GridColumn<TeamMember>> {
 pub fn DataGridPage() -> Element {
     let mut rows = use_signal(team_rows);
     let mut styled = use_signal(|| true);
-    let mut selectable = use_signal(|| true);
-    let mut details_on = use_signal(|| false);
-    let mut loading_on = use_signal(|| false);
-    let mut density_key = use_signal(|| "comfortable");
-    let mut agg_key = use_signal(|| "sum");
-    let mut page_size = use_signal(|| 4_usize);
+    let selectable = use_signal(|| true);
+    let details_on = use_signal(|| false);
+    let loading_on = use_signal(|| false);
+    let density_key = use_signal(|| "comfortable");
+    let agg_key = use_signal(|| "sum");
+    let page_size = use_signal(|| 4_usize);
     let mut last_edit = use_signal(|| Option::<String>::None);
     let mut clicked_row = use_signal(|| Option::<String>::None);
 
@@ -128,42 +128,10 @@ pub fn DataGridPage() -> Element {
                 headless_code: Some(GRID_HEADLESS_SNIPPET),
                 styled: Some(is_styled),
                 on_styled_change: Some(EventHandler::new(move |next| styled.set(next))),
-                toolbar: Some(rsx! {
-                    DemoControlGroup {
-                        label: Some("Density"),
-                        DemoControlButton { active: cur_density == "compact", on_click: move |()| density_key.set("compact"), label: "Compact" }
-                        DemoControlButton { active: cur_density == "comfortable", on_click: move |()| density_key.set("comfortable"), label: "Comfortable" }
-                        DemoControlButton { active: cur_density == "spacious", on_click: move |()| density_key.set("spacious"), label: "Spacious" }
-                    }
-                    DemoControlGroup {
-                        label: Some("Aggregate"),
-                        DemoControlButton { active: cur_agg == "sum", on_click: move |()| agg_key.set("sum"), label: "Sum" }
-                        DemoControlButton { active: cur_agg == "avg", on_click: move |()| agg_key.set("avg"), label: "Avg" }
-                        DemoControlButton { active: cur_agg == "min", on_click: move |()| agg_key.set("min"), label: "Min" }
-                        DemoControlButton { active: cur_agg == "max", on_click: move |()| agg_key.set("max"), label: "Max" }
-                        DemoControlButton { active: cur_agg == "count", on_click: move |()| agg_key.set("count"), label: "Count" }
-                    }
-                    DemoControlGroup {
-                        label: Some("Page"),
-                        DemoControlButton { active: cur_ps == 4, on_click: move |()| page_size.set(4), label: "4" }
-                        DemoControlButton { active: cur_ps == 8, on_click: move |()| page_size.set(8), label: "8" }
-                    }
-                    DemoControlGroup {
-                        label: Some("Select"),
-                        DemoControlButton { active: is_selectable, on_click: move |()| selectable.set(true), label: "On" }
-                        DemoControlButton { active: !is_selectable, on_click: move |()| selectable.set(false), label: "Off" }
-                    }
-                    DemoControlGroup {
-                        label: Some("Details"),
-                        DemoControlButton { active: !show_details, on_click: move |()| details_on.set(false), label: "Off" }
-                        DemoControlButton { active: show_details, on_click: move |()| details_on.set(true), label: "On" }
-                    }
-                    DemoControlGroup {
-                        label: Some("State"),
-                        DemoControlButton { active: !is_loading, on_click: move |()| loading_on.set(false), label: "Data" }
-                        DemoControlButton { active: is_loading, on_click: move |()| loading_on.set(true), label: "Loading" }
-                    }
-                }),
+                toolbar: Some(render_grid_toolbar(
+                    density_key, agg_key, page_size, selectable, details_on, loading_on,
+                    cur_density, cur_agg, cur_ps, is_selectable, show_details, is_loading,
+                )),
                 div { class: if is_styled { "adoreka-styled" } else { "" }, style: "width: 100%;",
                     DataGrid::<TeamMember> {
                         rows: rows_rc,
@@ -208,6 +176,54 @@ pub fn DataGridPage() -> Element {
                 title: "Zero document::eval & Full-Dataset CSV Export",
                 "Column layout persistence, roving keyboard DOM focus, and Blob CSV downloads use typed wasm32 web_sys APIs directly. Clicking Export CSV exports every row matching the active search, filters, and sort across all pages."
             }
+        }
+    }
+}
+
+// Toolbar helper groups all interactive control signals for the overview Data Grid stage.
+#[allow(clippy::too_many_arguments)]
+fn render_grid_toolbar(
+    mut density_key: Signal<&'static str>,
+    mut agg_key: Signal<&'static str>,
+    mut page_size: Signal<usize>,
+    mut selectable: Signal<bool>,
+    mut details_on: Signal<bool>,
+    mut loading_on: Signal<bool>,
+    cur_density: &'static str,
+    cur_agg: &'static str,
+    cur_ps: usize,
+    is_selectable: bool,
+    show_details: bool,
+    is_loading: bool,
+) -> Element {
+    rsx! {
+        DemoControlGroup { label: Some("Density"),
+            DemoControlButton { active: cur_density == "compact", on_click: move |()| density_key.set("compact"), label: "Compact" }
+            DemoControlButton { active: cur_density == "comfortable", on_click: move |()| density_key.set("comfortable"), label: "Comfortable" }
+            DemoControlButton { active: cur_density == "spacious", on_click: move |()| density_key.set("spacious"), label: "Spacious" }
+        }
+        DemoControlGroup { label: Some("Aggregate"),
+            DemoControlButton { active: cur_agg == "sum", on_click: move |()| agg_key.set("sum"), label: "Sum" }
+            DemoControlButton { active: cur_agg == "avg", on_click: move |()| agg_key.set("avg"), label: "Avg" }
+            DemoControlButton { active: cur_agg == "min", on_click: move |()| agg_key.set("min"), label: "Min" }
+            DemoControlButton { active: cur_agg == "max", on_click: move |()| agg_key.set("max"), label: "Max" }
+            DemoControlButton { active: cur_agg == "count", on_click: move |()| agg_key.set("count"), label: "Count" }
+        }
+        DemoControlGroup { label: Some("Page"),
+            DemoControlButton { active: cur_ps == 4, on_click: move |()| page_size.set(4), label: "4" }
+            DemoControlButton { active: cur_ps == 8, on_click: move |()| page_size.set(8), label: "8" }
+        }
+        DemoControlGroup { label: Some("Select"),
+            DemoControlButton { active: is_selectable, on_click: move |()| selectable.set(true), label: "On" }
+            DemoControlButton { active: !is_selectable, on_click: move |()| selectable.set(false), label: "Off" }
+        }
+        DemoControlGroup { label: Some("Details"),
+            DemoControlButton { active: !show_details, on_click: move |()| details_on.set(false), label: "Off" }
+            DemoControlButton { active: show_details, on_click: move |()| details_on.set(true), label: "On" }
+        }
+        DemoControlGroup { label: Some("State"),
+            DemoControlButton { active: !is_loading, on_click: move |()| loading_on.set(false), label: "Data" }
+            DemoControlButton { active: is_loading, on_click: move |()| loading_on.set(true), label: "Loading" }
         }
     }
 }

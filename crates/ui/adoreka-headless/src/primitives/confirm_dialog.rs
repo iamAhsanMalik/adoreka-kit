@@ -144,32 +144,32 @@ pub fn ConfirmDialog(
                     p { id: desc_id.clone(), "data-slot": "confirm-dialog-description", {desc} }
                 }
                 div { "data-slot": "confirm-dialog-body", {children} }
-                div {
-                    "data-slot": "confirm-dialog-actions",
-                    button {
-                        r#type: "button",
-                        disabled: loading,
-                        "data-slot": "confirm-dialog-cancel",
-                        onclick: move |_| {
-                            if !loading && let Some(handler) = on_cancel {
-                                handler.call(());
-                            }
-                        },
-                        {cancel_text}
-                    }
-                    button {
-                        r#type: "button",
-                        disabled: loading,
-                        "data-slot": "confirm-dialog-confirm",
-                        "data-tone": tone.as_str(),
-                        onclick: move |_| {
-                            if !loading && let Some(handler) = on_confirm {
-                                handler.call(());
-                            }
-                        },
-                        {confirm_text}
-                    }
-                }
+                {render_confirm_actions(tone, loading, cancel_text, confirm_text, on_cancel, on_confirm)}
+            }
+        }
+    }
+}
+
+fn render_confirm_actions(
+    tone: ConfirmTone,
+    loading: bool,
+    cancel_text: String,
+    confirm_text: String,
+    on_cancel: Option<EventHandler<()>>,
+    on_confirm: Option<EventHandler<()>>,
+) -> Element {
+    rsx! {
+        div { "data-slot": "confirm-dialog-actions",
+            button {
+                r#type: "button", disabled: loading, "data-slot": "confirm-dialog-cancel",
+                onclick: move |_| { if !loading && let Some(h) = on_cancel { h.call(()); } },
+                {cancel_text}
+            }
+            button {
+                r#type: "button", disabled: loading, "data-slot": "confirm-dialog-confirm",
+                "data-tone": tone.as_str(),
+                onclick: move |_| { if !loading && let Some(h) = on_confirm { h.call(()); } },
+                {confirm_text}
             }
         }
     }

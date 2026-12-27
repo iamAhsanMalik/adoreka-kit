@@ -164,34 +164,33 @@ pub fn FileDropzone(
                 }
             }
             if !files.is_empty() {
-                ul {
-                    "data-slot": "file-dropzone-list",
-                    for (idx, file) in files.into_iter().enumerate() {
-                        {
-                            let remove_label = format!("Remove {}", file.name);
-                            rsx! {
-                                li {
-                                    key: "{idx}-{file.name}",
-                                    "data-slot": "file-dropzone-item",
-                                    "data-status": file.status.as_str(),
-                                    span { "data-slot": "file-dropzone-name", {file.name} }
-                                    if let Some(size) = file.size_label {
-                                        span { "data-slot": "file-dropzone-size", {size} }
-                                    }
-                                    span {
-                                        "data-slot": "file-dropzone-status",
-                                        {file.status.label()}
-                                    }
-                                    if let Some(handler) = on_remove_file {
-                                        button {
-                                            r#type: "button",
-                                            disabled,
-                                            "data-slot": "file-dropzone-remove",
-                                            "aria-label": remove_label,
-                                            onclick: move |_| handler.call(idx),
-                                            "×"
-                                        }
-                                    }
+                {render_file_list(files, disabled, on_remove_file)}
+            }
+        }
+    }
+}
+
+fn render_file_list(
+    files: Vec<DropzoneFile>,
+    disabled: bool,
+    on_remove_file: Option<EventHandler<usize>>,
+) -> Element {
+    rsx! {
+        ul { "data-slot": "file-dropzone-list",
+            for (idx, file) in files.into_iter().enumerate() {
+                {
+                    let remove_label = format!("Remove {}", file.name);
+                    rsx! {
+                        li {
+                            key: "{idx}-{file.name}", "data-slot": "file-dropzone-item",
+                            "data-status": file.status.as_str(),
+                            span { "data-slot": "file-dropzone-name", {file.name} }
+                            if let Some(size) = file.size_label { span { "data-slot": "file-dropzone-size", {size} } }
+                            span { "data-slot": "file-dropzone-status", {file.status.label()} }
+                            if let Some(handler) = on_remove_file {
+                                button {
+                                    r#type: "button", disabled, "data-slot": "file-dropzone-remove",
+                                    "aria-label": remove_label, onclick: move |_| handler.call(idx), "×"
                                 }
                             }
                         }

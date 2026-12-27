@@ -88,39 +88,21 @@ pub fn Root(
     #[props(default = 880.0)] width: ReadSignal<f64>,
     #[props(default = 410.0)] height: ReadSignal<f64>,
     #[props(default)] class: String,
+    #[props(extends = GlobalAttributes)] attributes: Vec<Attribute>,
     children: Element,
 ) -> Element {
     let resolved_id =
         use_hook(|| id.unwrap_or_else(|| crate::viewbox::deterministic_scope_id('m')));
     let surface_id = use_signal(|| resolved_id.clone());
-
     let local_projection = use_signal(|| initial_projection);
     let proj_sig = projection.unwrap_or(local_projection);
-    #[cfg(target_arch = "wasm32")]
-    let auto_follow_doc_theme =
-        theme.is_none() && matches!(initial_theme, MapTheme::AppleDark | MapTheme::AppleLight);
-    let local_theme = use_signal(|| {
-        #[cfg(target_arch = "wasm32")]
-        if auto_follow_doc_theme
-            && let Some(attr) = animation::read_document_theme_attr()
-            && let Some(mapped) = animation::map_theme_for_doc_attr(&attr)
-        {
-            return mapped;
-        }
-        initial_theme
-    });
-    let theme_sig = theme.unwrap_or(local_theme);
-
-    #[cfg(target_arch = "wasm32")]
-    animation::use_doc_theme_sync(auto_follow_doc_theme, theme_sig);
-
+    let theme_sig = init_theme_sig(initial_theme, theme);
     let resolved_cam = resolve_initial_camera(initial_projection, initial_camera);
     let local_camera = use_signal(|| resolved_cam);
     let cam_sig = camera.unwrap_or(local_camera);
     let local_selected = use_signal(|| None::<String>);
     let sel_sig = selected_country.unwrap_or(local_selected);
     let selected_marker = use_signal(|| None::<String>);
-
     let mut hover_enabled = use_signal(|| *show_country_on_hover.peek());
     let mut rotate = use_signal(|| *auto_rotate.peek());
     let is_dragging = use_signal(|| false);
@@ -131,18 +113,17 @@ pub fn Root(
     let fly_to_state = use_signal(|| None::<FlyToState>);
 
     use_effect(move || {
-        let next_hover = *show_country_on_hover.read();
-        if *hover_enabled.peek() != next_hover {
-            hover_enabled.set(next_hover);
+        let next = *show_country_on_hover.read();
+        if *hover_enabled.peek() != next {
+            hover_enabled.set(next);
         }
     });
     use_effect(move || {
-        let next_rot = *auto_rotate.read();
-        if *rotate.peek() != next_rot {
-            rotate.set(next_rot);
+        let next = *auto_rotate.read();
+        if *rotate.peek() != next {
+            rotate.set(next);
         }
     });
-
     #[cfg(target_arch = "wasm32")]
     {
         animation::use_fly_to_effect(cam_sig, fly_to_state, is_dragging, on_camera_change);
@@ -150,19 +131,15 @@ pub fn Root(
     }
 
     let scene = use_memo(move || {
-        let proj = *proj_sig.read();
-        let cam = *cam_sig.read();
-        let w = *width.read();
-        let h = *height.read();
         let cfg = WorldMapConfig::default()
             .with_choropleth_scale(*choropleth_scale.read())
             .with_country_labels(*show_country_labels.read())
             .with_country_label_config(*country_label_config.read());
         Rc::new(build_world_map_scene_full(
-            proj,
-            cam,
-            w,
-            h,
+            *proj_sig.read(),
+            *cam_sig.read(),
+            *width.read(),
+            *height.read(),
             &country_values.read(),
             &routes.read(),
             &markers.read(),
@@ -208,15 +185,35 @@ pub fn Root(
         height,
     });
 
-    let active_theme = *theme_sig.read();
     rsx! {
         div {
             class: "{class}",
             style: "position:relative;",
             "data-world-map": "",
-            "data-map-theme": active_theme.as_str(),
+            "data-map-theme": theme_sig.read().as_str(),
             "data-hover-enabled": if *hover_enabled.read() { "true" } else { "false" },
+            ..attributes,
             {children}
         }
     }
+}
+
+fn init_theme_sig(initial_theme: MapTheme, theme: Option<Signal<MapTheme>>) -> Signal<MapTheme> {
+    #[cfg(target_arch = "wasm32")]
+    let auto_follow =
+        theme.is_none() && matches!(initial_theme, MapTheme::AppleDark | MapTheme::AppleLight);
+    let local_theme = use_signal(|| {
+        #[cfg(target_arch = "wasm32")]
+        if auto_follow
+            && let Some(attr) = animation::read_document_theme_attr()
+            && let Some(mapped) = animation::map_theme_for_doc_attr(&attr)
+        {
+            return mapped;
+        }
+        initial_theme
+    });
+    let theme_sig = theme.unwrap_or(local_theme);
+    #[cfg(target_arch = "wasm32")]
+    animation::use_doc_theme_sync(auto_follow, theme_sig);
+    theme_sig
 }

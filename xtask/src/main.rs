@@ -4,6 +4,7 @@
 //! external runtime dependencies (no Python, no GNU-specific shell tools).
 
 mod a11y_scan;
+mod component_scan;
 mod css_scan;
 mod guardrails;
 mod lexer;

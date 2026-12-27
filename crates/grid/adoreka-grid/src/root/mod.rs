@@ -1,20 +1,20 @@
 //! Top-level headless [`Root`] component providing reactive Data Grid state.
 
+mod memos;
 mod query;
 
 use std::collections::HashSet;
 use std::rc::Rc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use adoreka_grid_core::{
-    Combine, Filter, GridLayout, GridPage, GridQuery, GridState, Key, LocalProvider,
-};
+use adoreka_grid_core::{Combine, Filter, GridLayout, GridPage, GridQuery, GridState, Key};
 use dioxus::prelude::*;
 
 use crate::column::{GridColumn, GridDensity};
 use crate::context::{DataGridContext, DataGridRowsContext};
 use crate::dom::{focus_kbd_cell_dom, load_layout, save_layout};
 
+use memos::{build_filtered_indices_memo, build_page_memo};
 use query::restore_layout;
 pub use query::{build_grid_query, engine_columns};
 
@@ -112,55 +112,19 @@ pub fn Root<T: Clone + PartialEq + 'static>(props: RootProps<T>) -> Element {
     let query_model = use_memo(move || state.read().model().clone());
     let remote_mode = props.on_query.is_some();
     let search_text = props.search_text;
-
-    let filtered_indices = use_memo(move || -> Rc<[usize]> {
-        if remote_mode || remote_sig.read().is_some() {
-            return Rc::from([]);
-        }
-        let cols = cols_sig.read();
-        let q = build_grid_query(
-            &cols,
-            &filters.read(),
-            *filter_combine.read(),
-            &query_model.read(),
-            &extra_sorts.read(),
-        );
-        let ecols = engine_columns(&cols);
-        let idx = LocalProvider::new(Rc::clone(&rows_sig.read()), &ecols)
-            .search_opt(search_text)
-            .filtered_indices(&q);
-        Rc::from(idx)
-    });
-
-    let page = use_memo(move || {
-        if let Some(rp) = remote_sig.read().clone() {
-            return rp;
-        }
-        let m = query_model.read();
-        if remote_mode {
-            return GridPage {
-                rows: Vec::new(),
-                total: 0,
-                page: m.page,
-                page_count: 1,
-                aggregates: Vec::new(),
-            };
-        }
-        let cols = cols_sig.read();
-        let idx = filtered_indices.read();
-        let ecols = engine_columns(&cols);
-        let rows_rc = rows_sig.read();
-        let aggs_req: Vec<(String, _)> =
-            cols.iter().filter_map(|c| c.aggregate.map(|a| (c.key.to_string(), a))).collect();
-        let aggregates =
-            LocalProvider::new(Rc::clone(&rows_rc), &ecols).aggregates_for_indices(&idx, &aggs_req);
-        let total = idx.len();
-        let psize = m.page_size.max(1);
-        let page_count = total.div_ceil(psize).max(1);
-        let page = m.page.min(page_count - 1);
-        let rows = idx.iter().skip(page * psize).take(psize).map(|&i| rows_rc[i].clone()).collect();
-        GridPage { rows, total, page, page_count, aggregates }
-    });
+    let filtered_indices = build_filtered_indices_memo(
+        remote_mode,
+        remote_sig,
+        cols_sig,
+        filters,
+        filter_combine,
+        query_model,
+        extra_sorts,
+        rows_sig,
+        search_text,
+    );
+    let page =
+        build_page_memo(remote_mode, remote_sig, query_model, cols_sig, filtered_indices, rows_sig);
 
     wire_effects(&RootEffects {
         on_query: props.on_query,
@@ -179,16 +143,8 @@ pub fn Root<T: Clone + PartialEq + 'static>(props: RootProps<T>) -> Element {
     });
 
     let row_id = props.row_id;
-    let total = use_memo(move || page.read().total);
-    let page_index = use_memo(move || page.read().page);
-    let page_count = use_memo(move || page.read().page_count.max(1));
-    let page_size = use_memo(move || query_model.read().page_size);
-    let aggregates = use_memo(move || page.read().aggregates.clone());
-    let data_col_count = use_memo(move || {
-        let hidden = hidden_cols.read();
-        cols_sig.read().iter().filter(|c| !hidden.contains(c.key.as_ref())).count()
-    });
-    let visible_row_ids = use_memo(move || page.read().rows.iter().map(row_id).collect());
+    let (total, page_index, page_count, page_size, aggregates, data_col_count, visible_row_ids) =
+        build_summary_memos(page, query_model, hidden_cols, cols_sig, row_id);
 
     use_context_provider(move || DataGridContext {
         state,
@@ -236,6 +192,36 @@ pub fn Root<T: Clone + PartialEq + 'static>(props: RootProps<T>) -> Element {
             {props.children}
         }
     }
+}
+
+type SummaryMemos = (
+    Memo<usize>,
+    Memo<usize>,
+    Memo<usize>,
+    Memo<usize>,
+    Memo<Vec<(String, adoreka_grid_core::AggValue)>>,
+    Memo<usize>,
+    Memo<Vec<String>>,
+);
+
+fn build_summary_memos<T: Clone + PartialEq + 'static>(
+    page: Memo<GridPage<T>>,
+    query_model: Memo<adoreka_grid_core::QueryModel>,
+    hidden_cols: Signal<HashSet<Key>>,
+    cols_sig: Signal<Vec<GridColumn<T>>>,
+    row_id: fn(&T) -> String,
+) -> SummaryMemos {
+    let total = use_memo(move || page.read().total);
+    let page_index = use_memo(move || page.read().page);
+    let page_count = use_memo(move || page.read().page_count.max(1));
+    let page_size = use_memo(move || query_model.read().page_size);
+    let aggregates = use_memo(move || page.read().aggregates.clone());
+    let data_col_count = use_memo(move || {
+        let hidden = hidden_cols.read();
+        cols_sig.read().iter().filter(|c| !hidden.contains(c.key.as_ref())).count()
+    });
+    let visible_row_ids = use_memo(move || page.read().rows.iter().map(row_id).collect());
+    (total, page_index, page_count, page_size, aggregates, data_col_count, visible_row_ids)
 }
 
 fn sync_rows_prop<T: 'static>(rows: &Rc<[T]>) -> Signal<Rc<[T]>> {

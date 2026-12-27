@@ -214,42 +214,45 @@ pub fn CommandPaletteFrame(
                 if filtered.is_empty() {
                     p { role: "status", "data-slot": "command-palette-empty", {empty_text} }
                 } else {
-                    div {
-                        id: listbox_id.clone(),
-                        role: "listbox",
-                        "aria-label": "Commands",
-                        "data-slot": "command-palette-list",
-                        for (idx, item) in filtered.into_iter().enumerate() {
-                            {
-                                let selected = idx == clamped_idx;
-                                let item_id = item.id.clone();
-                                rsx! {
-                                    button {
-                                        key: "{item_id}",
-                                        r#type: "button",
-                                        role: "option",
-                                        aria_selected: aria_bool(selected),
-                                        "data-slot": "command-palette-item",
-                                        "data-active": data_flag(selected),
-                                        "data-group": item.group,
-                                        onclick: move |_| {
-                                            if let Some(handler) = on_select {
-                                                handler.call(item_id.clone());
-                                            }
-                                        },
-                                        if let Some(icon) = item.icon {
-                                            span { aria_hidden: "true", {icon} }
-                                        }
-                                        span { "data-slot": "command-palette-label", {item.label} }
-                                        if let Some(sub) = item.subtitle {
-                                            span { "data-slot": "command-palette-subtitle", {sub} }
-                                        }
-                                        if let Some(shortcut) = item.shortcut {
-                                            kbd { "data-slot": "command-palette-shortcut", {shortcut} }
-                                        }
-                                    }
-                                }
-                            }
+                    {render_command_list(&listbox_id, filtered, clamped_idx, on_select)}
+                }
+            }
+        }
+    }
+}
+
+fn render_command_list(
+    listbox_id: &str,
+    filtered: Vec<CommandItem>,
+    clamped_idx: usize,
+    on_select: Option<EventHandler<String>>,
+) -> Element {
+    rsx! {
+        div {
+            id: "{listbox_id}",
+            role: "listbox",
+            "aria-label": "Commands",
+            "data-slot": "command-palette-list",
+            for (idx, item) in filtered.into_iter().enumerate() {
+                {
+                    let selected = idx == clamped_idx;
+                    let item_id = item.id.clone();
+                    rsx! {
+                        button {
+                            key: "{item_id}",
+                            r#type: "button",
+                            role: "option",
+                            aria_selected: aria_bool(selected),
+                            "data-slot": "command-palette-item",
+                            "data-active": data_flag(selected),
+                            "data-group": item.group,
+                            onclick: move |_| {
+                                if let Some(handler) = on_select { handler.call(item_id.clone()); }
+                            },
+                            if let Some(icon) = item.icon { span { aria_hidden: "true", {icon} } }
+                            span { "data-slot": "command-palette-label", {item.label} }
+                            if let Some(sub) = item.subtitle { span { "data-slot": "command-palette-subtitle", {sub} } }
+                            if let Some(shortcut) = item.shortcut { kbd { "data-slot": "command-palette-shortcut", {shortcut} } }
                         }
                     }
                 }

@@ -86,8 +86,14 @@ fn DiffDemo() -> Element {
         ),
     ];
     let cur_file = *file_idx.read();
-    let (fname, original, modified) = files[cur_file];
-    let lines = compute_line_diff(original, modified);
+    let Some(&(fname, original, modified)) = files.get(cur_file) else {
+        return rsx! {};
+    };
+    let lines = use_memo(move || {
+        let idx = *file_idx.read();
+        let (_, orig, modi) = files.get(idx).copied().unwrap_or(("", "", ""));
+        compute_line_diff(orig, modi)
+    });
     let current = *mode.read();
 
     rsx! {
@@ -120,7 +126,7 @@ fn DiffDemo() -> Element {
                         diff::ModeToggle {}
                     }
                 }
-                diff::Body { lines }
+                diff::Body { lines: lines() }
             }
         }
     }

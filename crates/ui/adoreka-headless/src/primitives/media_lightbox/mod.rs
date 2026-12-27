@@ -131,38 +131,37 @@ pub fn MediaLightbox(
                 }
                 {render_lightbox_stage(&item)}
                 if count > 1 {
-                    div {
-                        "data-slot": "media-lightbox-nav",
-                        button {
-                            r#type: "button",
-                            disabled: !has_prev,
-                            "aria-label": "Previous item",
-                            "data-slot": "media-lightbox-prev",
-                            onclick: move |_| {
-                                if has_prev && let Some(handler) = on_change_index {
-                                    handler.call(idx - 1);
-                                }
-                            },
-                            "Previous"
-                        }
-                        span { "data-slot": "media-lightbox-counter", "{idx + 1} / {count}" }
-                        button {
-                            r#type: "button",
-                            disabled: !has_next,
-                            "aria-label": "Next item",
-                            "data-slot": "media-lightbox-next",
-                            onclick: move |_| {
-                                if has_next && let Some(handler) = on_change_index {
-                                    handler.call(idx + 1);
-                                }
-                            },
-                            "Next"
-                        }
-                    }
+                    {render_lightbox_nav(idx, count, has_prev, has_next, on_change_index)}
                 }
                 if let Some(caption) = item.caption {
                     p { "data-slot": "media-lightbox-caption", {caption} }
                 }
+            }
+        }
+    }
+}
+
+fn render_lightbox_nav(
+    idx: usize,
+    count: usize,
+    has_prev: bool,
+    has_next: bool,
+    on_change_index: Option<EventHandler<usize>>,
+) -> Element {
+    rsx! {
+        div { "data-slot": "media-lightbox-nav",
+            button {
+                r#type: "button", disabled: !has_prev, "aria-label": "Previous item",
+                "data-slot": "media-lightbox-prev",
+                onclick: move |_| { if has_prev && let Some(h) = on_change_index { h.call(idx - 1); } },
+                "Previous"
+            }
+            span { "data-slot": "media-lightbox-counter", "{idx + 1} / {count}" }
+            button {
+                r#type: "button", disabled: !has_next, "aria-label": "Next item",
+                "data-slot": "media-lightbox-next",
+                onclick: move |_| { if has_next && let Some(h) = on_change_index { h.call(idx + 1); } },
+                "Next"
             }
         }
     }

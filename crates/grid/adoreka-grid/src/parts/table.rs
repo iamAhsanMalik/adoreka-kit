@@ -170,7 +170,7 @@ pub struct HeaderCellProps {
 #[component]
 pub fn HeaderCell(props: HeaderCellProps) -> Element {
     let mut ctx = use_data_grid_context();
-    let mut drag_start = use_signal(|| None::<(f64, f64)>);
+    let drag_start = use_signal(|| None::<(f64, f64)>);
     let col_key_ref = props.column_key.as_deref();
     let sort_dir = col_key_ref.and_then(|k| ctx.sort_dir_for(k));
     let is_pinned = col_key_ref.is_some_and(|k| ctx.is_column_pinned(k));
@@ -233,67 +233,70 @@ pub fn HeaderCell(props: HeaderCellProps) -> Element {
             ..props.attributes,
             {props.children}
             if let Some(key) = key_resize {
-                {
-                    // Column widths are clamped to `64..=800` px before casting for ARIA `valuenow`.
-                    #[allow(clippy::cast_possible_truncation)]
-                    let width_now = cur_width.unwrap_or(140.0).round().clamp(64.0, 800.0) as i32;
-                    let handle_id = format!("{grid_dom_id}-resize-{key}");
-                    let hid_down = handle_id.clone();
-                    let hid_up = handle_id.clone();
-                    let hid_cancel = handle_id.clone();
-                    let key_move = key.clone();
-                    let key_kbd_r = key.clone();
-                    rsx! {
-                        button {
-                            id: "{handle_id}",
-                            r#type: "button",
-                            role: "separator",
-                            aria_orientation: "vertical",
-                            aria_label: "Resize {key} column",
-                            aria_valuemin: "64",
-                            aria_valuemax: "800",
-                            aria_valuenow: "{width_now}",
-                            "data-slot": "data-grid-resize-handle",
-                            onclick: move |e: MouseEvent| e.stop_propagation(),
-                            onpointerdown: move |e: PointerEvent| {
-                                e.stop_propagation();
-                                set_pointer_capture_by_id(&hid_down, e.data().pointer_id());
-                                drag_start.set(Some((e.client_coordinates().x, cur_width.unwrap_or(140.0))));
-                            },
-                            onpointermove: move |e: PointerEvent| {
-                                if let Some((start_x, start_w)) = *drag_start.peek() {
-                                    let next = (start_w + (e.client_coordinates().x - start_x)).clamp(64.0, 800.0);
-                                    ctx.set_column_width(key_move.clone(), next);
-                                }
-                            },
-                            onpointerup: move |e: PointerEvent| {
-                                release_pointer_capture_by_id(&hid_up, e.data().pointer_id());
-                                drag_start.set(None);
-                            },
-                            onpointercancel: move |e: PointerEvent| {
-                                release_pointer_capture_by_id(&hid_cancel, e.data().pointer_id());
-                                drag_start.set(None);
-                            },
-                            onkeydown: move |e: KeyboardEvent| {
-                                let base = cur_width.unwrap_or(140.0);
-                                match e.key() {
-                                    Key::Named(NamedKey::ArrowRight) => {
-                                        e.prevent_default();
-                                        e.stop_propagation();
-                                        ctx.set_column_width(key_kbd_r.clone(), (base + 16.0).clamp(64.0, 800.0));
-                                    }
-                                    Key::Named(NamedKey::ArrowLeft) => {
-                                        e.prevent_default();
-                                        e.stop_propagation();
-                                        ctx.set_column_width(key_kbd_r.clone(), (base - 16.0).clamp(64.0, 800.0));
-                                    }
-                                    _ => {}
-                                }
-                            },
-                        }
-                    }
-                }
+                {render_resize_handle(ctx, drag_start, &grid_dom_id, &key, cur_width)}
             }
+        }
+    }
+}
+
+fn render_resize_handle(
+    mut ctx: crate::context::DataGridContext,
+    mut drag_start: Signal<Option<(f64, f64)>>,
+    grid_dom_id: &str,
+    key: &GridKey,
+    cur_width: Option<f64>,
+) -> Element {
+    // Column widths are clamped to `64..=800` px before casting for ARIA `valuenow`.
+    #[allow(clippy::cast_possible_truncation)]
+    let width_now = cur_width.unwrap_or(140.0).round().clamp(64.0, 800.0) as i32;
+    let handle_id = format!("{grid_dom_id}-resize-{key}");
+    let (hid_down, hid_up, hid_cancel) = (handle_id.clone(), handle_id.clone(), handle_id.clone());
+    let (key_move, key_kbd_r) = (key.clone(), key.clone());
+    rsx! {
+        button {
+            id: "{handle_id}",
+            r#type: "button",
+            role: "separator",
+            aria_orientation: "vertical",
+            aria_label: "Resize {key} column",
+            aria_valuemin: "64",
+            aria_valuemax: "800",
+            aria_valuenow: "{width_now}",
+            "data-slot": "data-grid-resize-handle",
+            onclick: move |e: MouseEvent| e.stop_propagation(),
+            onpointerdown: move |e: PointerEvent| {
+                e.stop_propagation();
+                set_pointer_capture_by_id(&hid_down, e.data().pointer_id());
+                drag_start.set(Some((e.client_coordinates().x, cur_width.unwrap_or(140.0))));
+            },
+            onpointermove: move |e: PointerEvent| {
+                if let Some((start_x, start_w)) = *drag_start.peek() {
+                    let next = (start_w + (e.client_coordinates().x - start_x)).clamp(64.0, 800.0);
+                    ctx.set_column_width(key_move.clone(), next);
+                }
+            },
+            onpointerup: move |e: PointerEvent| {
+                release_pointer_capture_by_id(&hid_up, e.data().pointer_id());
+                drag_start.set(None);
+            },
+            onpointercancel: move |e: PointerEvent| {
+                release_pointer_capture_by_id(&hid_cancel, e.data().pointer_id());
+                drag_start.set(None);
+            },
+            onkeydown: move |e: KeyboardEvent| {
+                let base = cur_width.unwrap_or(140.0);
+                match e.key() {
+                    Key::Named(NamedKey::ArrowRight) => {
+                        e.prevent_default(); e.stop_propagation();
+                        ctx.set_column_width(key_kbd_r.clone(), (base + 16.0).clamp(64.0, 800.0));
+                    }
+                    Key::Named(NamedKey::ArrowLeft) => {
+                        e.prevent_default(); e.stop_propagation();
+                        ctx.set_column_width(key_kbd_r.clone(), (base - 16.0).clamp(64.0, 800.0));
+                    }
+                    _ => {}
+                }
+            },
         }
     }
 }
