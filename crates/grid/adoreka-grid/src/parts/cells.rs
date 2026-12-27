@@ -20,6 +20,9 @@ pub struct CellProps {
     /// Whether this cell belongs to a pinned column.
     #[props(default = false)]
     pub pinned: bool,
+    /// Cumulative sticky-left pixel offset when `pinned` is `true`.
+    #[props(default)]
+    pub pinned_left_px: Option<f64>,
     /// Additional HTML attributes applied to `<td>`.
     #[props(extends = GlobalAttributes)]
     pub attributes: Vec<Attribute>,
@@ -40,10 +43,13 @@ pub fn Cell(props: CellProps) -> Element {
     } else {
         -1
     };
+    let pin_style =
+        props.pinned.then(|| format!("left:{}px;", props.pinned_left_px.unwrap_or(0.0)));
 
     rsx! {
         td {
             role: "gridcell",
+            style: pin_style,
             "data-slot": "data-grid-cell",
             "data-align": props.align.as_str(),
             "data-pinned": if props.pinned { Some("left") },
@@ -76,6 +82,9 @@ pub struct EditableCellProps {
     /// Whether this cell belongs to a pinned column.
     #[props(default = false)]
     pub pinned: bool,
+    /// Cumulative sticky-left pixel offset when `pinned` is `true`.
+    #[props(default)]
+    pub pinned_left_px: Option<f64>,
     /// Fired with `(row_id, column_key, new_value)` when editing commits.
     pub on_commit: EventHandler<(String, &'static str, String)>,
     /// Additional HTML attributes applied to `<td>`.
@@ -101,16 +110,21 @@ pub fn EditableCell(props: EditableCellProps) -> Element {
     } else {
         -1
     };
+    let pin_style =
+        props.pinned.then(|| format!("left:{}px;", props.pinned_left_px.unwrap_or(0.0)));
 
     let seed_dbl = props.value.clone();
     let seed_key = props.value.clone();
+    let orig_enter = props.value.clone();
+    let orig_blur = props.value;
     let rid_blur = props.row_id.clone();
-    let rid_key = props.row_id.clone();
+    let rid_key = props.row_id;
     let col_key = props.column_key;
 
     rsx! {
         td {
             role: "gridcell",
+            style: pin_style,
             "data-slot": "data-grid-editable-cell",
             "data-align": props.align.as_str(),
             "data-pinned": if props.pinned { Some("left") },
@@ -146,7 +160,10 @@ pub fn EditableCell(props: EditableCellProps) -> Element {
                             Key::Named(NamedKey::Enter) => {
                                 e.prevent_default();
                                 editing.set(false);
-                                props.on_commit.call((rid_key.clone(), col_key, draft.read().clone()));
+                                let next = draft.read().clone();
+                                if next != orig_enter {
+                                    props.on_commit.call((rid_key.clone(), col_key, next));
+                                }
                             }
                             Key::Named(NamedKey::Escape) => {
                                 e.prevent_default();
@@ -158,7 +175,10 @@ pub fn EditableCell(props: EditableCellProps) -> Element {
                     onblur: move |_| {
                         if *editing.read() {
                             editing.set(false);
-                            props.on_commit.call((rid_blur.clone(), col_key, draft.read().clone()));
+                            let next = draft.read().clone();
+                            if next != orig_blur {
+                                props.on_commit.call((rid_blur.clone(), col_key, next));
+                            }
                         }
                     },
                 }

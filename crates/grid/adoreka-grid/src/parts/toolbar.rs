@@ -128,7 +128,7 @@ pub fn FilterChips(props: FilterChipsProps) -> Element {
                     r#type: "button",
                     "data-slot": "data-grid-filter-chip",
                     onclick: move |_| ctx.clear_filter(k),
-                    "{k} ({op:?}: {v}) ×"
+                    "{k} {op.label()} {v} ×"
                 }
             }
             button {

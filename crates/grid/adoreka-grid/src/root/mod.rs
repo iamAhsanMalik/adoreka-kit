@@ -1,55 +1,22 @@
 //! Top-level headless [`Root`] component providing reactive Data Grid state.
 
+mod query;
+
 use std::collections::{HashMap, HashSet};
 use std::rc::Rc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
-use adoreka_grid_core::{
-    ColumnDef, DataProvider, Filter, FilterModel, FilterOp, GridLayout, GridPage, GridQuery,
-    GridState, LocalProvider, MultiSort, QueryModel, Sort,
-};
+use adoreka_grid_core::{FilterOp, GridLayout, GridPage, GridQuery, GridState, LocalProvider};
 use dioxus::prelude::*;
 
 use crate::column::{GridColumn, GridDensity};
 use crate::context::{DataGridContext, DataGridRowsContext};
 use crate::dom::{focus_kbd_cell_dom, load_layout, save_layout};
 
+use query::restore_layout;
+pub use query::{build_grid_query, engine_columns};
+
 static NEXT_GRID_DOM_ID: AtomicUsize = AtomicUsize::new(1);
-
-/// Converts [`GridColumn`] metadata into engine [`ColumnDef`] entries.
-pub fn engine_columns<T: 'static>(cols: &[GridColumn<T>]) -> Vec<ColumnDef<T>> {
-    cols.iter().map(GridColumn::to_column_def).collect()
-}
-
-/// Builds a transport-agnostic [`GridQuery`] from reactive grid state.
-pub fn build_grid_query<T: 'static, S: std::hash::BuildHasher>(
-    cols: &[GridColumn<T>],
-    filters: &HashMap<&'static str, (FilterOp, String), S>,
-    model: &QueryModel,
-    extra_sorts: &[(&'static str, bool)],
-) -> GridQuery {
-    let mut filter_model = FilterModel::new();
-    for (&key, (op, val)) in filters {
-        filter_model = filter_model.with(Filter::new(key, op.clone(), val.clone()));
-    }
-    let mut sort = MultiSort::new();
-    if let Some(primary) = model.sort.clone() {
-        sort = sort.then(primary);
-    }
-    for &(key, asc) in extra_sorts {
-        sort = sort.then(if asc { Sort::asc(key) } else { Sort::desc(key) });
-    }
-    let aggregates =
-        cols.iter().filter_map(|c| c.aggregate.map(|a| (c.key.to_string(), a))).collect();
-    GridQuery {
-        search: model.search.clone(),
-        filters: filter_model,
-        sort,
-        page: model.page,
-        page_size: model.page_size,
-        aggregates,
-    }
-}
 
 /// Props for the top-level compound [`Root`] component.
 #[derive(Props, Clone)]
@@ -69,6 +36,9 @@ pub struct RootProps<T: Clone + PartialEq + 'static> {
     /// Enable multi-row selection (`aria-multiselectable="true"`).
     #[props(default = false)]
     pub selectable: ReadSignal<bool>,
+    /// Marks the grid busy (`aria-busy="true"`) while fetching remote data.
+    #[props(default = false)]
+    pub loading: ReadSignal<bool>,
     /// Optional global search projection per row.
     #[props(default)]
     pub search_text: Option<fn(&T) -> String>,
@@ -95,6 +65,7 @@ impl<T: Clone + PartialEq + 'static> PartialEq for RootProps<T> {
             && self.page_size == other.page_size
             && self.density == other.density
             && self.selectable == other.selectable
+            && self.loading == other.loading
             && self.persist_key == other.persist_key
             && self.remote_page == other.remote_page
             && self.on_query == other.on_query
@@ -104,12 +75,11 @@ impl<T: Clone + PartialEq + 'static> PartialEq for RootProps<T> {
 }
 
 /// Top-level headless Data Grid container providing [`DataGridContext`] and [`DataGridRowsContext`].
-// Hook wiring for signals, memos, and unconditional effects keeps lifecycle order transparent.
-#[allow(clippy::too_many_lines)]
 #[component]
 pub fn Root<T: Clone + PartialEq + 'static>(props: RootProps<T>) -> Element {
     let page_size_init = props.page_size.max(1);
     let state = use_signal(move || GridState::new(page_size_init, false));
+    let selection = use_signal(HashSet::<String>::new);
     let filters = use_signal(HashMap::<&'static str, (FilterOp, String)>::new);
     let extra_sorts = use_signal(Vec::<(&'static str, bool)>::new);
     let collapsed_groups = use_signal(HashSet::<String>::new);
@@ -129,28 +99,33 @@ pub fn Root<T: Clone + PartialEq + 'static>(props: RootProps<T>) -> Element {
         format!("adoreka-grid-{id}")
     });
 
-    let mut rows_sig = use_signal(|| Rc::clone(&props.rows));
-    if !Rc::ptr_eq(&rows_sig.peek(), &props.rows) {
-        rows_sig.set(Rc::clone(&props.rows));
-    }
-    let mut cols_sig = use_signal(|| props.columns.clone());
-    if *cols_sig.peek() != props.columns {
-        cols_sig.set(props.columns.clone());
-    }
-    let mut remote_sig = use_signal(|| props.remote_page.clone());
-    if *remote_sig.peek() != props.remote_page {
-        remote_sig.set(props.remote_page.clone());
-    }
+    let rows_sig = sync_rows_prop(&props.rows);
+    let cols_sig = sync_prop(&props.columns);
+    let remote_sig = sync_prop(&props.remote_page);
 
     let query_model = use_memo(move || state.read().model().clone());
     let remote_mode = props.on_query.is_some();
     let search_text = props.search_text;
+
+    let filtered_indices = use_memo(move || -> Rc<[usize]> {
+        if remote_mode || remote_sig.read().is_some() {
+            return Rc::from([]);
+        }
+        let cols = cols_sig.read();
+        let q = build_grid_query(&cols, &filters.read(), &query_model.read(), &extra_sorts.read());
+        let ecols = engine_columns(&cols);
+        let idx = LocalProvider::new(Rc::clone(&rows_sig.read()), &ecols)
+            .search_opt(search_text)
+            .filtered_indices(&q);
+        Rc::from(idx)
+    });
+
     let page = use_memo(move || {
         if let Some(rp) = remote_sig.read().clone() {
             return rp;
         }
+        let m = query_model.read();
         if remote_mode {
-            let m = query_model.read();
             return GridPage {
                 rows: Vec::new(),
                 total: 0,
@@ -160,41 +135,35 @@ pub fn Root<T: Clone + PartialEq + 'static>(props: RootProps<T>) -> Element {
             };
         }
         let cols = cols_sig.read();
-        let q = build_grid_query(&cols, &filters.read(), &query_model.read(), &extra_sorts.read());
+        let idx = filtered_indices.read();
         let ecols = engine_columns(&cols);
-        LocalProvider::new(Rc::clone(&rows_sig.read()), &ecols).search_opt(search_text).query(&q)
+        let rows_rc = rows_sig.read();
+        let aggs_req: Vec<(String, _)> =
+            cols.iter().filter_map(|c| c.aggregate.map(|a| (c.key.to_string(), a))).collect();
+        let aggregates =
+            LocalProvider::new(Rc::clone(&rows_rc), &ecols).aggregates_for_indices(&idx, &aggs_req);
+        let total = idx.len();
+        let psize = m.page_size.max(1);
+        let page_count = total.div_ceil(psize).max(1);
+        let page = m.page.min(page_count - 1);
+        let rows = idx.iter().skip(page * psize).take(psize).map(|&i| rows_rc[i].clone()).collect();
+        GridPage { rows, total, page, page_count, aggregates }
     });
 
-    let on_query = props.on_query;
-    use_effect(move || {
-        let Some(handler) = on_query else { return };
-        let cols = cols_sig.read();
-        handler.call(build_grid_query(
-            &cols,
-            &filters.read(),
-            &query_model.read(),
-            &extra_sorts.read(),
-        ));
-    });
-
-    let persist_key = props.persist_key;
-    let mut layout_ready = use_signal(|| false);
-    use_effect(move || {
-        let Some(pkey) = persist_key else { return };
-        let snap =
-            GridLayout::from_maps(&hidden_cols.read(), &pinned_cols.read(), &col_widths.read());
-        if !*layout_ready.peek() {
-            layout_ready.set(true);
-            return;
-        }
-        save_layout(pkey, &snap);
-    });
-
-    use_effect(move || {
-        if *kbd_nav.read() && focus_cell.read().is_some() {
-            focus_kbd_cell_dom(&grid_dom_id.read());
-        }
-    });
+    wire_effects(
+        props.on_query,
+        props.persist_key,
+        cols_sig,
+        filters,
+        query_model,
+        extra_sorts,
+        hidden_cols,
+        pinned_cols,
+        col_widths,
+        kbd_nav,
+        focus_cell,
+        grid_dom_id,
+    );
 
     let row_id = props.row_id;
     let total = use_memo(move || page.read().total);
@@ -210,6 +179,8 @@ pub fn Root<T: Clone + PartialEq + 'static>(props: RootProps<T>) -> Element {
 
     use_context_provider(move || DataGridContext {
         state,
+        selection,
+        loading: props.loading,
         filters,
         extra_sorts,
         hidden_cols,
@@ -234,42 +205,82 @@ pub fn Root<T: Clone + PartialEq + 'static>(props: RootProps<T>) -> Element {
         page,
         columns: cols_sig,
         rows: rows_sig,
+        filtered_indices,
         search_text,
     });
 
     let density_token = density.read().as_str();
+    let is_loading = (props.loading)();
     rsx! {
         div {
             "data-slot": "data-grid",
             "data-density": "{density_token}",
+            "data-loading": is_loading.then_some("true"),
+            "aria-busy": is_loading.then_some("true"),
             ..props.attributes,
             {props.children}
         }
     }
 }
 
-fn restore_layout<T: 'static>(
-    columns: &[GridColumn<T>],
-    initial: Option<&GridLayout>,
-) -> (HashSet<&'static str>, HashSet<&'static str>, HashMap<&'static str, f64>) {
-    let mut hidden = HashSet::new();
-    let mut pinned = HashSet::new();
-    let mut widths = HashMap::new();
-    for col in columns {
-        if let Some(px) = col.width_px {
-            widths.insert(col.key, px);
-        }
-        if let Some(lay) = initial {
-            if lay.is_hidden(col.key) {
-                hidden.insert(col.key);
-            }
-            if lay.is_pinned(col.key) {
-                pinned.insert(col.key);
-            }
-            if let Some(px) = lay.width_of(col.key) {
-                widths.insert(col.key, px);
-            }
-        }
+fn sync_rows_prop<T: 'static>(rows: &Rc<[T]>) -> Signal<Rc<[T]>> {
+    let mut sig = use_signal(|| Rc::clone(rows));
+    if !Rc::ptr_eq(&sig.peek(), rows) {
+        sig.set(Rc::clone(rows));
     }
-    (hidden, pinned, widths)
+    sig
+}
+
+fn sync_prop<T: Clone + PartialEq + 'static>(val: &T) -> Signal<T> {
+    let mut sig = use_signal(|| val.clone());
+    if *sig.peek() != *val {
+        sig.set(val.clone());
+    }
+    sig
+}
+
+// Bundles the three root lifecycle effects cleanly without bloating `Root`.
+#[allow(clippy::too_many_arguments)]
+fn wire_effects<T: Clone + PartialEq + 'static>(
+    on_query: Option<EventHandler<GridQuery>>,
+    persist_key: Option<&'static str>,
+    cols_sig: Signal<Vec<GridColumn<T>>>,
+    filters: Signal<HashMap<&'static str, (FilterOp, String)>>,
+    query_model: Memo<adoreka_grid_core::QueryModel>,
+    extra_sorts: Signal<Vec<(&'static str, bool)>>,
+    hidden_cols: Signal<HashSet<&'static str>>,
+    pinned_cols: Signal<HashSet<&'static str>>,
+    col_widths: Signal<HashMap<&'static str, f64>>,
+    kbd_nav: Signal<bool>,
+    focus_cell: Signal<Option<(usize, usize)>>,
+    grid_dom_id: Signal<String>,
+) {
+    use_effect(move || {
+        let Some(handler) = on_query else { return };
+        let cols = cols_sig.read();
+        handler.call(build_grid_query(
+            &cols,
+            &filters.read(),
+            &query_model.read(),
+            &extra_sorts.read(),
+        ));
+    });
+
+    let mut layout_ready = use_signal(|| false);
+    use_effect(move || {
+        let Some(pkey) = persist_key else { return };
+        let snap =
+            GridLayout::from_maps(&hidden_cols.read(), &pinned_cols.read(), &col_widths.read());
+        if !*layout_ready.peek() {
+            layout_ready.set(true);
+            return;
+        }
+        save_layout(pkey, &snap);
+    });
+
+    use_effect(move || {
+        if *kbd_nav.read() && focus_cell.read().is_some() {
+            focus_kbd_cell_dom(&grid_dom_id.read());
+        }
+    });
 }

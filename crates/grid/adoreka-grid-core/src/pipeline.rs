@@ -2,7 +2,7 @@
 
 use std::cmp::Ordering;
 
-use crate::filter::{Combine, Filter, FilterModel};
+use crate::filter::{Combine, CompiledFilter, FilterModel};
 use crate::query::{ColumnDef, QueryModel, ResultSet, Sort};
 use crate::value::{CellValue, contains_ignore_case};
 
@@ -50,11 +50,11 @@ impl<T: 'static> QueryStage<T> for FilterStage<'_> {
         if self.model.is_empty() {
             return rows;
         }
-        let active: Vec<(Projection<T>, &Filter)> = self
+        let active: Vec<(Projection<T>, CompiledFilter)> = self
             .model
             .filters
             .iter()
-            .filter_map(|f| project_column(columns, &f.key).map(|p| (p, f)))
+            .filter_map(|f| project_column(columns, &f.key).map(|p| (p, f.compile())))
             .collect();
         if active.is_empty() {
             return rows;
@@ -109,8 +109,8 @@ impl<'a> MultiSortStage<'a> {
 }
 
 impl<T: 'static> QueryStage<T> for MultiSortStage<'_> {
-    fn apply(&self, mut rows: Vec<T>, columns: &[ColumnDef<T>]) -> Vec<T> {
-        if self.model.is_empty() {
+    fn apply(&self, rows: Vec<T>, columns: &[ColumnDef<T>]) -> Vec<T> {
+        if self.model.is_empty() || rows.len() <= 1 {
             return rows;
         }
         let keys: Vec<(Projection<T>, bool)> = self
@@ -122,9 +122,14 @@ impl<T: 'static> QueryStage<T> for MultiSortStage<'_> {
         if keys.is_empty() {
             return rows;
         }
-        rows.sort_by(|a, b| {
-            for (p, ascending) in &keys {
-                let ord = p(a).cmp(&p(b));
+        // Schwartzian transform: extract sort keys exactly once per row (O(N)).
+        let mut keyed: Vec<(Vec<CellValue>, T)> = rows
+            .into_iter()
+            .map(|row| (keys.iter().map(|(p, _)| p(&row)).collect(), row))
+            .collect();
+        keyed.sort_by(|(ka, _), (kb, _)| {
+            for (idx, (_, ascending)) in keys.iter().enumerate() {
+                let ord = ka[idx].cmp(&kb[idx]);
                 let ord = if *ascending { ord } else { ord.reverse() };
                 if ord != Ordering::Equal {
                     return ord;
@@ -132,7 +137,7 @@ impl<T: 'static> QueryStage<T> for MultiSortStage<'_> {
             }
             Ordering::Equal
         });
-        rows
+        keyed.into_iter().map(|(_, row)| row).collect()
     }
 }
 
@@ -183,7 +188,7 @@ impl AggValue {
     }
 }
 
-/// Computes `agg` over column `key` across `rows`.
+/// Computes `agg` over column `key` across `rows` without heap-allocating a numeric buffer.
 pub fn aggregate<T: 'static>(
     rows: &[T],
     columns: &[ColumnDef<T>],
@@ -196,21 +201,34 @@ pub fn aggregate<T: 'static>(
     let Some(proj) = project_column(columns, key) else {
         return AggValue::Empty;
     };
-    let nums: Vec<f64> = rows.iter().filter_map(|r| proj(r).as_f64()).collect();
-    reduce_nums(&nums, agg)
+    fold_nums(rows.iter().filter_map(|r| proj(r).as_f64()), agg)
 }
 
-/// Reduces a numeric slice for non-`Count` aggregate operations without panicking.
-pub(crate) fn reduce_nums(nums: &[f64], agg: Aggregate) -> AggValue {
-    if nums.is_empty() {
+/// Zero-allocation streaming numeric fold for aggregate operations.
+pub(crate) fn fold_nums(iter: impl Iterator<Item = f64>, agg: Aggregate) -> AggValue {
+    let mut count = 0usize;
+    let mut sum = 0.0_f64;
+    let mut min = f64::INFINITY;
+    let mut max = f64::NEG_INFINITY;
+    for val in iter {
+        count += 1;
+        sum += val;
+        if val < min {
+            min = val;
+        }
+        if val > max {
+            max = val;
+        }
+    }
+    if count == 0 {
         return AggValue::Empty;
     }
     match agg {
-        Aggregate::Sum => AggValue::Num(nums.iter().sum()),
-        Aggregate::Avg => AggValue::Num(nums.iter().sum::<f64>() / nums.len() as f64),
-        Aggregate::Min => AggValue::Num(nums.iter().copied().fold(f64::INFINITY, f64::min)),
-        Aggregate::Max => AggValue::Num(nums.iter().copied().fold(f64::NEG_INFINITY, f64::max)),
-        Aggregate::Count => AggValue::Count(nums.len()),
+        Aggregate::Sum => AggValue::Num(sum),
+        Aggregate::Avg => AggValue::Num(sum / count as f64),
+        Aggregate::Min => AggValue::Num(min),
+        Aggregate::Max => AggValue::Num(max),
+        Aggregate::Count => AggValue::Count(count),
     }
 }
 

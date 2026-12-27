@@ -1,4 +1,4 @@
-//! Column filter predicates and logical combinators.
+//! Column filter predicates, pre-compiled evaluators, and logical combinators.
 
 use std::cmp::Ordering;
 
@@ -36,6 +36,122 @@ pub enum FilterOp {
     IsNotEmpty,
     /// Cell matches any value in [`Filter::values`] (or comma-separated [`Filter::value`] text).
     In,
+}
+
+impl FilterOp {
+    /// Returns a concise human-readable label suitable for filter chips and menus.
+    #[must_use]
+    pub const fn label(&self) -> &'static str {
+        match self {
+            Self::Equals => "=",
+            Self::NotEquals => "≠",
+            Self::Contains => "contains",
+            Self::StartsWith => "starts with",
+            Self::GreaterThan => ">",
+            Self::GreaterOrEqual => "≥",
+            Self::LessThan => "<",
+            Self::LessOrEqual => "≤",
+            Self::IsEmpty => "is empty",
+            Self::IsNotEmpty => "is not empty",
+            Self::In => "in",
+        }
+    }
+}
+
+/// Pre-parsed filter operand avoiding repeated `trim()` / `parse::<f64>()` per row.
+#[derive(Clone, Debug)]
+struct CompiledOperand {
+    raw: CellValue,
+    trimmed_text: Option<String>,
+    num: Option<f64>,
+    bool_val: Option<bool>,
+}
+
+impl CompiledOperand {
+    fn from_value(value: &CellValue) -> Self {
+        let (trimmed_text, num, bool_val) = match value {
+            CellValue::Text(raw) => {
+                let t = raw.trim();
+                (Some(t.to_owned()), t.parse::<f64>().ok(), parse_bool_str(t))
+            }
+            _ => (None, None, None),
+        };
+        Self { raw: value.clone(), trimmed_text, num, bool_val }
+    }
+
+    fn matches_eq(&self, cell: &CellValue) -> bool {
+        let Some(target) = self.trimmed_text.as_deref() else {
+            return cell == &self.raw;
+        };
+        match cell {
+            CellValue::Empty => target.is_empty(),
+            CellValue::Bool(b) => self.bool_val == Some(*b),
+            CellValue::Int(n) => self.num.is_some_and(|t| (*n as f64 - t).abs() <= NUM_STR_EPSILON),
+            CellValue::Number(f) => self.num.is_some_and(|t| (*f - t).abs() <= NUM_STR_EPSILON),
+            CellValue::Text(s) => cmp_ignore_case(s.trim(), target) == Ordering::Equal,
+        }
+    }
+
+    fn cmp_cell(&self, cell: &CellValue) -> Option<Ordering> {
+        let Some(target) = self.trimmed_text.as_deref() else {
+            return Some(cell.cmp(&self.raw));
+        };
+        match cell {
+            CellValue::Int(n) => self.num.map(|t| cmp_f64(*n as f64, t)),
+            CellValue::Number(f) => self.num.map(|t| cmp_f64(*f, t)),
+            CellValue::Text(s) => Some(cmp_ignore_case(s.trim(), target)),
+            CellValue::Bool(b) => self.bool_val.map(|t| b.cmp(&t)),
+            CellValue::Empty => None,
+        }
+    }
+
+    fn matches_text(&self, cell: &CellValue, pred: fn(&str, &str) -> bool) -> bool {
+        let Some(needle) = self.trimmed_text.as_deref() else { return false };
+        if needle.is_empty() {
+            return true;
+        }
+        match cell {
+            CellValue::Text(s) => pred(s, needle),
+            CellValue::Int(n) => pred(&n.to_string(), needle),
+            CellValue::Number(f) => pred(&f.to_string(), needle),
+            CellValue::Bool(b) => pred(if *b { "true" } else { "false" }, needle),
+            CellValue::Empty => false,
+        }
+    }
+}
+
+/// A compiled [`Filter`] ready for high-throughput row scanning with zero per-row parsing.
+#[derive(Clone, Debug)]
+pub struct CompiledFilter {
+    /// Target column key.
+    pub key: Key,
+    op: FilterOp,
+    operand: CompiledOperand,
+    in_operands: Vec<CompiledOperand>,
+}
+
+impl CompiledFilter {
+    /// Evaluates this pre-compiled predicate against a projected [`CellValue`].
+    #[must_use]
+    pub fn matches_value(&self, cell: &CellValue) -> bool {
+        match self.op {
+            FilterOp::IsEmpty => cell.is_empty(),
+            FilterOp::IsNotEmpty => !cell.is_empty(),
+            FilterOp::Contains => self.operand.matches_text(cell, contains_ignore_case),
+            FilterOp::StartsWith => self.operand.matches_text(cell, starts_with_ignore_case),
+            FilterOp::Equals => self.operand.matches_eq(cell),
+            FilterOp::NotEquals => !self.operand.matches_eq(cell),
+            FilterOp::GreaterThan => self.operand.cmp_cell(cell) == Some(Ordering::Greater),
+            FilterOp::GreaterOrEqual => {
+                matches!(self.operand.cmp_cell(cell), Some(Ordering::Greater | Ordering::Equal))
+            }
+            FilterOp::LessThan => self.operand.cmp_cell(cell) == Some(Ordering::Less),
+            FilterOp::LessOrEqual => {
+                matches!(self.operand.cmp_cell(cell), Some(Ordering::Less | Ordering::Equal))
+            }
+            FilterOp::In => self.in_operands.iter().any(|op| op.matches_eq(cell)),
+        }
+    }
 }
 
 /// A single per-column filter predicate: `key <op> value` (or `key in values`).
@@ -114,105 +230,35 @@ impl Filter {
         Self::new(key, FilterOp::IsNotEmpty, CellValue::Empty)
     }
 
-    /// Evaluates this predicate against a projected [`CellValue`].
-    pub fn matches_value(&self, cell: &CellValue) -> bool {
-        match self.op {
-            FilterOp::IsEmpty => cell.is_empty(),
-            FilterOp::IsNotEmpty => !cell.is_empty(),
-            FilterOp::Contains => matches_text_op(cell, &self.value, contains_ignore_case),
-            FilterOp::StartsWith => matches_text_op(cell, &self.value, starts_with_ignore_case),
-            FilterOp::Equals => cell_matches_operand(cell, &self.value),
-            FilterOp::NotEquals => !cell_matches_operand(cell, &self.value),
-            FilterOp::GreaterThan => cmp_cell_operand(cell, &self.value) == Some(Ordering::Greater),
-            FilterOp::GreaterOrEqual => {
-                matches!(
-                    cmp_cell_operand(cell, &self.value),
-                    Some(Ordering::Greater | Ordering::Equal)
-                )
-            }
-            FilterOp::LessThan => cmp_cell_operand(cell, &self.value) == Some(Ordering::Less),
-            FilterOp::LessOrEqual => {
-                matches!(
-                    cmp_cell_operand(cell, &self.value),
-                    Some(Ordering::Less | Ordering::Equal)
-                )
-            }
-            FilterOp::In => self.matches_in(cell),
-        }
-    }
-
-    fn matches_in(&self, cell: &CellValue) -> bool {
-        if !self.values.is_empty() {
-            return self.values.iter().any(|v| cell_matches_operand(cell, v));
-        }
-        if let CellValue::Text(csv) = &self.value {
-            return csv
-                .split(',')
+    /// Compiles this predicate once so repeated row evaluations avoid string/number parsing.
+    #[must_use]
+    pub fn compile(&self) -> CompiledFilter {
+        let in_operands = if self.op != FilterOp::In {
+            Vec::new()
+        } else if !self.values.is_empty() {
+            self.values.iter().map(CompiledOperand::from_value).collect()
+        } else if let CellValue::Text(csv) = &self.value {
+            csv.split(',')
                 .map(str::trim)
                 .filter(|item| !item.is_empty())
-                .any(|item| cell_equals_str(cell, item));
-        }
-        false
-    }
-}
-
-/// Evaluates `Contains` or `StartsWith` against text, numeric, or boolean cells.
-fn matches_text_op(cell: &CellValue, operand: &CellValue, pred: fn(&str, &str) -> bool) -> bool {
-    let CellValue::Text(raw_needle) = operand else {
-        return false;
-    };
-    let needle = raw_needle.trim();
-    if needle.is_empty() {
-        return true;
-    }
-    match cell {
-        CellValue::Text(s) => pred(s, needle),
-        CellValue::Int(n) => pred(&n.to_string(), needle),
-        CellValue::Number(f) => pred(&f.to_string(), needle),
-        CellValue::Bool(b) => pred(if *b { "true" } else { "false" }, needle),
-        CellValue::Empty => false,
-    }
-}
-
-/// Compares `cell` for equality against `operand`, coercing string operands for numeric/bool cells.
-fn cell_matches_operand(cell: &CellValue, operand: &CellValue) -> bool {
-    if let CellValue::Text(raw) = operand {
-        return cell_equals_str(cell, raw.trim());
-    }
-    cell == operand
-}
-
-/// Compares `cell` against a trimmed string operand.
-fn cell_equals_str(cell: &CellValue, target: &str) -> bool {
-    match cell {
-        CellValue::Empty => target.is_empty(),
-        CellValue::Bool(b) => {
-            (target.eq_ignore_ascii_case("true") && *b)
-                || (target.eq_ignore_ascii_case("false") && !*b)
-        }
-        CellValue::Int(n) => {
-            target.parse::<f64>().is_ok_and(|t| (*n as f64 - t).abs() <= NUM_STR_EPSILON)
-        }
-        CellValue::Number(f) => {
-            target.parse::<f64>().is_ok_and(|t| (*f - t).abs() <= NUM_STR_EPSILON)
-        }
-        CellValue::Text(s) => cmp_ignore_case(s.trim(), target) == Ordering::Equal,
-    }
-}
-
-/// Compares ordering between `cell` and `operand`, supporting string-encoded numeric/bool inputs.
-fn cmp_cell_operand(cell: &CellValue, operand: &CellValue) -> Option<Ordering> {
-    if let CellValue::Text(raw) = operand {
-        let target = raw.trim();
-        return match cell {
-            CellValue::Int(n) => target.parse::<f64>().ok().map(|t| cmp_f64(*n as f64, t)),
-            CellValue::Number(f) => target.parse::<f64>().ok().map(|t| cmp_f64(*f, t)),
-            CellValue::Text(s) => Some(cmp_ignore_case(s.trim(), target)),
-            CellValue::Bool(b) => parse_bool_str(target).map(|t| b.cmp(&t)),
-            CellValue::Empty => None,
+                .map(|item| CompiledOperand::from_value(&CellValue::Text(item.to_owned())))
+                .collect()
+        } else {
+            Vec::new()
         };
+        CompiledFilter {
+            key: self.key.clone(),
+            op: self.op.clone(),
+            operand: CompiledOperand::from_value(&self.value),
+            in_operands,
+        }
     }
-    Some(cell.cmp(operand))
+
+    /// Evaluates this predicate against a projected [`CellValue`].
+    #[must_use]
+    pub fn matches_value(&self, cell: &CellValue) -> bool {
+        self.compile().matches_value(cell)
+    }
 }
 
 fn parse_bool_str(s: &str) -> Option<bool> {
