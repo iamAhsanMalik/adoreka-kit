@@ -70,7 +70,7 @@ impl PartialEq for UiComponentEntry {
 #[component]
 pub fn ComponentDocPage(entry: &'static UiComponentEntry) -> Element {
     let mut styled = use_signal(|| true);
-    let mut dark_preview = use_signal(|| false);
+    let mut dark_preview = use_signal(|| dx_docs_kit::browser::load_theme() == ColorTheme::Dark);
     let mut compact = use_signal(|| false);
 
     let is_styled = *styled.read();

@@ -132,6 +132,7 @@ fn CompoundRowsBody(mut rows: Signal<Vec<TeamMember>>) -> Element {
                                     }
                                 });
                             },
+                            "{member.name}"
                         }
                         Cell { row_index: idx, col_index: 1, "{member.department}" }
                         Cell { row_index: idx, col_index: 2, align: GridAlign::Right, "${member.arr_k:.0}k" }

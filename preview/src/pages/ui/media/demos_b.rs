@@ -65,7 +65,6 @@ pub fn render_qr_code(_s: bool) -> Element {
                     status,
                     qr_code::Frame {
                         aria_label: "{lbl} QR code".to_owned(),
-                        style: "max-width: 140px;",
                         if status == QrStatus::Expired {
                             qr_code::StatusOverlay { "Expired" }
                         }
