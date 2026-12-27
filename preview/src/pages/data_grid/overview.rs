@@ -40,6 +40,7 @@ fn member_columns(agg: Aggregate) -> Vec<GridColumn<TeamMember>> {
             .sortable(|r| r.department.clone()),
         GridColumn::new("arr_k", "ARR ($k)", |r: &TeamMember| rsx! { "${r.arr_k:.0}k" })
             .sortable_num(|r| r.arr_k)
+            .csv(|r| format!("{:.2}", r.arr_k * 1000.0))
             .aggregate(agg)
             .align(GridAlign::Right),
         GridColumn::new("status", "Status", |r: &TeamMember| {
@@ -66,13 +67,18 @@ pub fn DataGridPage() -> Element {
     let mut rows = use_signal(team_rows);
     let mut styled = use_signal(|| true);
     let mut selectable = use_signal(|| true);
+    let mut details_on = use_signal(|| false);
+    let mut loading_on = use_signal(|| false);
     let mut density_key = use_signal(|| "comfortable");
     let mut agg_key = use_signal(|| "sum");
     let mut page_size = use_signal(|| 4_usize);
     let mut last_edit = use_signal(|| Option::<String>::None);
+    let mut clicked_row = use_signal(|| Option::<String>::None);
 
     let is_styled = *styled.read();
     let is_selectable = *selectable.read();
+    let show_details = *details_on.read();
+    let is_loading = *loading_on.read();
     let cur_density = *density_key.read();
     let cur_agg = *agg_key.read();
     let cur_ps = *page_size.read();
@@ -89,9 +95,23 @@ pub fn DataGridPage() -> Element {
         _ => Aggregate::Sum,
     };
 
-    let rows_rc: Rc<[TeamMember]> = Rc::from(rows.read().clone());
+    let rows_rc: Rc<[TeamMember]> =
+        if is_loading { Rc::from([]) } else { Rc::from(rows.read().clone()) };
     let columns = member_columns(agg);
     let edit_note = last_edit.read().clone();
+    let click_note = clicked_row.read().clone();
+    let detail_cb = show_details.then(|| {
+        Callback::new(|m: TeamMember| {
+            rsx! {
+                div { style: "display: flex; flex-wrap: wrap; gap: 1rem; font-size: 0.8125rem; color: var(--grid-fg-muted);",
+                    span { strong { style: "color: var(--grid-fg);", "{m.name}" } " ({m.role})" }
+                    span { "Department: {m.department}" }
+                    span { "Annual value: ${m.arr_k:.0}k" }
+                    span { "Status: {m.status}" }
+                }
+            }
+        })
+    });
 
     rsx! {
         section { id: "grid-overview", class: "dx-doc-section",
@@ -133,6 +153,16 @@ pub fn DataGridPage() -> Element {
                         DemoControlButton { active: is_selectable, on_click: move |()| selectable.set(true), label: "On" }
                         DemoControlButton { active: !is_selectable, on_click: move |()| selectable.set(false), label: "Off" }
                     }
+                    DemoControlGroup {
+                        label: Some("Details"),
+                        DemoControlButton { active: !show_details, on_click: move |()| details_on.set(false), label: "Off" }
+                        DemoControlButton { active: show_details, on_click: move |()| details_on.set(true), label: "On" }
+                    }
+                    DemoControlGroup {
+                        label: Some("State"),
+                        DemoControlButton { active: !is_loading, on_click: move |()| loading_on.set(false), label: "Data" }
+                        DemoControlButton { active: is_loading, on_click: move |()| loading_on.set(true), label: "Loading" }
+                    }
                 }),
                 div { class: if is_styled { "adoreka-styled" } else { "" }, style: "width: 100%;",
                     DataGrid::<TeamMember> {
@@ -142,8 +172,13 @@ pub fn DataGridPage() -> Element {
                         page_size: cur_ps,
                         density,
                         selectable: is_selectable,
+                        loading: is_loading,
+                        render_detail: detail_cb,
                         search_text: Some(search_member as fn(&TeamMember) -> String),
                         export_csv_filename: Some("adoreka-team.csv"),
+                        on_row_click: move |m: TeamMember| {
+                            clicked_row.set(Some(format!("Last clicked: {} ({})", m.name, m.department)));
+                        },
                         on_cell_edit: move |(id, col, val): (String, Key, String)| {
                             if col.as_ref() == "name" {
                                 let trimmed = val.trim().to_string();
@@ -161,6 +196,9 @@ pub fn DataGridPage() -> Element {
                 }
                 if let Some(note) = edit_note {
                     p { class: "dx-grid-last-edit", "data-grid-last-edit": "", "{note}" }
+                }
+                if let Some(note) = click_note {
+                    p { class: "dx-grid-last-edit", "{note}" }
                 }
             }
         }
