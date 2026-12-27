@@ -180,6 +180,6 @@ pub fn compute_floating_position(
 
     let x = finite_or(x, 0.0);
     let y = finite_or(y, 0.0);
-    let style = format!("position:fixed;left:{x:.1}px;top:{y:.1}px;z-index:50;");
+    let style = format!("position:fixed;left:{x:.1}px;top:{y:.1}px;");
     FloatingPlacement { x, y, side, align: opts.align, style }
 }

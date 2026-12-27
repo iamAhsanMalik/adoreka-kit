@@ -2,6 +2,7 @@
 
 use std::rc::Rc;
 
+use dioxus::prelude::keyboard_types::{Key, NamedKey};
 use dioxus::prelude::*;
 
 use crate::core::{data_flag, use_controlled};
@@ -68,6 +69,11 @@ pub fn Root(props: RootProps) -> Element {
             "data-unchecked": data_flag(!is_checked),
             "data-disabled": if is_disabled { "true" } else { "false" },
             onmounted: move |evt| btn_ref.set(Some(evt.data())),
+            onkeydown: move |evt: KeyboardEvent| {
+                if evt.key() == Key::Named(NamedKey::Enter) {
+                    evt.prevent_default();
+                }
+            },
             onclick: move |_| {
                 set_checked.call(!checked());
                 if let Some(node) = btn_ref() {
@@ -79,6 +85,17 @@ pub fn Root(props: RootProps) -> Element {
             ..props.attributes,
             {props.children}
         }
+        input {
+            r#type: "checkbox",
+            aria_hidden: "true",
+            tabindex: "-1",
+            name: props.name,
+            value: "{field_value}",
+            checked: is_checked,
+            disabled: is_disabled,
+            required: (props.required)(),
+            style: "transform: translateX(-100%); position: absolute; pointer-events: none; opacity: 0; margin: 0; width: 0; height: 0;",
+        }
     }
 }
 
@@ -88,6 +105,9 @@ pub struct ThumbProps {
     /// Additional HTML attributes.
     #[props(extends = GlobalAttributes)]
     pub attributes: Vec<Attribute>,
+    /// Optional thumb content.
+    #[props(default)]
+    pub children: Element,
 }
 
 /// Movable indicator thumb inside [`Root`].
@@ -104,6 +124,7 @@ pub fn Thumb(props: ThumbProps) -> Element {
             "data-unchecked": data_flag(!is_checked),
             "data-disabled": data_flag(is_disabled),
             ..props.attributes,
+            {props.children}
         }
     }
 }

@@ -5,11 +5,11 @@ use dioxus::prelude::*;
 
 use super::context::{SelectBaseCtx, SelectValueCtx, fallback_label};
 use crate::core::{
-    RovingState, aria_bool, data_flag, use_controlled, use_escape_layer, use_outside_dismiss,
+    RovingState, aria_bool, data_flag, use_controlled, use_escape_layer, use_outside_dismiss_when,
     use_roving_state, use_unique_id,
 };
 
-fn use_select_pending_focus(
+pub(super) fn use_select_pending_focus(
     open: Memo<bool>,
     roving: RovingState,
     mut pending_focus: Signal<Option<bool>>,
@@ -45,6 +45,12 @@ pub struct RootProps<T: Clone + PartialEq + 'static> {
     /// Disables the select control.
     #[props(default)]
     pub disabled: ReadSignal<bool>,
+    /// Optional form field name rendering a hidden input.
+    #[props(default)]
+    pub name: Option<String>,
+    /// Marks the hidden form input required when `name` is set.
+    #[props(default = false)]
+    pub required: bool,
     /// Callback fired when open state changes.
     #[props(default)]
     pub on_open_change: Callback<bool>,
@@ -72,9 +78,14 @@ pub fn Root<T: Clone + PartialEq + 'static>(props: RootProps<T>) -> Element {
     let popup_id = use_unique_id();
     let roving = use_roving_state(0);
     let pending_focus = use_signal(|| None::<bool>);
-    let typeahead = use_signal(String::new);
+    let mut typeahead = use_signal(String::new);
 
     use_select_pending_focus(open, roving, pending_focus);
+    use_effect(move || {
+        if !open() && !typeahead.peek().is_empty() {
+            typeahead.write().clear();
+        }
+    });
 
     let controlled_val = props.value;
     use_effect(move || {
@@ -107,7 +118,7 @@ pub fn Root<T: Clone + PartialEq + 'static>(props: RootProps<T>) -> Element {
         multiple: false,
         on_change: props.on_value_change,
     });
-    use_outside_dismiss(root_id, move || {
+    use_outside_dismiss_when(root_id, open, move || {
         if open() {
             set_open.call(false);
         }
@@ -119,6 +130,7 @@ pub fn Root<T: Clone + PartialEq + 'static>(props: RootProps<T>) -> Element {
     });
 
     let rid = root_id.read().clone();
+    let hidden_val = selected_labels.read().first().cloned().unwrap_or_default();
     rsx! {
         div {
             id: "{rid}",
@@ -126,107 +138,9 @@ pub fn Root<T: Clone + PartialEq + 'static>(props: RootProps<T>) -> Element {
             "data-state": if open() { "open" } else { "closed" },
             "data-disabled": data_flag((props.disabled)()),
             ..props.attributes,
-            {props.children}
-        }
-    }
-}
-
-/// Props for [`Multi`].
-#[derive(Props, Clone, PartialEq)]
-pub struct MultiProps<T: Clone + PartialEq + 'static> {
-    /// Controlled open state.
-    pub open: ReadSignal<Option<bool>>,
-    /// Initial open state when uncontrolled.
-    #[props(default = false)]
-    pub default_open: bool,
-    /// Controlled selected values.
-    #[props(default)]
-    pub value: ReadSignal<Option<Vec<T>>>,
-    /// Initial selected values.
-    #[props(default)]
-    pub default_value: Vec<T>,
-    /// Disables the select control.
-    #[props(default)]
-    pub disabled: ReadSignal<bool>,
-    /// Callback fired when open state changes.
-    #[props(default)]
-    pub on_open_change: Callback<bool>,
-    /// Callback fired when selection changes.
-    #[props(default)]
-    pub on_value_change: Callback<Vec<T>>,
-    /// Additional HTML attributes.
-    #[props(extends = GlobalAttributes)]
-    pub attributes: Vec<Attribute>,
-    /// Child [`Trigger`] and popup elements.
-    pub children: Element,
-}
-
-/// Multi-select root container (`aria-multiselectable="true"`).
-#[component]
-pub fn Multi<T: Clone + PartialEq + 'static>(props: MultiProps<T>) -> Element {
-    let (open, set_open) = use_controlled(props.open, props.default_open, props.on_open_change);
-    let init_vals = props.value.cloned().unwrap_or(props.default_value);
-    let initial_labels: Vec<String> = init_vals.iter().filter_map(fallback_label).collect();
-    let mut selected = use_signal(|| init_vals);
-    let mut selected_labels = use_signal(|| initial_labels);
-    let item_labels = use_signal(Vec::new);
-    let root_id = use_unique_id();
-    let trigger_id = use_unique_id();
-    let popup_id = use_unique_id();
-    let roving = use_roving_state(0);
-    let pending_focus = use_signal(|| None::<bool>);
-    let typeahead = use_signal(String::new);
-
-    use_select_pending_focus(open, roving, pending_focus);
-
-    let controlled_vals = props.value;
-    use_effect(move || {
-        if let Some(ext) = controlled_vals.cloned()
-            && *selected.peek() != ext
-        {
-            let next_labels: Vec<String> = ext.iter().filter_map(fallback_label).collect();
-            selected.set(ext);
-            selected_labels.set(next_labels);
-        }
-    });
-
-    use_context_provider(|| SelectBaseCtx {
-        open,
-        set_open,
-        multiple: true,
-        disabled: props.disabled,
-        trigger_id,
-        popup_id,
-        roving,
-        pending_focus,
-        selected_labels,
-        item_labels,
-        typeahead,
-    });
-    use_context_provider(|| SelectValueCtx {
-        selected,
-        multiple: true,
-        on_change: props.on_value_change,
-    });
-    use_outside_dismiss(root_id, move || {
-        if open() {
-            set_open.call(false);
-        }
-    });
-    use_escape_layer(open, move || {
-        if open() {
-            set_open.call(false);
-        }
-    });
-
-    let rid = root_id.read().clone();
-    rsx! {
-        div {
-            id: "{rid}",
-            "data-slot": "select",
-            "data-multiple": "",
-            "data-state": if open() { "open" } else { "closed" },
-            ..props.attributes,
+            if let Some(name) = props.name {
+                input { r#type: "hidden", name: "{name}", value: "{hidden_val}", required: props.required }
+            }
             {props.children}
         }
     }
@@ -261,13 +175,14 @@ pub fn Trigger(props: TriggerProps) -> Element {
             disabled: is_disabled,
             "data-slot": "select-trigger",
             "data-state": if is_open { "open" } else { "closed" },
+            "data-disabled": data_flag(is_disabled),
             onclick: move |_| {
-                if !is_disabled {
+                if !(ctx.disabled)() {
                     ctx.set_open.call(!(ctx.open)());
                 }
             },
             onkeydown: move |evt: KeyboardEvent| {
-                if !is_disabled {
+                if !(ctx.disabled)() {
                     match evt.key() {
                         Key::Named(NamedKey::ArrowDown) => {
                             evt.prevent_default();

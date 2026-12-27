@@ -1,5 +1,7 @@
 //! Pure-Rust QR matrix, payload formatters, and barcode bar encoding helpers.
 
+use super::{code128, qr_encode};
+
 /// QR error-correction level token.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum QrErrorCorrection {
@@ -129,6 +131,10 @@ pub struct QrMatrix {
 }
 
 impl QrMatrix {
+    pub(super) const fn from_modules(size: usize, modules: Vec<bool>) -> Self {
+        Self { size, modules }
+    }
+
     /// Returns `true` when module `(x, y)` is filled.
     pub fn get(&self, x: usize, y: usize) -> bool {
         if x < self.size && y < self.size {
@@ -138,19 +144,24 @@ impl QrMatrix {
         }
     }
 
-    /// Serializes the matrix as a standalone SVG string.
+    /// Serializes the matrix as a standalone SVG string with a 4-module quiet zone.
     pub fn to_svg(&self, fg: &str, bg: &str) -> String {
         use std::fmt::Write;
-        let s = self.size;
+        let fg = crate::core::sanitize::escape_xml_attr(fg);
+        let bg = crate::core::sanitize::escape_xml_attr(bg);
+        let q = 4usize;
+        let total = self.size + q * 2;
         let mut svg = format!(
-            "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 {s} {s}\" shape-rendering=\"crispEdges\"><rect width=\"{s}\" height=\"{s}\" fill=\"{bg}\"/>"
+            "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 {total} {total}\" shape-rendering=\"crispEdges\"><rect width=\"{total}\" height=\"{total}\" fill=\"{bg}\"/>"
         );
-        for y in 0..s {
-            for x in 0..s {
+        for y in 0..self.size {
+            for x in 0..self.size {
                 if self.get(x, y) {
+                    let rx = x + q;
+                    let ry = y + q;
                     let _ = write!(
                         svg,
-                        "<rect x=\"{x}\" y=\"{y}\" width=\"1\" height=\"1\" fill=\"{fg}\"/>"
+                        "<rect x=\"{rx}\" y=\"{ry}\" width=\"1\" height=\"1\" fill=\"{fg}\"/>"
                     );
                 }
             }
@@ -160,80 +171,32 @@ impl QrMatrix {
     }
 }
 
-/// Builds a deterministic 21×21 matrix with standard finder patterns and data bits derived from `data`.
+/// Encodes `data` into a standards-compliant ISO/IEC 18004 QR Code matrix.
 pub fn encode_qr_matrix(data: &[u8], level: QrErrorCorrection) -> QrMatrix {
-    const SIZE: usize = 21;
-    let mut modules = vec![false; SIZE * SIZE];
-    let mut set = |x: usize, y: usize, val: bool| {
-        if x < SIZE
-            && y < SIZE
-            && let Some(cell) = modules.get_mut(y * SIZE + x)
-        {
-            *cell = val;
-        }
-    };
-    for (ox, oy) in [(0, 0), (SIZE - 7, 0), (0, SIZE - 7)] {
-        for dy in 0..7 {
-            for dx in 0..7 {
-                let border = dx == 0 || dx == 6 || dy == 0 || dy == 6;
-                let center = (2..=4).contains(&dx) && (2..=4).contains(&dy);
-                set(ox + dx, oy + dy, border || center);
-            }
-        }
-    }
-    let mut seed = u64::from(match level {
-        QrErrorCorrection::Low => 1u8,
-        QrErrorCorrection::Medium => 2,
-        QrErrorCorrection::Quartile => 3,
-        QrErrorCorrection::High => 4,
-    })
-    .wrapping_mul(0x9E37_79B9_7F4A_7C15);
-    for b in data {
-        seed = seed.rotate_left(7) ^ u64::from(*b).wrapping_mul(0xBF58_476D_1CE4_E5B9);
-    }
-    for y in 0..SIZE {
-        for x in 0..SIZE {
-            let in_finder = (y < 8 && !(8..SIZE - 8).contains(&x)) || (x < 8 && y >= SIZE - 8);
-            if !in_finder {
-                seed = seed
-                    .wrapping_mul(6_364_136_223_846_793_005)
-                    .wrapping_add(1_442_695_040_888_963_407);
-                set(x, y, (seed >> 63) == 1);
-            }
-        }
-    }
-    QrMatrix { size: SIZE, modules }
+    qr_encode::encode_qr(data, level)
 }
 
-/// Encodes `input` bytes into `(total_width, [(x, width), ...])` bar segments.
+/// Encodes `input` into standards-compliant ISO/IEC 15417 Code 128B `(total_width, bars)`.
 pub fn encode_code128_bars(input: &str) -> (usize, Vec<(usize, usize)>) {
-    let mut bars = vec![(0usize, 2usize), (3, 1), (5, 2)];
-    let mut x = 8usize;
-    for b in input.bytes() {
-        let w1 = ((b & 0x03) + 1) as usize;
-        let s1 = (((b >> 2) & 0x01) + 1) as usize;
-        let w2 = (((b >> 3) & 0x01) + 1) as usize;
-        bars.push((x, w1));
-        x += w1 + s1;
-        bars.push((x, w2));
-        x += w2 + 1;
-    }
-    bars.push((x, 2));
-    x += 3;
-    (x, bars)
+    code128::encode_code128_b(input)
 }
 
-/// Renders a simple deterministic SVG barcode from [`encode_code128_bars`].
+/// Renders a scannable SVG Code 128B barcode with 10-module quiet zones.
 pub fn render_code128_svg(input: &str, height: u32, fg_color: &str, bg_color: &str) -> String {
     use std::fmt::Write;
-    let (total_w, bars) = encode_code128_bars(input);
+    let fg = crate::core::sanitize::escape_xml_attr(fg_color);
+    let bg = crate::core::sanitize::escape_xml_attr(bg_color);
+    let (code_w, bars) = encode_code128_bars(input);
+    let quiet = 10usize;
+    let total_w = code_w + quiet * 2;
     let mut svg = format!(
-        "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 {total_w} {height}\"><rect width=\"{total_w}\" height=\"{height}\" fill=\"{bg_color}\"/>"
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 {total_w} {height}\" shape-rendering=\"crispEdges\"><rect width=\"{total_w}\" height=\"{height}\" fill=\"{bg}\"/>"
     );
     for (x, w) in bars {
+        let bx = x + quiet;
         let _ = write!(
             svg,
-            "<rect x=\"{x}\" y=\"0\" width=\"{w}\" height=\"{height}\" fill=\"{fg_color}\"/>"
+            "<rect x=\"{bx}\" y=\"0\" width=\"{w}\" height=\"{height}\" fill=\"{fg}\"/>"
         );
     }
     svg.push_str("</svg>");

@@ -121,8 +121,10 @@ pub(crate) fn add_outside_dismiss_listener(
         move |evt: Event| {
             let Some(root) = doc.get_element_by_id(&root_id) else { return };
             let target_node = evt.target().and_then(|t| t.dyn_into::<Node>().ok());
-            if !root.contains(target_node.as_ref()) {
-                (cb.borrow_mut())();
+            if !root.contains(target_node.as_ref())
+                && let Ok(mut handler) = cb.try_borrow_mut()
+            {
+                handler();
             }
         }
     };
@@ -212,11 +214,11 @@ pub(crate) fn add_document_drag_drop_listener(
             dt.set_drop_effect("move");
         }
     })?;
-    let drop_g = EventListenerGuard::new(target.clone(), "drop", true, None, move |evt| {
+    let drop_g = EventListenerGuard::new(target.clone(), "drop", false, None, move |evt| {
         evt.prevent_default();
         on_drop();
     })?;
-    let end_g = EventListenerGuard::new(target, "dragend", true, None, move |_| on_end())?;
+    let end_g = EventListenerGuard::new(target, "dragend", false, None, move |_| on_end())?;
     Some(ListenerGroup { _guards: vec![over, drop_g, end_g] })
 }
 
@@ -241,12 +243,34 @@ pub(crate) fn get_scroll_top(id: &str) -> Option<f64> {
     Some(f64::from(document()?.get_element_by_id(id)?.scroll_top()))
 }
 
-/// Schedules a one-shot browser timer invoking `on_fire` after `ms` milliseconds.
-pub(crate) fn schedule_timeout(ms: u32, on_fire: impl FnOnce() + 'static) {
-    let Some(win) = window() else { return };
-    let cb = Closure::once_into_js(on_fire);
-    let _ = win.set_timeout_with_callback_and_timeout_and_arguments_0(
-        cb.unchecked_ref(),
-        ms.try_into().unwrap_or(i32::MAX),
-    );
+/// Cancellable RAII timer guard that clears the browser timeout and frees its closure on drop.
+pub(crate) struct TimeoutGuard {
+    handle: i32,
+    _closure: Closure<dyn FnMut()>,
+}
+
+impl Drop for TimeoutGuard {
+    fn drop(&mut self) {
+        if let Some(win) = window() {
+            win.clear_timeout_with_handle(self.handle);
+        }
+    }
+}
+
+/// Schedules a cancellable one-shot browser timer invoking `on_fire` after `ms` milliseconds.
+pub(crate) fn schedule_timeout(ms: u32, on_fire: impl FnOnce() + 'static) -> Option<TimeoutGuard> {
+    let win = window()?;
+    let mut cell = Some(on_fire);
+    let closure = Closure::<dyn FnMut()>::new(move || {
+        if let Some(f) = cell.take() {
+            f();
+        }
+    });
+    let handle = win
+        .set_timeout_with_callback_and_timeout_and_arguments_0(
+            closure.as_ref().unchecked_ref(),
+            ms.try_into().unwrap_or(i32::MAX),
+        )
+        .ok()?;
+    Some(TimeoutGuard { handle, _closure: closure })
 }

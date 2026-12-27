@@ -1,4 +1,4 @@
-//! Headless UI sound-feedback state provider and toggle primitive (zero `document::eval`).
+//! Headless UI sound-feedback state provider with Web Audio synthesis on `wasm32`.
 
 use dioxus::prelude::*;
 
@@ -25,6 +25,16 @@ impl SoundEvent {
             Self::Success => "success",
             Self::Error => "error",
             Self::Notify => "notify",
+        }
+    }
+
+    /// Returns the pitch multiplier for this semantic cue.
+    pub const fn pitch_multiplier(self) -> f32 {
+        match self {
+            Self::Click => 1.0,
+            Self::Success => 1.25,
+            Self::Error => 0.72,
+            Self::Notify => 1.12,
         }
     }
 }
@@ -145,6 +155,59 @@ impl SoundProfile {
     }
 }
 
+#[cfg(target_arch = "wasm32")]
+thread_local! {
+    static SHARED_AUDIO_CTX: std::cell::RefCell<Option<web_sys::AudioContext>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+#[cfg(target_arch = "wasm32")]
+fn with_audio_context(f: impl FnOnce(&web_sys::AudioContext)) {
+    SHARED_AUDIO_CTX.with(|cell| {
+        let Ok(mut slot) = cell.try_borrow_mut() else { return };
+        let needs_create =
+            slot.as_ref().is_none_or(|c| c.state() == web_sys::AudioContextState::Closed);
+        if needs_create {
+            *slot = web_sys::AudioContext::new().ok();
+        }
+        if let Some(ctx) = slot.as_ref() {
+            if ctx.state() == web_sys::AudioContextState::Suspended {
+                let _ = ctx.resume();
+            }
+            f(ctx);
+        }
+    });
+}
+
+#[cfg(target_arch = "wasm32")]
+fn synthesize_web_audio(event: SoundEvent, tuner: SoundTuner) {
+    with_audio_context(|ctx| {
+        let (Ok(osc), Ok(gain)) = (ctx.create_oscillator(), ctx.create_gain()) else {
+            return;
+        };
+        osc.set_type(match tuner.waveform {
+            SoundWaveform::Sine => web_sys::OscillatorType::Sine,
+            SoundWaveform::Triangle => web_sys::OscillatorType::Triangle,
+            SoundWaveform::Square => web_sys::OscillatorType::Square,
+        });
+        let freq = (tuner.frequency_hz * event.pitch_multiplier()).clamp(80.0, 4000.0);
+        let now = ctx.current_time();
+        let end = now + f64::from(tuner.duration_ms) / 1000.0;
+        let _ = osc.frequency().set_value_at_time(freq, now);
+        let _ = gain.gain().set_value_at_time(tuner.gain, now);
+        let _ = gain.gain().exponential_ramp_to_value_at_time(0.0001, end);
+        if osc.connect_with_audio_node(&gain).is_ok()
+            && gain.connect_with_audio_node(&ctx.destination()).is_ok()
+        {
+            let _ = osc.start_with_when(now);
+            let _ = osc.stop_with_when(end);
+        }
+    });
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn synthesize_web_audio(_event: SoundEvent, _tuner: SoundTuner) {}
+
 /// Reactive sound feedback controller exposed by [`use_sound`].
 #[derive(Clone, Copy)]
 pub struct SoundContext {
@@ -171,8 +234,10 @@ impl SoundContext {
 
     /// Records and triggers a sound event with custom sanitized tuning parameters.
     pub fn play_custom(&mut self, event: SoundEvent, tuner: SoundTuner) {
-        if *self.enabled.read() && tuner.sanitized().gain > 0.0 {
+        let safe = tuner.sanitized();
+        if *self.enabled.read() && safe.gain > 0.0 {
             self.last_event.set(Some(event));
+            synthesize_web_audio(event, safe);
         }
     }
 }

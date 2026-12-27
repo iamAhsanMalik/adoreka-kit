@@ -5,15 +5,17 @@ use std::collections::HashSet;
 use dioxus::prelude::keyboard_types::{Key, NamedKey};
 use dioxus::prelude::*;
 
-use crate::core::{Orientation, RovingState, data_flag, use_roving_state, use_unique_id};
+use crate::core::{
+    Orientation, RovingState, aria_bool, data_flag, use_roving_state, use_unique_id,
+};
 
 #[derive(Clone, Copy)]
 struct AccordionCtx {
     open_items: Signal<HashSet<usize>>,
-    allow_multiple: bool,
-    collapsible: bool,
-    horizontal: bool,
-    roving_loop: bool,
+    allow_multiple: ReadSignal<bool>,
+    collapsible: ReadSignal<bool>,
+    horizontal: ReadSignal<bool>,
+    roving_loop: ReadSignal<bool>,
     disabled: ReadSignal<bool>,
     roving: RovingState,
 }
@@ -22,6 +24,7 @@ struct AccordionCtx {
 struct AccordionItemCtx {
     index: usize,
     disabled: ReadSignal<bool>,
+    on_trigger_click: Callback<()>,
     trigger_id: Signal<String>,
     content_id: Signal<String>,
 }
@@ -30,17 +33,17 @@ struct AccordionItemCtx {
 #[derive(Props, Clone, PartialEq)]
 pub struct RootProps {
     /// Allows multiple items to remain expanded at once.
-    #[props(default = false)]
-    pub allow_multiple_open: bool,
-    /// Allows collapsing the last open item in single-open mode.
-    #[props(default = true)]
-    pub collapsible: bool,
+    #[props(default)]
+    pub allow_multiple_open: ReadSignal<bool>,
+    /// Allows collapsing the last open item.
+    #[props(default = ReadSignal::new(Signal::new(true)))]
+    pub collapsible: ReadSignal<bool>,
     /// Horizontal navigation orientation when `true`, vertical when `false`.
-    #[props(default = false)]
-    pub horizontal: bool,
+    #[props(default)]
+    pub horizontal: ReadSignal<bool>,
     /// Wraps keyboard roving focus at ends when `true`.
-    #[props(default = true)]
-    pub roving_loop: bool,
+    #[props(default = ReadSignal::new(Signal::new(true)))]
+    pub roving_loop: ReadSignal<bool>,
     /// Disables all accordion items.
     #[props(default)]
     pub disabled: ReadSignal<bool>,
@@ -68,12 +71,12 @@ pub fn Root(props: RootProps) -> Element {
     });
 
     let orientation =
-        if props.horizontal { Orientation::Horizontal } else { Orientation::Vertical };
+        if (props.horizontal)() { Orientation::Horizontal } else { Orientation::Vertical };
     rsx! {
         div {
             "data-slot": "accordion",
             "data-orientation": orientation.as_str(),
-            "data-disabled": data_flag((props.disabled)()),
+            "data-disabled": aria_bool((props.disabled)()),
             ..props.attributes,
             {props.children}
         }
@@ -91,6 +94,12 @@ pub struct ItemProps {
     /// Disables this item.
     #[props(default)]
     pub disabled: ReadSignal<bool>,
+    /// Callback invoked when this item's open state changes.
+    #[props(default)]
+    pub on_change: Callback<bool>,
+    /// Callback invoked when this item's trigger is clicked.
+    #[props(default)]
+    pub on_trigger_click: Callback<()>,
     /// Additional HTML attributes.
     #[props(extends = GlobalAttributes)]
     pub attributes: Vec<Attribute>,
@@ -113,9 +122,18 @@ pub fn Item(props: ItemProps) -> Element {
 
     let is_open = ctx.open_items.read().contains(&props.index);
     let is_disabled = (ctx.disabled)() || (props.disabled)();
+    let mut prev_open = use_hook(|| CopyValue::new(is_open));
+    let on_change = props.on_change;
+    use_effect(use_reactive!(|(is_open,)| {
+        if *prev_open.peek() != is_open {
+            prev_open.set(is_open);
+            on_change.call(is_open);
+        }
+    }));
     use_context_provider(|| AccordionItemCtx {
         index: props.index,
         disabled: props.disabled,
+        on_trigger_click: props.on_trigger_click,
         trigger_id,
         content_id,
     });
@@ -124,9 +142,9 @@ pub fn Item(props: ItemProps) -> Element {
         div {
             "data-slot": "accordion-item",
             "data-state": if is_open { "open" } else { "closed" },
-            "data-open": data_flag(is_open),
+            "data-open": aria_bool(is_open),
             "data-closed": data_flag(!is_open),
-            "data-disabled": data_flag(is_disabled),
+            "data-disabled": aria_bool(is_disabled),
             ..props.attributes,
             {props.children}
         }
@@ -185,24 +203,30 @@ pub fn Trigger(props: TriggerProps) -> Element {
             aria_controls: "{cid}",
             "data-slot": "accordion-trigger",
             "data-state": if is_open { "open" } else { "closed" },
-            "data-open": data_flag(is_open),
+            "data-open": aria_bool(is_open),
             "data-closed": data_flag(!is_open),
+            "data-disabled": aria_bool(is_disabled),
+            onmounted: move |evt| root.roving.register_mounted(item.index, evt.data()),
             onfocus: move |_| root.roving.set_focused(item.index),
             onclick: move |_| {
+                if (root.disabled)() || (item.disabled)() {
+                    return;
+                }
+                item.on_trigger_click.call(());
                 let mut open = root.open_items.write();
                 if open.contains(&item.index) {
-                    if root.collapsible || root.allow_multiple || open.len() > 1 {
+                    if (root.collapsible)() || open.len() > 1 {
                         open.remove(&item.index);
                     }
                 } else {
-                    if !root.allow_multiple {
+                    if !(root.allow_multiple)() {
                         open.clear();
                     }
                     open.insert(item.index);
                 }
             },
             onkeydown: move |evt: KeyboardEvent| {
-                let delta = match (root.horizontal, evt.key()) {
+                let delta = match ((root.horizontal)(), evt.key()) {
                     (true, Key::Named(NamedKey::ArrowRight))
                     | (false, Key::Named(NamedKey::ArrowDown)) => 1,
                     (true, Key::Named(NamedKey::ArrowLeft))
@@ -220,7 +244,7 @@ pub fn Trigger(props: TriggerProps) -> Element {
                     _ => return,
                 };
                 evt.prevent_default();
-                root.roving.focus_move(item.index, delta, root.roving_loop);
+                root.roving.focus_move(item.index, delta, (root.roving_loop)());
             },
             ..props.attributes,
             {props.children}
@@ -256,7 +280,7 @@ pub fn Content(props: ContentProps) -> Element {
             aria_labelledby: "{tid}",
             "data-slot": "accordion-content",
             "data-state": "open",
-            "data-open": "",
+            "data-open": "true",
             ..props.attributes,
             {props.children}
         }

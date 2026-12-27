@@ -118,6 +118,8 @@ pub fn Control(props: ControlProps) -> Element {
             aria_invalid: aria_bool(is_invalid),
             aria_describedby: "{described_by}",
             "data-slot": "field-control",
+            "data-invalid": data_flag(is_invalid),
+            "data-disabled": data_flag((ctx.disabled)()),
             oninput: move |evt| props.on_input.call(evt),
             ..props.attributes,
         }
@@ -156,6 +158,9 @@ pub struct ErrorProps {
 #[component]
 pub fn Error(props: ErrorProps) -> Element {
     let ctx = use_context::<FieldCtx>();
+    if !(ctx.invalid)() {
+        return rsx! {};
+    }
     let eid = ctx.error_id.read().clone();
     rsx! {
         p {

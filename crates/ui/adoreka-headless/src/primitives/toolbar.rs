@@ -9,6 +9,7 @@ use crate::core::{Orientation, RovingState, data_flag, use_roving_state};
 struct ToolbarCtx {
     disabled: ReadSignal<bool>,
     horizontal: Signal<bool>,
+    roving_loop: ReadSignal<bool>,
     roving: RovingState,
 }
 
@@ -21,6 +22,9 @@ pub struct RootProps {
     /// Horizontal navigation when `true`, vertical when `false`.
     #[props(default)]
     pub horizontal: Option<ReadSignal<bool>>,
+    /// Wraps keyboard roving focus at ends when `true`.
+    #[props(default = ReadSignal::new(Signal::new(true)))]
+    pub roving_loop: ReadSignal<bool>,
     /// Accessible label for the toolbar container.
     #[props(default)]
     pub aria_label: Option<String>,
@@ -45,6 +49,7 @@ pub fn Root(props: RootProps) -> Element {
     use_context_provider(|| ToolbarCtx {
         disabled: props.disabled,
         horizontal: horizontal_sig,
+        roving_loop: props.roving_loop,
         roving,
     });
 
@@ -98,6 +103,7 @@ pub fn Button(props: ButtonProps) -> Element {
             tabindex: "{tab_index}",
             "data-slot": "toolbar-button",
             "data-disabled": data_flag(is_disabled),
+            onmounted: move |evt| ctx.roving.register_mounted(props.index, evt.data()),
             onfocus: move |_| ctx.roving.set_focused(props.index),
             onclick: move |evt| {
                 if !is_disabled {
@@ -106,22 +112,23 @@ pub fn Button(props: ButtonProps) -> Element {
             },
             onkeydown: move |evt: KeyboardEvent| {
                 let horiz = *ctx.horizontal.peek();
+                let should_loop = (ctx.roving_loop)();
                 match evt.key() {
                     Key::Named(NamedKey::ArrowRight) if horiz => {
                         evt.prevent_default();
-                        ctx.roving.focus_move(props.index, 1, true);
+                        ctx.roving.focus_move(props.index, 1, should_loop);
                     }
                     Key::Named(NamedKey::ArrowLeft) if horiz => {
                         evt.prevent_default();
-                        ctx.roving.focus_move(props.index, -1, true);
+                        ctx.roving.focus_move(props.index, -1, should_loop);
                     }
                     Key::Named(NamedKey::ArrowDown) if !horiz => {
                         evt.prevent_default();
-                        ctx.roving.focus_move(props.index, 1, true);
+                        ctx.roving.focus_move(props.index, 1, should_loop);
                     }
                     Key::Named(NamedKey::ArrowUp) if !horiz => {
                         evt.prevent_default();
-                        ctx.roving.focus_move(props.index, -1, true);
+                        ctx.roving.focus_move(props.index, -1, should_loop);
                     }
                     Key::Named(NamedKey::Home) => {
                         evt.prevent_default();

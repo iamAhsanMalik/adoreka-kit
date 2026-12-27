@@ -276,7 +276,7 @@ fn ssr_form_controls() {
     assert!(html.contains("aria-invalid=\"true\"") && html.contains("role=\"alert\""));
     assert!(html.contains("<fieldset") && html.contains("<legend"));
     assert!(html.contains("role=\"spinbutton\"") && html.contains("aria-valuenow=\"12\""));
-    assert!(html.contains("inputmode=\"numeric\"") && html.contains("maxlength=\"1\""));
+    assert!(html.contains("inputmode=\"numeric\"") && !html.contains("maxlength=\"1\""));
     assert!(html.contains("role=\"radiogroup\"") && html.contains("aria-checked=\"true\""));
     assert!(
         html.contains("type=\"search\"") && html.contains("data-slot=\"search-field-dropdown\"")

@@ -15,8 +15,9 @@ pub fn virtual_range(
     if total == 0 || !item_height.is_finite() || item_height <= 0.0 {
         return (0, 0, 0.0, 0.0);
     }
-    let scroll = if scroll_top.is_finite() { scroll_top.max(0.0) } else { 0.0 };
     let vp = if viewport_height.is_finite() { viewport_height.max(0.0) } else { 0.0 };
+    let max_scroll = (total as f64 * item_height - vp).max(0.0);
+    let scroll = if scroll_top.is_finite() { scroll_top.clamp(0.0, max_scroll) } else { 0.0 };
     let first_visible = (scroll / item_height).floor() as usize;
     let visible_count = (vp / item_height).ceil() as usize;
     let start = first_visible.saturating_sub(overscan).min(total);
@@ -40,6 +41,9 @@ pub struct RootProps {
     /// Extra rows rendered above and below the visible window.
     #[props(default = 3)]
     pub overscan: usize,
+    /// Optional accessible label for the virtualized list.
+    #[props(default)]
+    pub aria_label: Option<String>,
     /// Render callback receiving `(row_index)`.
     pub render_item: Callback<usize, Element>,
     /// Additional HTML attributes.
@@ -65,6 +69,7 @@ pub fn Root(props: RootProps) -> Element {
         div {
             id: "{lid}",
             role: "list",
+            aria_label: props.aria_label,
             tabindex: "0",
             "data-slot": "virtual-list",
             style: "overflow-y: auto; height: {props.viewport_height}px;",
@@ -79,6 +84,9 @@ pub fn Root(props: RootProps) -> Element {
                 div {
                     key: "{idx}",
                     role: "listitem",
+                    aria_setsize: "{props.total_items}",
+                    aria_posinset: "{idx + 1}",
+                    "data-virtual-index": "{idx}",
                     "data-slot": "virtual-list-item",
                     style: "height: {props.item_height}px;",
                     {props.render_item.call(idx)}

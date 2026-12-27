@@ -1,5 +1,7 @@
 //! Accessible one-time-password (OTP) segmented input primitives.
 
+use std::rc::Rc;
+
 use dioxus::prelude::keyboard_types::{Key, NamedKey};
 use dioxus::prelude::*;
 
@@ -39,10 +41,11 @@ impl OtpPattern {
 struct OtpCtx {
     value: Memo<String>,
     set_value: Callback<String>,
-    length: usize,
-    pattern: OtpPattern,
+    length: Signal<usize>,
+    pattern: Signal<OtpPattern>,
     disabled: ReadSignal<bool>,
     base_id: Signal<String>,
+    mounted: Signal<Vec<Option<Rc<MountedData>>>>,
 }
 
 impl OtpCtx {
@@ -50,22 +53,36 @@ impl OtpCtx {
         self.value.read().chars().nth(idx)
     }
 
-    fn set_slot(&self, idx: usize, ch: Option<char>) {
+    fn set_chars_from(&self, start: usize, chars_in: &[char]) {
+        let len = *self.length.peek();
         let mut chars: Vec<char> = self.value.read().chars().collect();
-        while chars.len() < self.length {
+        while chars.len() < len {
             chars.push(' ');
         }
-        if let Some(slot) = chars.get_mut(idx) {
-            *slot = ch.unwrap_or(' ');
+        chars.truncate(len);
+        for (offset, &ch) in chars_in.iter().enumerate() {
+            if let Some(slot) = chars.get_mut(start + offset) {
+                *slot = ch;
+            }
         }
         let next: String = chars.into_iter().collect::<String>().trim_end().to_string();
         self.set_value.call(next);
     }
 
+    fn register_mounted(&mut self, idx: usize, data: Rc<MountedData>) {
+        let mut slots = self.mounted.write();
+        if slots.len() <= idx {
+            slots.resize_with(idx + 1, || None);
+        }
+        slots[idx] = Some(data);
+    }
+
     fn focus_slot(&self, idx: usize) {
-        if idx < self.length {
-            let base = self.base_id.read();
-            dom::focus_element_by_id(&format!("{base}-slot-{idx}"));
+        let len = *self.length.peek();
+        if idx < len {
+            let mounted = self.mounted.peek().get(idx).cloned().flatten();
+            let base = self.base_id.peek().clone();
+            dom::focus_mounted(mounted, &format!("{base}-slot-{idx}"));
         }
     }
 }
@@ -103,15 +120,28 @@ pub fn Root(props: RootProps) -> Element {
     let (value, set_value) =
         use_controlled(props.value, props.default_value, props.on_value_change);
     let base_id = use_unique_id();
-    let length = props.length.max(1);
+    let len_prop = props.length.max(1);
+    let pat_prop = props.pattern;
+    let mut length = use_signal(|| len_prop);
+    let mut pattern = use_signal(|| pat_prop);
+    let mounted = use_signal(Vec::new);
+    use_effect(use_reactive!(|(len_prop, pat_prop)| {
+        if *length.peek() != len_prop {
+            length.set(len_prop);
+        }
+        if *pattern.peek() != pat_prop {
+            pattern.set(pat_prop);
+        }
+    }));
 
     use_context_provider(|| OtpCtx {
         value,
         set_value,
         length,
-        pattern: props.pattern,
+        pattern,
         disabled: props.disabled,
         base_id,
+        mounted,
     });
 
     rsx! {
@@ -150,36 +180,77 @@ pub struct SlotProps {
     pub attributes: Vec<Attribute>,
 }
 
-/// Single-character OTP input slot with auto-advance and backspace retreat focus.
+enum OtpInputAction {
+    Clear,
+    Replace(char),
+    Distribute(Vec<char>),
+    Ignore,
+}
+
+fn resolve_otp_input(raw: &str, cur_ch: Option<char>, pat: OtpPattern) -> OtpInputAction {
+    if raw.is_empty() {
+        return OtpInputAction::Clear;
+    }
+    let valid: Vec<char> = raw.chars().filter(|c| pat.matches_char(*c)).collect();
+    if valid.is_empty() {
+        return OtpInputAction::Ignore;
+    }
+    if valid.len() == 2
+        && let Some(existing) = cur_ch
+        && (valid[0] == existing || valid[1] == existing)
+    {
+        let next = if valid[0] == existing { valid[1] } else { valid[0] };
+        return OtpInputAction::Replace(next);
+    }
+    OtpInputAction::Distribute(valid)
+}
+
+/// Single-character OTP input slot with auto-advance, paste distribution, and backspace retreat.
 #[component]
 pub fn Slot(props: SlotProps) -> Element {
-    let ctx = use_context::<OtpCtx>();
+    let mut ctx = use_context::<OtpCtx>();
     let base = ctx.base_id.read().clone();
     let id = format!("{base}-slot-{}", props.index);
     let ch = ctx.slot_char(props.index).filter(|c| *c != ' ');
     let display = ch.map(|c| c.to_string()).unwrap_or_default();
     let is_disabled = (ctx.disabled)();
-    let label = format!("Digit {} of {}", props.index + 1, ctx.length);
+    let len = *ctx.length.read();
+    let pat = *ctx.pattern.read();
+    let label = format!("Digit {} of {len}", props.index + 1);
 
     rsx! {
         input {
             id: "{id}",
             r#type: "text",
-            inputmode: ctx.pattern.input_mode(),
-            maxlength: "1",
+            inputmode: pat.input_mode(),
             autocomplete: if props.index == 0 { "one-time-code" } else { "off" },
             aria_label: "{label}",
             disabled: is_disabled,
             value: "{display}",
             "data-slot": "otp-slot",
             "data-filled": data_flag(ch.is_some()),
+            "data-disabled": data_flag(is_disabled),
+            onmounted: move |evt| ctx.register_mounted(props.index, evt.data()),
             oninput: move |evt| {
+                if (ctx.disabled)() {
+                    return;
+                }
                 let raw = evt.value();
-                if let Some(c) = raw.chars().last().filter(|c| ctx.pattern.matches_char(*c)) {
-                    ctx.set_slot(props.index, Some(c));
-                    ctx.focus_slot(props.index + 1);
-                } else if raw.is_empty() {
-                    ctx.set_slot(props.index, None);
+                let cur_ch = ctx.slot_char(props.index).filter(|c| *c != ' ');
+                let cur_pat = *ctx.pattern.peek();
+                let max_idx = (*ctx.length.peek()).saturating_sub(1);
+                match resolve_otp_input(&raw, cur_ch, cur_pat) {
+                    OtpInputAction::Clear => ctx.set_chars_from(props.index, &[' ']),
+                    OtpInputAction::Replace(next) => {
+                        ctx.set_chars_from(props.index, &[next]);
+                        ctx.focus_slot((props.index + 1).min(max_idx));
+                    }
+                    OtpInputAction::Distribute(valid) => {
+                        let count = valid.len();
+                        ctx.set_chars_from(props.index, &valid);
+                        ctx.focus_slot((props.index + count).min(max_idx));
+                    }
+                    OtpInputAction::Ignore => {}
                 }
             },
             onkeydown: move |evt: KeyboardEvent| match evt.key() {
@@ -193,6 +264,14 @@ pub fn Slot(props: SlotProps) -> Element {
                 Key::Named(NamedKey::ArrowRight) => {
                     evt.prevent_default();
                     ctx.focus_slot(props.index + 1);
+                }
+                Key::Named(NamedKey::Home) => {
+                    evt.prevent_default();
+                    ctx.focus_slot(0);
+                }
+                Key::Named(NamedKey::End) => {
+                    evt.prevent_default();
+                    ctx.focus_slot((*ctx.length.peek()).saturating_sub(1));
                 }
                 _ => {}
             },
@@ -222,6 +301,33 @@ pub fn Separator(props: SeparatorProps) -> Element {
             "data-slot": "otp-separator",
             ..props.attributes,
             {props.children}
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{OtpInputAction, OtpPattern, resolve_otp_input};
+
+    #[test]
+    fn resolve_otp_input_handles_clear_paste_and_overtype() {
+        assert!(matches!(
+            resolve_otp_input("", Some('1'), OtpPattern::Numeric),
+            OtpInputAction::Clear
+        ));
+        match resolve_otp_input("123456", None, OtpPattern::Numeric) {
+            OtpInputAction::Distribute(chars) => {
+                assert_eq!(chars, vec!['1', '2', '3', '4', '5', '6']);
+            }
+            _ => panic!("expected paste distribution"),
+        }
+        match resolve_otp_input("19", Some('1'), OtpPattern::Numeric) {
+            OtpInputAction::Replace(ch) => assert_eq!(ch, '9'),
+            _ => panic!("expected replace on overtype"),
+        }
+        match resolve_otp_input("91", Some('1'), OtpPattern::Numeric) {
+            OtpInputAction::Replace(ch) => assert_eq!(ch, '9'),
+            _ => panic!("expected replace when new char prepended"),
         }
     }
 }

@@ -2,14 +2,16 @@
 
 use dioxus::prelude::*;
 
-use crate::core::{data_flag, use_controlled, use_unique_id};
+use crate::core::{
+    aria_bool, data_flag, merge_attributes, use_controlled, use_id_or, use_unique_id,
+};
 
 #[derive(Clone, Copy)]
 struct CollapsibleCtx {
     open: Memo<bool>,
     set_open: Callback<bool>,
     disabled: ReadSignal<bool>,
-    keep_mounted: bool,
+    keep_mounted: ReadSignal<bool>,
     content_id: Signal<String>,
 }
 
@@ -25,11 +27,14 @@ pub struct RootProps {
     #[props(default)]
     pub disabled: ReadSignal<bool>,
     /// Keeps [`Content`] mounted with `hidden` when closed.
-    #[props(default = false)]
-    pub keep_mounted: bool,
+    #[props(default)]
+    pub keep_mounted: ReadSignal<bool>,
     /// Callback fired when expanded state changes.
     #[props(default)]
     pub on_open_change: Callback<bool>,
+    /// Optional custom element renderer receiving merged attributes.
+    #[props(default)]
+    pub r#as: Option<Callback<Vec<Attribute>, Element>>,
     /// Additional HTML attributes.
     #[props(extends = GlobalAttributes)]
     pub attributes: Vec<Attribute>,
@@ -52,13 +57,26 @@ pub fn Root(props: RootProps) -> Element {
     });
 
     let is_open = open();
+    let is_disabled = (props.disabled)();
+    if let Some(render) = props.r#as {
+        let merged = merge_attributes(vec![
+            vec![
+                Attribute::new("data-slot", "collapsible", None, false),
+                Attribute::new("data-state", if is_open { "open" } else { "closed" }, None, false),
+                Attribute::new("data-open", aria_bool(is_open), None, false),
+                Attribute::new("data-disabled", aria_bool(is_disabled), None, false),
+            ],
+            props.attributes,
+        ]);
+        return render.call(merged);
+    }
     rsx! {
         div {
             "data-slot": "collapsible",
             "data-state": if is_open { "open" } else { "closed" },
-            "data-open": data_flag(is_open),
+            "data-open": aria_bool(is_open),
             "data-closed": data_flag(!is_open),
-            "data-disabled": data_flag((props.disabled)()),
+            "data-disabled": aria_bool(is_disabled),
             ..props.attributes,
             {props.children}
         }
@@ -91,8 +109,9 @@ pub fn Trigger(props: TriggerProps) -> Element {
             disabled: is_disabled,
             "data-slot": "collapsible-trigger",
             "data-state": if is_open { "open" } else { "closed" },
-            "data-open": data_flag(is_open),
+            "data-open": aria_bool(is_open),
             "data-closed": data_flag(!is_open),
+            "data-disabled": aria_bool(is_disabled),
             onclick: move |_| ctx.set_open.call(!(ctx.open)()),
             ..props.attributes,
             {props.children}
@@ -103,6 +122,9 @@ pub fn Trigger(props: TriggerProps) -> Element {
 /// Props for [`Content`].
 #[derive(Props, Clone, PartialEq)]
 pub struct ContentProps {
+    /// Optional custom DOM ID overriding the generated content ID.
+    #[props(default)]
+    pub id: ReadSignal<Option<String>>,
     /// Additional HTML attributes.
     #[props(extends = GlobalAttributes)]
     pub attributes: Vec<Attribute>,
@@ -114,11 +136,12 @@ pub struct ContentProps {
 #[component]
 pub fn Content(props: ContentProps) -> Element {
     let ctx = use_context::<CollapsibleCtx>();
+    let cid = use_id_or(ctx.content_id, props.id);
     let is_open = (ctx.open)();
-    if !is_open && !ctx.keep_mounted {
+    if !is_open && !(ctx.keep_mounted)() {
         return rsx! {};
     }
-    let cid = ctx.content_id.read().clone();
+    let is_disabled = (ctx.disabled)();
 
     rsx! {
         div {
@@ -126,8 +149,9 @@ pub fn Content(props: ContentProps) -> Element {
             hidden: !is_open,
             "data-slot": "collapsible-content",
             "data-state": if is_open { "open" } else { "closed" },
-            "data-open": data_flag(is_open),
+            "data-open": aria_bool(is_open),
             "data-closed": data_flag(!is_open),
+            "data-disabled": aria_bool(is_disabled),
             ..props.attributes,
             {props.children}
         }

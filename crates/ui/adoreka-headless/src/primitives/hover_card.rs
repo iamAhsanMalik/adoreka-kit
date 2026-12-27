@@ -4,8 +4,8 @@
 use dioxus::prelude::*;
 
 use crate::core::{
-    ContentAlign, ContentSide, FloatingOptions, aria_bool, data_flag, use_controlled,
-    use_escape_layer, use_floating, use_unique_id,
+    ContentAlign, ContentSide, FloatingOptions, aria_bool, data_flag, merge_attributes,
+    use_controlled, use_escape_layer, use_floating, use_unique_id,
 };
 
 #[derive(Clone, Copy)]
@@ -77,7 +77,7 @@ pub fn Root(props: RootProps) -> Element {
         span {
             "data-slot": "hover-card",
             "data-state": if is_open { "open" } else { "closed" },
-            "data-disabled": data_flag(is_disabled),
+            "data-disabled": aria_bool(is_disabled),
             ..props.attributes,
             {props.children}
         }
@@ -107,7 +107,8 @@ pub fn Trigger(props: TriggerProps) -> Element {
             id: "{tid}",
             r#type: "button",
             aria_expanded: aria_bool(is_open),
-            aria_controls: if is_open { Some(pid) },
+            aria_controls: is_open.then_some(pid.clone()),
+            aria_describedby: is_open.then_some(pid),
             "data-slot": "hover-card-trigger",
             "data-state": if is_open { "open" } else { "closed" },
             onpointerenter: move |_| {
@@ -158,8 +159,16 @@ pub struct PopupProps {
 #[component]
 pub fn Popup(props: PopupProps) -> Element {
     let mut ctx = use_context::<HoverCardCtx>();
+    let auto_pos_prop = props.auto_position;
+    let mut auto_pos = use_signal(|| auto_pos_prop);
+    use_effect(use_reactive!(|(auto_pos_prop,)| {
+        if *auto_pos.peek() != auto_pos_prop {
+            auto_pos.set(auto_pos_prop);
+        }
+    }));
+    let float_open = use_memo(move || *auto_pos.read() && (ctx.open)());
     let floating = use_floating(
-        ctx.open,
+        float_open,
         ctx.trigger_id,
         ctx.popup_id,
         FloatingOptions {
@@ -187,15 +196,19 @@ pub fn Popup(props: PopupProps) -> Element {
         Some(pos) => (pos.side.as_str(), pos.align.as_str(), Some(pos.style)),
         None => (props.side.as_str(), props.align.as_str(), None),
     };
+    let mut base_attrs = vec![Attribute::new("id", pid, None, false)];
+    if let Some(st) = style_attr {
+        base_attrs.push(Attribute::new("style", st, None, false));
+    }
+    let merged = merge_attributes(vec![props.attributes, base_attrs]);
     rsx! {
         div {
-            id: "{pid}",
             role: "region",
             "data-slot": "hover-card-popup",
             "data-state": "open",
+            "data-open": data_flag(true),
             "data-side": side_attr,
             "data-align": align_attr,
-            style: style_attr,
             onpointerenter: move |_| {
                 ctx.popup_hovered.set(true);
                 ctx.sync_open();
@@ -204,7 +217,7 @@ pub fn Popup(props: PopupProps) -> Element {
                 ctx.popup_hovered.set(false);
                 ctx.sync_open();
             },
-            ..props.attributes,
+            ..merged,
             {props.children}
         }
     }

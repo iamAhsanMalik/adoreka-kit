@@ -11,6 +11,8 @@ pub struct TagGroupCtx {
     pub label_id: Signal<String>,
     /// Whether multiple tags can be selected simultaneously.
     pub multiple: bool,
+    /// Disables all tags in the group.
+    pub disabled: ReadSignal<bool>,
     /// Roving keyboard focus controller moving real DOM focus.
     pub roving: RovingState,
     /// Currently focused tag index.
@@ -25,4 +27,9 @@ pub(crate) struct TagSelectionCtx<T: Clone + PartialEq + 'static> {
     pub multiple: bool,
     pub on_change: Callback<Vec<T>>,
     pub on_remove: Callback<T>,
+}
+
+#[derive(Clone, Copy)]
+pub(crate) struct TagItemDisabledCtx {
+    pub disabled: Memo<bool>,
 }

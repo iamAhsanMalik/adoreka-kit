@@ -4,7 +4,8 @@ use dioxus::prelude::*;
 
 use super::context::CalendarCtx;
 use super::date::{CalendarDate, DateRange};
-use crate::core::{aria_bool, data_flag};
+use super::day::Day;
+use crate::core::{data_flag, use_unique_id};
 
 /// Props for [`Root`].
 #[derive(Props, Clone, PartialEq)]
@@ -32,12 +33,16 @@ pub struct RootProps {
 #[component]
 pub fn Root(props: RootProps) -> Element {
     let initial_view = props.default_view.or(props.default_value).unwrap_or_default();
+    let grid_id = use_unique_id();
     let view_date = use_signal(|| initial_view);
+    let focused_date = use_signal(|| props.default_value.unwrap_or(initial_view));
     let selected = use_signal(|| props.default_value);
     let range = use_signal(|| None::<DateRange>);
     let pending_start = use_signal(|| None::<CalendarDate>);
     use_context_provider(|| CalendarCtx {
+        grid_id,
         view_date,
+        focused_date,
         selected,
         range,
         pending_start,
@@ -83,12 +88,16 @@ pub struct RangeProps {
 pub fn Range(props: RangeProps) -> Element {
     let initial_view =
         props.default_view.or_else(|| props.default_value.map(|r| r.start)).unwrap_or_default();
+    let grid_id = use_unique_id();
     let view_date = use_signal(|| initial_view);
+    let focused_date = use_signal(|| props.default_value.map_or(initial_view, |r| r.start));
     let selected = use_signal(|| None::<CalendarDate>);
     let range = use_signal(|| props.default_value);
     let pending_start = use_signal(|| None::<CalendarDate>);
     use_context_provider(|| CalendarCtx {
+        grid_id,
         view_date,
+        focused_date,
         selected,
         range,
         pending_start,
@@ -273,50 +282,6 @@ pub fn Grid(props: GridProps) -> Element {
                         }
                     }
                 }
-            }
-        }
-    }
-}
-
-/// Props for [`Day`].
-#[derive(Props, Clone, PartialEq)]
-pub struct DayProps {
-    /// Calendar date represented by this cell button.
-    pub date: CalendarDate,
-    /// Additional HTML attributes.
-    #[props(extends = GlobalAttributes)]
-    pub attributes: Vec<Attribute>,
-}
-
-/// Individual selectable calendar day button (`role="gridcell"`, `aria-selected`).
-#[component]
-pub fn Day(props: DayProps) -> Element {
-    let mut ctx = use_context::<CalendarCtx>();
-    let view = *ctx.view_date.read();
-    let is_selected = ctx.is_selected(props.date);
-    let in_range = ctx.in_range(props.date);
-    let outside = props.date.month != view.month;
-    let is_disabled = (ctx.disabled)();
-    let iso = props.date.format_iso();
-    let accessible_label =
-        format!("{} {} {}", props.date.day, props.date.month_name(), props.date.year);
-
-    rsx! {
-        td {
-            role: "gridcell",
-            aria_selected: aria_bool(is_selected),
-            button {
-                r#type: "button",
-                aria_label: "{accessible_label}",
-                "data-date": "{iso}",
-                disabled: is_disabled,
-                "data-slot": "calendar-day",
-                "data-outside-month": data_flag(outside),
-                "data-selected": data_flag(is_selected),
-                "data-in-range": data_flag(in_range),
-                onclick: move |_| ctx.select_day(props.date),
-                ..props.attributes,
-                "{props.date.day}"
             }
         }
     }

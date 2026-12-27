@@ -3,14 +3,16 @@
 use dioxus::prelude::keyboard_types::{Key, NamedKey};
 use dioxus::prelude::*;
 
-use crate::core::{Orientation, RovingState, data_flag, use_controlled, use_roving_state};
+use crate::core::{
+    Orientation, RovingState, aria_bool, data_flag, use_controlled, use_roving_state,
+};
 
 #[derive(Clone, Copy)]
 struct RadioGroupCtx {
     value: Memo<String>,
     set_value: Callback<String>,
-    horizontal: bool,
-    roving_loop: bool,
+    horizontal: ReadSignal<bool>,
+    roving_loop: ReadSignal<bool>,
     disabled: ReadSignal<bool>,
     roving: RovingState,
     values: Signal<Vec<String>>,
@@ -25,17 +27,20 @@ pub struct RootProps {
     #[props(default)]
     pub default_value: String,
     /// Horizontal navigation axis when `true`, vertical when `false`.
-    #[props(default = false)]
-    pub horizontal: bool,
+    #[props(default)]
+    pub horizontal: ReadSignal<bool>,
     /// Wraps keyboard roving focus at ends when `true`.
-    #[props(default = true)]
-    pub roving_loop: bool,
+    #[props(default = ReadSignal::new(Signal::new(true)))]
+    pub roving_loop: ReadSignal<bool>,
     /// Disables every radio option.
     #[props(default)]
     pub disabled: ReadSignal<bool>,
     /// Marks the radio group required in a form.
     #[props(default)]
     pub required: ReadSignal<bool>,
+    /// Optional form field name for radio group parity.
+    #[props(default)]
+    pub name: ReadSignal<String>,
     /// Callback invoked when selection changes.
     #[props(default)]
     pub on_value_change: Callback<String>,
@@ -65,7 +70,7 @@ pub fn Root(props: RootProps) -> Element {
     });
 
     let orientation =
-        if props.horizontal { Orientation::Horizontal } else { Orientation::Vertical };
+        if (props.horizontal)() { Orientation::Horizontal } else { Orientation::Vertical };
     rsx! {
         div {
             role: "radiogroup",
@@ -73,7 +78,7 @@ pub fn Root(props: RootProps) -> Element {
             aria_required: if (props.required)() { "true" } else { "false" },
             "data-slot": "radio-group",
             "data-orientation": orientation.as_str(),
-            "data-disabled": data_flag((props.disabled)()),
+            "data-disabled": aria_bool((props.disabled)()),
             ..props.attributes,
             {props.children}
         }
@@ -141,28 +146,36 @@ pub fn Item(props: ItemProps) -> Element {
             "data-state": if is_checked { "checked" } else { "unchecked" },
             "data-checked": data_flag(is_checked),
             "data-unchecked": data_flag(!is_checked),
-            "data-disabled": data_flag(is_disabled),
+            "data-disabled": aria_bool(is_disabled),
+            onmounted: move |evt| ctx.roving.register_mounted(props.index, evt.data()),
             onfocus: move |_| ctx.roving.set_focused(props.index),
             onclick: move |_| {
+                if (ctx.disabled)() || (props.disabled)() {
+                    return;
+                }
                 ctx.roving.set_focused(props.index);
-                ctx.set_value.call(val_click.clone());
+                if ctx.value.peek().as_str() != val_click {
+                    ctx.set_value.call(val_click.clone());
+                }
             },
             onkeydown: move |evt: KeyboardEvent| {
-                let target = match (ctx.horizontal, evt.key()) {
+                let target = match ((ctx.horizontal)(), evt.key()) {
                     (true, Key::Named(NamedKey::ArrowRight))
                     | (false, Key::Named(NamedKey::ArrowDown)) => {
-                        ctx.roving.focus_move(props.index, 1, ctx.roving_loop)
+                        ctx.roving.focus_move(props.index, 1, (ctx.roving_loop)())
                     }
                     (true, Key::Named(NamedKey::ArrowLeft))
                     | (false, Key::Named(NamedKey::ArrowUp)) => {
-                        ctx.roving.focus_move(props.index, -1, ctx.roving_loop)
+                        ctx.roving.focus_move(props.index, -1, (ctx.roving_loop)())
                     }
                     (_, Key::Named(NamedKey::Home)) => ctx.roving.focus_first(),
                     (_, Key::Named(NamedKey::End)) => ctx.roving.focus_last(),
                     _ => return,
                 };
                 evt.prevent_default();
-                if let Some(next_val) = ctx.values.peek().get(target).filter(|v| !v.is_empty()) {
+                if let Some(next_val) = ctx.values.peek().get(target).filter(|v| !v.is_empty())
+                    && ctx.value.peek().as_str() != next_val.as_str()
+                {
                     ctx.set_value.call(next_val.clone());
                 }
             },

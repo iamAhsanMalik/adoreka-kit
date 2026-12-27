@@ -1,10 +1,13 @@
-//! Accessible HSV/RGB color picker primitives (zero external color crates).
+//! Accessible HSV color picker primitives (2D saturation/value area, hue slider, numeric inputs).
 
 mod color;
 mod components;
+mod inputs;
 
 pub use color::HsvColor;
 pub use components::{
-    Area, AreaProps, HueSlider, HueSliderProps, Root, RootProps, SaturationInput,
-    SaturationInputProps, Swatch, SwatchProps, Thumb, ThumbProps, ValueInput, ValueInputProps,
+    Area, AreaProps, HueSlider, HueSliderProps, Root, RootProps, Thumb, ThumbProps,
+};
+pub use inputs::{
+    SaturationInput, SaturationInputProps, Swatch, SwatchProps, ValueInput, ValueInputProps,
 };

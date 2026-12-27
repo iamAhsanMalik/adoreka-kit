@@ -10,8 +10,8 @@ use crate::core::{Orientation, RovingState, data_flag, use_controlled, use_rovin
 #[derive(Clone, Copy)]
 struct ToggleGroupCtx {
     pressed: Memo<HashSet<usize>>,
-    horizontal: bool,
-    roving_loop: bool,
+    horizontal: ReadSignal<bool>,
+    roving_loop: ReadSignal<bool>,
     disabled: ReadSignal<bool>,
     roving: RovingState,
     toggle: Callback<usize>,
@@ -26,14 +26,14 @@ pub struct RootProps {
     #[props(default)]
     pub default_pressed: HashSet<usize>,
     /// Allows multiple items to remain pressed simultaneously.
-    #[props(default = false)]
-    pub allow_multiple_pressed: bool,
+    #[props(default)]
+    pub allow_multiple_pressed: ReadSignal<bool>,
     /// Horizontal layout/arrow axis when `true`, vertical when `false`.
-    #[props(default = true)]
-    pub horizontal: bool,
+    #[props(default = ReadSignal::new(Signal::new(true)))]
+    pub horizontal: ReadSignal<bool>,
     /// Wraps keyboard roving focus at ends when `true`.
-    #[props(default = true)]
-    pub roving_loop: bool,
+    #[props(default = ReadSignal::new(Signal::new(true)))]
+    pub roving_loop: ReadSignal<bool>,
     /// Disables all items in the group.
     #[props(default)]
     pub disabled: ReadSignal<bool>,
@@ -60,7 +60,7 @@ pub fn Root(props: RootProps) -> Element {
         if next.contains(&idx) {
             next.remove(&idx);
         } else {
-            if !allow_multiple {
+            if !allow_multiple() {
                 next.clear();
             }
             next.insert(idx);
@@ -78,14 +78,14 @@ pub fn Root(props: RootProps) -> Element {
     });
 
     let orientation =
-        if props.horizontal { Orientation::Horizontal } else { Orientation::Vertical };
+        if (props.horizontal)() { Orientation::Horizontal } else { Orientation::Vertical };
 
     rsx! {
         div {
             role: "group",
             "data-slot": "toggle-group",
             "data-orientation": orientation.as_str(),
-            "data-multiple": data_flag(allow_multiple),
+            "data-multiple": data_flag(allow_multiple()),
             "data-disabled": data_flag((props.disabled)()),
             ..props.attributes,
             {props.children}
@@ -129,10 +129,16 @@ pub fn Item(props: ItemProps) -> Element {
             "data-state": if is_pressed { "on" } else { "off" },
             "data-pressed": data_flag(is_pressed),
             "data-disabled": data_flag(is_disabled),
+            onmounted: move |evt| ctx.roving.register_mounted(props.index, evt.data()),
             onfocus: move |_| ctx.roving.set_focused(props.index),
-            onclick: move |_| ctx.toggle.call(props.index),
+            onclick: move |_| {
+                if (ctx.disabled)() || (props.disabled)() {
+                    return;
+                }
+                ctx.toggle.call(props.index);
+            },
             onkeydown: move |evt: KeyboardEvent| {
-                let delta = match (ctx.horizontal, evt.key()) {
+                let delta = match ((ctx.horizontal)(), evt.key()) {
                     (true, Key::Named(NamedKey::ArrowRight))
                     | (false, Key::Named(NamedKey::ArrowDown)) => 1,
                     (true, Key::Named(NamedKey::ArrowLeft))
@@ -150,7 +156,7 @@ pub fn Item(props: ItemProps) -> Element {
                     _ => return,
                 };
                 evt.prevent_default();
-                ctx.roving.focus_move(props.index, delta, ctx.roving_loop);
+                ctx.roving.focus_move(props.index, delta, (ctx.roving_loop)());
             },
             ..props.attributes,
             {props.children}

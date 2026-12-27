@@ -33,7 +33,7 @@ pub struct ItemProps<T: Clone + PartialEq + 'static> {
 pub fn Item<T: Clone + PartialEq + 'static>(props: ItemProps<T>) -> Element {
     let mut base = use_context::<ComboboxBaseCtx>();
     let mut val_ctx = use_context::<ComboboxValueCtx<T>>();
-    let is_disabled = (props.disabled)();
+    let is_disabled = (base.disabled)() || (props.disabled)();
     let label =
         props.text_value.clone().or_else(|| fallback_label(&props.value)).unwrap_or_default();
     let idx = props.index;
@@ -100,12 +100,14 @@ pub fn Item<T: Clone + PartialEq + 'static>(props: ItemProps<T>) -> Element {
             r#type: "button",
             role: "option",
             disabled: is_disabled,
+            aria_disabled: is_disabled.then_some("true"),
             aria_selected: aria_bool(is_selected),
             "data-slot": "combobox-item",
             "data-disabled": data_flag(is_disabled),
-            "data-highlighted": (*base.roving.focused_index.read() == idx).then_some(""),
+            "data-selected": aria_bool(is_selected),
+            "data-highlighted": aria_bool(*base.roving.focused_index.read() == idx),
             onclick: move |_| {
-                if !is_disabled {
+                if !((base.disabled)() || (props.disabled)()) {
                     val_ctx.selected.set(Some(val_click.clone()));
                     if !label_click.is_empty() {
                         base.query.set(label_click.clone());
@@ -157,5 +159,5 @@ pub fn Empty(props: EmptyProps) -> Element {
     if !ctx.matched.read().is_empty() {
         return rsx! {};
     }
-    rsx! { div { "data-slot": "combobox-empty", ..props.attributes, {props.children} } }
+    rsx! { div { role: "presentation", "data-slot": "combobox-empty", ..props.attributes, {props.children} } }
 }

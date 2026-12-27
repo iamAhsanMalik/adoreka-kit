@@ -2,7 +2,7 @@
 
 use dioxus::prelude::*;
 
-use crate::core::data_flag;
+use crate::core::{data_flag, merge_attributes};
 
 /// Scroll axis policy emitted as `data-direction`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -76,20 +76,41 @@ pub fn Root(props: RootProps) -> Element {
     let scroll_type = (props.scroll_type)();
     let always = (props.always_show_scrollbars)();
 
-    let overflow_style = match dir {
-        ScrollDirection::Vertical => "overflow-x: hidden; overflow-y: auto;",
-        ScrollDirection::Horizontal => "overflow-x: auto; overflow-y: hidden;",
-        ScrollDirection::Both => "overflow: auto;",
+    let effective_type = if always { ScrollType::Always } else { scroll_type };
+    let overflow_style = match (effective_type, dir) {
+        (ScrollType::Auto, ScrollDirection::Vertical) => "overflow-x: hidden; overflow-y: auto;",
+        (ScrollType::Auto, ScrollDirection::Horizontal) => "overflow-x: auto; overflow-y: hidden;",
+        (ScrollType::Auto, ScrollDirection::Both) => "overflow-x: auto; overflow-y: auto;",
+        (ScrollType::Always, ScrollDirection::Vertical) => {
+            "overflow-x: hidden; overflow-y: scroll;"
+        }
+        (ScrollType::Always, ScrollDirection::Horizontal) => {
+            "overflow-x: scroll; overflow-y: hidden;"
+        }
+        (ScrollType::Always, ScrollDirection::Both) => "overflow-x: scroll; overflow-y: scroll;",
+        (ScrollType::Hidden, ScrollDirection::Vertical) => {
+            "overflow-x: hidden; overflow-y: scroll; scrollbar-width: none;"
+        }
+        (ScrollType::Hidden, ScrollDirection::Horizontal) => {
+            "overflow-x: scroll; overflow-y: hidden; scrollbar-width: none;"
+        }
+        (ScrollType::Hidden, ScrollDirection::Both) => {
+            "overflow-x: scroll; overflow-y: scroll; scrollbar-width: none;"
+        }
     };
+    let merged = merge_attributes(vec![
+        vec![Attribute::new("style", overflow_style, None, false)],
+        props.attributes,
+    ]);
 
     rsx! {
         div {
             "data-slot": "scroll-area",
             "data-direction": dir.as_str(),
+            "data-scroll-direction": dir.as_str(),
             "data-scroll-type": scroll_type.as_str(),
             "data-always-show-scrollbars": data_flag(always),
-            style: overflow_style,
-            ..props.attributes,
+            ..merged,
             {props.children}
         }
     }

@@ -2,10 +2,12 @@
 
 use dioxus::prelude::*;
 
+use crate::core::merge_attributes;
+
 #[derive(Clone, Copy)]
 struct ProgressCtx {
-    value: Signal<Option<f64>>,
-    max: Signal<f64>,
+    value: Memo<Option<f64>>,
+    max: Memo<f64>,
 }
 
 /// Props for [`Root`].
@@ -13,10 +15,10 @@ struct ProgressCtx {
 pub struct RootProps {
     /// Current progress value (`None` renders indeterminate mode).
     #[props(default)]
-    pub value: Option<f64>,
+    pub value: ReadSignal<Option<f64>>,
     /// Maximum value (`> 0.0`).
-    #[props(default = 100.0)]
-    pub max: f64,
+    #[props(default = ReadSignal::new(Signal::new(100.0)))]
+    pub max: ReadSignal<f64>,
     /// Additional HTML attributes.
     #[props(extends = GlobalAttributes)]
     pub attributes: Vec<Attribute>,
@@ -27,25 +29,34 @@ pub struct RootProps {
 /// Progress bar container exposing `role="progressbar"` and `aria-value*` attributes.
 #[component]
 pub fn Root(props: RootProps) -> Element {
-    let max = if props.max.is_finite() && props.max > 0.0 { props.max } else { 100.0 };
-    let val = props.value.filter(|v| v.is_finite()).map(|v| v.clamp(0.0, max));
-    let mut val_sig = use_signal(|| val);
-    let mut max_sig = use_signal(|| max);
-    use_effect(use_reactive!(|(val, max)| {
-        if (*val_sig.peek()).map(f64::to_bits) != val.map(f64::to_bits) {
-            val_sig.set(val);
-        }
-        if max_sig.peek().to_bits() != max.to_bits() {
-            max_sig.set(max);
-        }
-    }));
+    let max_memo = use_memo(move || {
+        let raw = (props.max)();
+        if raw.is_finite() && raw > 0.0 { raw } else { 100.0 }
+    });
+    let val_memo = use_memo(move || {
+        let max = max_memo();
+        (props.value)().filter(|v| v.is_finite()).map(|v| v.clamp(0.0, max))
+    });
+    use_context_provider(|| ProgressCtx { value: val_memo, max: max_memo });
+
+    let max = max_memo();
+    let val = val_memo();
+    let pct = val.map(|v| (v / max) * 100.0);
     let state = match val {
         None => "indeterminate",
         Some(v) if (v - max).abs() <= f64::EPSILON => "complete",
         Some(_) => "loading",
     };
-
-    use_context_provider(|| ProgressCtx { value: val_sig, max: max_sig });
+    let mut base_attrs = Vec::new();
+    if let Some(p) = pct {
+        base_attrs.push(Attribute::new(
+            "style",
+            format!("--progress-value: {p:.2}%;"),
+            None,
+            false,
+        ));
+    }
+    let merged = merge_attributes(vec![base_attrs, props.attributes]);
 
     rsx! {
         div {
@@ -57,7 +68,7 @@ pub fn Root(props: RootProps) -> Element {
             aria_valuemin: "0",
             aria_valuemax: "{max}",
             aria_valuenow: val.map(|v| format!("{v}")),
-            ..props.attributes,
+            ..merged,
             {props.children}
         }
     }
@@ -69,27 +80,35 @@ pub struct IndicatorProps {
     /// Additional HTML attributes.
     #[props(extends = GlobalAttributes)]
     pub attributes: Vec<Attribute>,
+    /// Optional indicator content.
+    #[props(default)]
+    pub children: Element,
 }
 
 /// Progress fill indicator reflecting the parent [`Root`] completion percentage.
 #[component]
 pub fn Indicator(props: IndicatorProps) -> Element {
     let ctx = use_context::<ProgressCtx>();
-    let val = *ctx.value.read();
-    let max = *ctx.max.read();
+    let val = (ctx.value)();
+    let max = (ctx.max)();
     let pct = val.map(|v| (v / max) * 100.0);
     let state = match val {
         None => "indeterminate",
         Some(v) if (v - max).abs() <= f64::EPSILON => "complete",
         Some(_) => "loading",
     };
+    let mut base_attrs = Vec::new();
+    if let Some(p) = pct {
+        base_attrs.push(Attribute::new("style", format!("width: {p:.2}%;"), None, false));
+    }
+    let merged = merge_attributes(vec![base_attrs, props.attributes]);
 
     rsx! {
         div {
             "data-slot": "progress-indicator",
             "data-state": state,
-            style: pct.map(|p| format!("width: {p:.2}%;")),
-            ..props.attributes,
+            ..merged,
+            {props.children}
         }
     }
 }

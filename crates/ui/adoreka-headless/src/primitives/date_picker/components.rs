@@ -5,9 +5,9 @@ use dioxus::prelude::*;
 
 use super::context::DatePickerCtx;
 use crate::core::{
-    data_flag, use_controlled, use_escape_layer, use_outside_dismiss, use_unique_id,
+    data_flag, use_controlled, use_escape_layer, use_outside_dismiss_when, use_unique_id,
 };
-use crate::primitives::calendar::{CalendarDate, DateRange};
+use crate::primitives::calendar::CalendarDate;
 
 /// Props for [`Root`].
 #[derive(Props, Clone, PartialEq)]
@@ -41,19 +41,23 @@ pub struct RootProps {
 pub fn Root(props: RootProps) -> Element {
     let (open, set_open) = use_controlled(props.open, props.default_open, props.on_open_change);
     let value = use_signal(|| props.default_value);
+    let range = use_signal(|| None);
     let root_id = use_unique_id();
     let trigger_id = use_unique_id();
     let popup_id = use_unique_id();
     use_context_provider(|| DatePickerCtx {
         value,
+        range,
+        is_range: false,
         open,
         set_open,
         disabled: props.disabled,
         trigger_id,
         popup_id,
         on_change: props.on_value_change,
+        on_range_change: Callback::default(),
     });
-    use_outside_dismiss(root_id, move || {
+    use_outside_dismiss_when(root_id, open, move || {
         if open() {
             set_open.call(false);
         }
@@ -70,63 +74,6 @@ pub fn Root(props: RootProps) -> Element {
             "data-slot": "date-picker",
             "data-state": if open() { "open" } else { "closed" },
             "data-disabled": data_flag((props.disabled)()),
-            ..props.attributes,
-            {props.children}
-        }
-    }
-}
-
-/// Props for [`Range`].
-#[derive(Props, Clone, PartialEq)]
-pub struct RangeProps {
-    /// Initial date range.
-    #[props(default)]
-    pub default_value: Option<DateRange>,
-    /// Disables the picker.
-    #[props(default)]
-    pub disabled: ReadSignal<bool>,
-    /// Additional HTML attributes.
-    #[props(extends = GlobalAttributes)]
-    pub attributes: Vec<Attribute>,
-    /// Child [`Input`], [`super::Trigger`], and [`super::Popover`] elements.
-    pub children: Element,
-}
-
-/// Top-level date-range picker container.
-#[component]
-pub fn Range(props: RangeProps) -> Element {
-    let (open, set_open) =
-        use_controlled(ReadSignal::new(use_signal(|| None)), false, Callback::default());
-    let start = props.default_value.map(|r| r.start).unwrap_or_default();
-    let value = use_signal(|| start);
-    let root_id = use_unique_id();
-    let trigger_id = use_unique_id();
-    let popup_id = use_unique_id();
-    use_context_provider(|| DatePickerCtx {
-        value,
-        open,
-        set_open,
-        disabled: props.disabled,
-        trigger_id,
-        popup_id,
-        on_change: Callback::default(),
-    });
-    use_outside_dismiss(root_id, move || {
-        if open() {
-            set_open.call(false);
-        }
-    });
-    use_escape_layer(open, move || {
-        if open() {
-            set_open.call(false);
-        }
-    });
-    let rid = root_id.read().clone();
-    rsx! {
-        div {
-            id: "{rid}",
-            "data-slot": "date-range-picker",
-            "data-state": if open() { "open" } else { "closed" },
             ..props.attributes,
             {props.children}
         }
@@ -184,16 +131,22 @@ pub fn YearSegment(props: YearSegmentProps) -> Element {
             aria_valuenow: "{d.year}",
             disabled: is_disabled,
             "data-slot": "date-segment-year",
-            onkeydown: move |evt: KeyboardEvent| match evt.key() {
-                Key::Named(NamedKey::ArrowUp) => {
-                    evt.prevent_default();
-                    ctx.update_date(CalendarDate::new(d.year + 1, d.month, d.day));
+            onkeydown: move |evt: KeyboardEvent| {
+                if (ctx.disabled)() {
+                    return;
                 }
-                Key::Named(NamedKey::ArrowDown) => {
-                    evt.prevent_default();
-                    ctx.update_date(CalendarDate::new((d.year - 1).max(1), d.month, d.day));
+                let cur = *ctx.value.peek();
+                match evt.key() {
+                    Key::Named(NamedKey::ArrowUp) => {
+                        evt.prevent_default();
+                        ctx.update_date(CalendarDate::new(cur.year + 1, cur.month, cur.day));
+                    }
+                    Key::Named(NamedKey::ArrowDown) => {
+                        evt.prevent_default();
+                        ctx.update_date(CalendarDate::new((cur.year - 1).max(1), cur.month, cur.day));
+                    }
+                    _ => {}
                 }
-                _ => {}
             },
             ..props.attributes,
             "{d.year:04}"
@@ -225,16 +178,30 @@ pub fn MonthSegment(props: MonthSegmentProps) -> Element {
             aria_valuenow: "{d.month}",
             disabled: is_disabled,
             "data-slot": "date-segment-month",
-            onkeydown: move |evt: KeyboardEvent| match evt.key() {
-                Key::Named(NamedKey::ArrowUp) => {
-                    evt.prevent_default();
-                    ctx.update_date(d.add_months(1));
+            onkeydown: move |evt: KeyboardEvent| {
+                if (ctx.disabled)() {
+                    return;
                 }
-                Key::Named(NamedKey::ArrowDown) => {
-                    evt.prevent_default();
-                    ctx.update_date(d.add_months(-1));
+                let cur = *ctx.value.peek();
+                match evt.key() {
+                    Key::Named(NamedKey::ArrowUp) => {
+                        evt.prevent_default();
+                        ctx.update_date(cur.add_months(1));
+                    }
+                    Key::Named(NamedKey::ArrowDown) => {
+                        evt.prevent_default();
+                        ctx.update_date(cur.add_months(-1));
+                    }
+                    Key::Named(NamedKey::Home) => {
+                        evt.prevent_default();
+                        ctx.update_date(CalendarDate::new(cur.year, 1, cur.day));
+                    }
+                    Key::Named(NamedKey::End) => {
+                        evt.prevent_default();
+                        ctx.update_date(CalendarDate::new(cur.year, 12, cur.day));
+                    }
+                    _ => {}
                 }
-                _ => {}
             },
             ..props.attributes,
             "{d.month:02}"
@@ -267,16 +234,31 @@ pub fn DaySegment(props: DaySegmentProps) -> Element {
             aria_valuenow: "{d.day}",
             disabled: is_disabled,
             "data-slot": "date-segment-day",
-            onkeydown: move |evt: KeyboardEvent| match evt.key() {
-                Key::Named(NamedKey::ArrowUp) => {
-                    evt.prevent_default();
-                    ctx.update_date(d.add_days(1));
+            onkeydown: move |evt: KeyboardEvent| {
+                if (ctx.disabled)() {
+                    return;
                 }
-                Key::Named(NamedKey::ArrowDown) => {
-                    evt.prevent_default();
-                    ctx.update_date(d.add_days(-1));
+                let cur = *ctx.value.peek();
+                let max_day = CalendarDate::days_in_month(cur.year, cur.month);
+                match evt.key() {
+                    Key::Named(NamedKey::ArrowUp) => {
+                        evt.prevent_default();
+                        ctx.update_date(cur.add_days(1));
+                    }
+                    Key::Named(NamedKey::ArrowDown) => {
+                        evt.prevent_default();
+                        ctx.update_date(cur.add_days(-1));
+                    }
+                    Key::Named(NamedKey::Home) => {
+                        evt.prevent_default();
+                        ctx.update_date(CalendarDate::new(cur.year, cur.month, 1));
+                    }
+                    Key::Named(NamedKey::End) => {
+                        evt.prevent_default();
+                        ctx.update_date(CalendarDate::new(cur.year, cur.month, max_day));
+                    }
+                    _ => {}
                 }
-                _ => {}
             },
             ..props.attributes,
             "{d.day:02}"

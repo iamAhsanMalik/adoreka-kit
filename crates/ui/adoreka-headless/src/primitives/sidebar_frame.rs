@@ -133,14 +133,19 @@ pub fn SidebarFrame(
             div {
                 "data-slot": "sidebar-frame-sections",
                 for section in sections {
-                    div {
-                        key: "{section.id}",
-                        "data-slot": "sidebar-frame-section",
-                        if let Some(sec_label) = section.label {
-                            span { "data-slot": "sidebar-frame-section-label", {sec_label} }
-                        }
-                        ul {
-                            "data-slot": "sidebar-frame-list",
+                    {
+                        let sec_label_id =
+                            section.label.as_ref().map(|_| format!("sidebar-sec-{}", section.id));
+                        rsx! {
+                            div {
+                                key: "{section.id}",
+                                "data-slot": "sidebar-frame-section",
+                                if let (Some(sec_label), Some(lbl_id)) = (section.label, sec_label_id.clone()) {
+                                    span { id: "{lbl_id}", "data-slot": "sidebar-frame-section-label", {sec_label} }
+                                }
+                                ul {
+                                    aria_labelledby: sec_label_id,
+                                    "data-slot": "sidebar-frame-list",
                             for item in section.items {
                                 {
                                     let item_id = item.id.clone();
@@ -155,6 +160,7 @@ pub fn SidebarFrame(
                                                 aria_current: item.active.then_some("page"),
                                                 "data-slot": "sidebar-frame-link",
                                                 "data-active": data_flag(item.active),
+                                                "data-disabled": data_flag(disabled),
                                                 onclick: move |_| {
                                                     if !disabled && let Some(handler) = on_navigate {
                                                         handler.call(item_id.clone());
@@ -170,6 +176,8 @@ pub fn SidebarFrame(
                                             }
                                         }
                                     }
+                                }
+                            }
                                 }
                             }
                         }

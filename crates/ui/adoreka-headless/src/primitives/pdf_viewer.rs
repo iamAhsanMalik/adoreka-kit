@@ -1,5 +1,6 @@
-//! Accessible headless PDF viewer state and toolbar primitives (zero `document::eval`).
+//! Accessible headless PDF viewer state, keyboard navigation, and embedded viewport primitives.
 
+use dioxus::prelude::keyboard_types::{Key, NamedKey};
 use dioxus::prelude::*;
 
 use crate::core::aria_bool;
@@ -49,17 +50,7 @@ impl PdfViewMode {
 
 /// Validates a PDF URL, permitting `http(s)`, `blob:`, and relative paths only.
 pub fn sanitize_pdf_url(url: &str) -> Option<String> {
-    let trimmed = url.trim();
-    if trimmed.is_empty() {
-        return None;
-    }
-    let lower = trimmed.to_ascii_lowercase();
-    let allowed = lower.starts_with("https://")
-        || lower.starts_with("http://")
-        || lower.starts_with("blob:")
-        || trimmed.starts_with('/')
-        || trimmed.starts_with("./");
-    allowed.then(|| trimmed.to_string())
+    crate::core::sanitize::sanitize_resource_url(url)
 }
 
 /// Reactive PDF viewer state returned by [`use_pdf_viewer`].
@@ -139,7 +130,7 @@ pub fn use_pdf_viewer() -> PdfViewerContext {
 /// Props for [`Root`].
 #[derive(Props, Clone, PartialEq)]
 pub struct RootProps {
-    /// Total pages in the document.
+    /// Total pages in the document (reactively synced when updated).
     #[props(default = 1)]
     pub total_pages: usize,
     /// Fit mode token.
@@ -155,21 +146,62 @@ pub struct RootProps {
     pub children: Element,
 }
 
-/// Top-level PDF viewer container.
+/// Top-level PDF viewer container with keyboard page navigation (`PageUp`/`PageDown`/`Home`/`End`).
 #[component]
 pub fn Root(props: RootProps) -> Element {
-    let page = use_signal(|| 1usize);
-    let total_pages = use_signal(|| props.total_pages.max(1));
+    let total_prop = props.total_pages.max(1);
+    let mut page = use_signal(|| 1usize);
+    let mut total_pages = use_signal(|| total_prop);
     let zoom = use_signal(|| 1.0f64);
     let rotation = use_signal(|| 0u16);
     let sidebar_open = use_signal(|| false);
-    use_context_provider(|| PdfViewerContext { page, total_pages, zoom, rotation, sidebar_open });
+
+    use_effect(use_reactive!(|(total_prop,)| {
+        if *total_pages.peek() != total_prop {
+            total_pages.set(total_prop);
+            let clamped = (*page.peek()).clamp(1, total_prop);
+            if *page.peek() != clamped {
+                page.set(clamped);
+            }
+        }
+    }));
+
+    let mut ctx = use_context_provider(|| PdfViewerContext {
+        page,
+        total_pages,
+        zoom,
+        rotation,
+        sidebar_open,
+    });
+
     rsx! {
         section {
             aria_label: "PDF document viewer",
             "data-slot": "pdf-viewer",
             "data-fit-mode": props.fit_mode.as_str(),
             "data-view-mode": props.view_mode.as_str(),
+            onkeydown: move |evt: KeyboardEvent| {
+                match evt.key() {
+                    Key::Named(NamedKey::PageDown | NamedKey::ArrowRight) => {
+                        evt.prevent_default();
+                        ctx.next_page();
+                    }
+                    Key::Named(NamedKey::PageUp | NamedKey::ArrowLeft) => {
+                        evt.prevent_default();
+                        ctx.prev_page();
+                    }
+                    Key::Named(NamedKey::Home) => {
+                        evt.prevent_default();
+                        ctx.go_to_page(1);
+                    }
+                    Key::Named(NamedKey::End) => {
+                        evt.prevent_default();
+                        let last = *ctx.total_pages.read();
+                        ctx.go_to_page(last);
+                    }
+                    _ => {}
+                }
+            },
             ..props.attributes,
             {props.children}
         }
@@ -191,14 +223,16 @@ pub struct TriggerProps {
 #[component]
 pub fn PrevPageTrigger(props: TriggerProps) -> Element {
     let mut ctx = use_pdf_viewer();
-    rsx! { button { r#type: "button", aria_label: "Previous page", "data-slot": "pdf-prev", onclick: move |_| ctx.prev_page(), ..props.attributes, {props.children} } }
+    let at_first = *ctx.page.read() <= 1;
+    rsx! { button { r#type: "button", aria_label: "Previous page", disabled: at_first, "data-slot": "pdf-prev", onclick: move |_| ctx.prev_page(), ..props.attributes, {props.children} } }
 }
 
 /// Button navigating to the next PDF page.
 #[component]
 pub fn NextPageTrigger(props: TriggerProps) -> Element {
     let mut ctx = use_pdf_viewer();
-    rsx! { button { r#type: "button", aria_label: "Next page", "data-slot": "pdf-next", onclick: move |_| ctx.next_page(), ..props.attributes, {props.children} } }
+    let at_last = *ctx.page.read() >= *ctx.total_pages.read();
+    rsx! { button { r#type: "button", aria_label: "Next page", disabled: at_last, "data-slot": "pdf-next", onclick: move |_| ctx.next_page(), ..props.attributes, {props.children} } }
 }
 
 /// Button zooming in by 25%.
@@ -236,6 +270,9 @@ pub struct ViewportProps {
     /// Document URL sanitized via [`sanitize_pdf_url`].
     #[props(default)]
     pub src: Option<String>,
+    /// Accessible title for the embedded PDF `<iframe>`.
+    #[props(default = "PDF document".to_string())]
+    pub title: String,
     /// Additional HTML attributes.
     #[props(extends = GlobalAttributes)]
     pub attributes: Vec<Attribute>,
@@ -244,7 +281,7 @@ pub struct ViewportProps {
     pub children: Element,
 }
 
-/// Accessible PDF viewport exposing page, zoom, and rotation attributes.
+/// Accessible PDF viewport rendering a sanitized embedded `<iframe>` alongside custom slots.
 #[component]
 pub fn Viewport(props: ViewportProps) -> Element {
     let ctx = use_pdf_viewer();
@@ -252,14 +289,26 @@ pub fn Viewport(props: ViewportProps) -> Element {
     let page = *ctx.page.read();
     let zoom = ctx.zoom_percent();
     let rot = *ctx.rotation.read();
+    let frame_src = safe_src.as_ref().map(|url| {
+        if url.contains('#') { url.clone() } else { format!("{url}#page={page}&zoom={zoom}") }
+    });
     rsx! {
         div {
             "data-slot": "pdf-viewport",
             "data-page": "{page}",
             "data-zoom": "{zoom}",
             "data-rotation": "{rot}",
-            "data-src": safe_src,
+            "data-src": safe_src.clone(),
+            "data-empty": aria_bool(safe_src.is_none()),
             ..props.attributes,
+            if let Some(iframe_url) = frame_src {
+                iframe {
+                    src: "{iframe_url}",
+                    title: "{props.title}",
+                    referrerpolicy: "no-referrer",
+                    "data-slot": "pdf-frame",
+                }
+            }
             {props.children}
         }
     }

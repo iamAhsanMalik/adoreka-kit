@@ -3,15 +3,20 @@
 use dioxus::prelude::keyboard_types::{Key, NamedKey};
 use dioxus::prelude::*;
 
-use crate::core::{Orientation, RovingState, data_flag, use_controlled, use_roving_state};
+use crate::core::{
+    Orientation, RovingState, aria_bool, data_flag, use_controlled, use_effect_with_cleanup,
+    use_roving_state,
+};
 
 #[derive(Clone, Copy)]
 struct TabsCtx {
     value: Memo<String>,
     set_value: Callback<String>,
-    horizontal: bool,
-    roving_loop: bool,
+    horizontal: ReadSignal<bool>,
+    roving_loop: ReadSignal<bool>,
+    disabled: ReadSignal<bool>,
     roving: RovingState,
+    panel_ids: Signal<Vec<Option<String>>>,
 }
 
 /// Props for [`Root`].
@@ -23,11 +28,14 @@ pub struct RootProps {
     #[props(default)]
     pub default_value: String,
     /// Horizontal tablist when `true`, vertical when `false`.
-    #[props(default = true)]
-    pub horizontal: bool,
+    #[props(default = ReadSignal::new(Signal::new(true)))]
+    pub horizontal: ReadSignal<bool>,
     /// Wraps arrow-key focus at ends when `true`.
-    #[props(default = true)]
-    pub roving_loop: bool,
+    #[props(default = ReadSignal::new(Signal::new(true)))]
+    pub roving_loop: ReadSignal<bool>,
+    /// Disables all tabs inside this group.
+    #[props(default)]
+    pub disabled: ReadSignal<bool>,
     /// Callback fired when the active tab changes.
     #[props(default)]
     pub on_value_change: Callback<String>,
@@ -44,21 +52,25 @@ pub fn Root(props: RootProps) -> Element {
     let (value, set_value) =
         use_controlled(props.value, props.default_value, props.on_value_change);
     let roving = use_roving_state(0);
+    let panel_ids = use_signal(Vec::new);
 
     use_context_provider(|| TabsCtx {
         value,
         set_value,
         horizontal: props.horizontal,
         roving_loop: props.roving_loop,
+        disabled: props.disabled,
         roving,
+        panel_ids,
     });
 
     let orientation =
-        if props.horizontal { Orientation::Horizontal } else { Orientation::Vertical };
+        if (props.horizontal)() { Orientation::Horizontal } else { Orientation::Vertical };
     rsx! {
         div {
             "data-slot": "tabs",
             "data-orientation": orientation.as_str(),
+            "data-disabled": aria_bool((props.disabled)()),
             ..props.attributes,
             {props.children}
         }
@@ -79,7 +91,8 @@ pub struct ListProps {
 #[component]
 pub fn List(props: ListProps) -> Element {
     let ctx = use_context::<TabsCtx>();
-    let orientation = if ctx.horizontal { Orientation::Horizontal } else { Orientation::Vertical };
+    let orientation =
+        if (ctx.horizontal)() { Orientation::Horizontal } else { Orientation::Vertical };
     rsx! {
         div {
             role: "tablist",
@@ -114,9 +127,9 @@ pub struct TabProps {
 pub fn Tab(props: TabProps) -> Element {
     let ctx = use_context::<TabsCtx>();
     let is_selected = ctx.value.read().as_str() == props.value;
-    let is_disabled = (props.disabled)();
+    let is_disabled = (ctx.disabled)() || (props.disabled)();
     let tab_id = ctx.roving.item_id(props.index);
-    let panel_id = format!("{tab_id}-panel");
+    let controlled_panel = ctx.panel_ids.read().get(props.index).cloned().flatten();
     ctx.roving.register(props.index, tab_id.clone(), is_disabled);
 
     let idx = props.index;
@@ -136,19 +149,23 @@ pub fn Tab(props: TabProps) -> Element {
             role: "tab",
             disabled: is_disabled,
             aria_selected: if is_selected { "true" } else { "false" },
-            aria_controls: "{panel_id}",
+            aria_controls: controlled_panel,
             tabindex: "{tab_index}",
             "data-slot": "tabs-tab",
             "data-state": if is_selected { "active" } else { "inactive" },
             "data-selected": data_flag(is_selected),
-            "data-disabled": data_flag(is_disabled),
+            "data-disabled": aria_bool(is_disabled),
+            onmounted: move |evt| ctx.roving.register_mounted(props.index, evt.data()),
             onfocus: move |_| ctx.roving.set_focused(props.index),
             onclick: move |_| {
+                if (ctx.disabled)() || (props.disabled)() {
+                    return;
+                }
                 ctx.roving.set_focused(props.index);
                 ctx.set_value.call(val_click.clone());
             },
             onkeydown: move |evt: KeyboardEvent| {
-                let delta = match (ctx.horizontal, evt.key()) {
+                let delta = match ((ctx.horizontal)(), evt.key()) {
                     (true, Key::Named(NamedKey::ArrowRight))
                     | (false, Key::Named(NamedKey::ArrowDown)) => 1,
                     (true, Key::Named(NamedKey::ArrowLeft))
@@ -166,7 +183,7 @@ pub fn Tab(props: TabProps) -> Element {
                     _ => return,
                 };
                 evt.prevent_default();
-                ctx.roving.focus_move(props.index, delta, ctx.roving_loop);
+                ctx.roving.focus_move(props.index, delta, (ctx.roving_loop)());
             },
             ..props.attributes,
             {props.children}
@@ -194,13 +211,35 @@ pub struct PanelProps {
 /// Content region (`role="tabpanel"`) shown when its matching [`Tab`] is active.
 #[component]
 pub fn Panel(props: PanelProps) -> Element {
-    let ctx = use_context::<TabsCtx>();
+    let mut ctx = use_context::<TabsCtx>();
     let is_selected = ctx.value.read().as_str() == props.value;
-    if !is_selected && !props.keep_mounted {
-        return rsx! {};
-    }
+    let should_render = is_selected || props.keep_mounted;
     let tab_id = ctx.roving.item_id(props.index);
     let panel_id = format!("{tab_id}-panel");
+    let idx = props.index;
+    let pid_for_reg = panel_id.clone();
+    use_effect_with_cleanup(move || {
+        let desired = should_render.then(|| pid_for_reg.clone());
+        if ctx.panel_ids.peek().get(idx).cloned().flatten() != desired {
+            let mut list = ctx.panel_ids.write();
+            if list.len() <= idx {
+                list.resize(idx + 1, None);
+            }
+            if let Some(slot) = list.get_mut(idx) {
+                *slot = desired;
+            }
+        }
+        move || {
+            if let Ok(mut list) = ctx.panel_ids.try_write()
+                && let Some(slot) = list.get_mut(idx)
+            {
+                *slot = None;
+            }
+        }
+    });
+    if !should_render {
+        return rsx! {};
+    }
 
     rsx! {
         div {

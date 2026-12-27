@@ -71,4 +71,16 @@ pub(crate) fn get_scroll_top(_id: &str) -> Option<f64> {
     None
 }
 
-pub(crate) fn schedule_timeout(_ms: u32, _on_fire: impl FnOnce() + 'static) {}
+pub(crate) struct TimeoutGuard(
+    #[expect(dead_code, reason = "keeps stub non-ZST to match wasm32 TimeoutGuard handle")] i32,
+);
+impl Drop for TimeoutGuard {
+    fn drop(&mut self) {}
+}
+
+pub(crate) fn schedule_timeout(
+    _ms: u32,
+    _on_fire: impl FnOnce() + 'static,
+) -> Option<TimeoutGuard> {
+    None
+}

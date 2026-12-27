@@ -4,7 +4,8 @@ use dioxus::prelude::*;
 use dioxus_vdom::use_drop;
 
 use crate::core::{
-    use_controlled, use_escape_layer, use_focus_trap, use_outside_scroll_lock, use_unique_id,
+    aria_bool, data_flag, merge_attributes, use_controlled, use_escape_layer, use_focus_trap,
+    use_outside_scroll_lock, use_unique_id,
 };
 
 #[derive(Clone, Copy)]
@@ -69,14 +70,16 @@ pub struct TriggerProps {
 #[component]
 pub fn Trigger(props: TriggerProps) -> Element {
     let ctx = use_context::<AlertDialogCtx>();
+    let is_open = (ctx.open)();
     let pid = ctx.popup_id.read().clone();
     rsx! {
         button {
             r#type: "button",
             aria_haspopup: "dialog",
-            aria_expanded: if (ctx.open)() { "true" } else { "false" },
+            aria_expanded: aria_bool(is_open),
             aria_controls: "{pid}",
             "data-slot": "alert-dialog-trigger",
+            "data-state": if is_open { "open" } else { "closed" },
             onclick: move |_| ctx.set_open.call(true),
             ..props.attributes,
             {props.children}
@@ -104,6 +107,7 @@ pub fn Backdrop(props: BackdropProps) -> Element {
             aria_hidden: "true",
             "data-slot": "alert-dialog-backdrop",
             "data-state": "open",
+            "data-open": data_flag(true),
             ..props.attributes,
         }
     }
@@ -139,10 +143,11 @@ pub fn Popup(props: PopupProps) -> Element {
     let did = ctx.desc_id.read().clone();
     let labelledby = (*ctx.has_title.read()).then_some(tid);
     let describedby = (*ctx.has_desc.read()).then_some(did);
+    let merged =
+        merge_attributes(vec![props.attributes, vec![Attribute::new("id", pid, None, false)]]);
 
     rsx! {
         div {
-            id: "{pid}",
             role: "alertdialog",
             aria_modal: "true",
             aria_labelledby: labelledby,
@@ -150,7 +155,8 @@ pub fn Popup(props: PopupProps) -> Element {
             tabindex: "-1",
             "data-slot": "alert-dialog-popup",
             "data-state": "open",
-            ..props.attributes,
+            "data-open": data_flag(true),
+            ..merged,
             {props.children}
         }
     }
@@ -181,8 +187,10 @@ pub fn Title(props: TitleProps) -> Element {
         }
     });
     let tid = ctx.title_id.read().clone();
+    let merged =
+        merge_attributes(vec![props.attributes, vec![Attribute::new("id", tid, None, false)]]);
     rsx! {
-        h2 { id: "{tid}", "data-slot": "alert-dialog-title", ..props.attributes, {props.children} }
+        h2 { "data-slot": "alert-dialog-title", ..merged, {props.children} }
     }
 }
 
@@ -211,8 +219,10 @@ pub fn Description(props: DescriptionProps) -> Element {
         }
     });
     let did = ctx.desc_id.read().clone();
+    let merged =
+        merge_attributes(vec![props.attributes, vec![Attribute::new("id", did, None, false)]]);
     rsx! {
-        p { id: "{did}", "data-slot": "alert-dialog-description", ..props.attributes, {props.children} }
+        p { "data-slot": "alert-dialog-description", ..merged, {props.children} }
     }
 }
 
@@ -251,9 +261,11 @@ pub struct ActionProps {
 #[component]
 pub fn Action(props: ActionProps) -> Element {
     let ctx = use_context::<AlertDialogCtx>();
+    let tab_index = if (ctx.open)() { "0" } else { "-1" };
     rsx! {
         button {
             r#type: "button",
+            tabindex: tab_index,
             "data-slot": "alert-dialog-action",
             onclick: move |evt| {
                 props.onclick.call(evt);
@@ -279,9 +291,11 @@ pub struct CloseProps {
 #[component]
 pub fn Close(props: CloseProps) -> Element {
     let ctx = use_context::<AlertDialogCtx>();
+    let tab_index = if (ctx.open)() { "0" } else { "-1" };
     rsx! {
         button {
             r#type: "button",
+            tabindex: tab_index,
             "data-slot": "alert-dialog-close",
             onclick: move |_| ctx.set_open.call(false),
             ..props.attributes,

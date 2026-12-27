@@ -29,7 +29,7 @@ pub fn ControlsHarness() -> Element {
                 }
             }
             div { "data-testid": "harness-avatar",
-                avatar::Root {
+                avatar::Root { aria_label: "Alice Lee avatar",
                     avatar::Fallback { "AL" }
                 }
             }

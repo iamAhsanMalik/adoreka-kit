@@ -61,23 +61,20 @@ pub struct PortalInProps {
 pub fn PortalIn(props: PortalInProps) -> Element {
     let portal_id = props.portal.0;
     let children = props.children.clone();
-    let mut last_portal = use_signal(|| portal_id);
-    use_effect(use_reactive!(|(portal_id, children)| {
-        let prev_id = *last_portal.peek();
-        if prev_id != portal_id {
-            if let Some(mut prev_slot) = try_use_context::<PortalCtx>()
-                .and_then(|ctx| ctx.portals.peek().get(&prev_id).copied())
-            {
-                prev_slot.set(VNode::empty());
-            }
-            last_portal.set(portal_id);
+    let ctx = try_use_context::<PortalCtx>();
+    let mut last_portal = use_hook(|| CopyValue::new(portal_id));
+
+    let prev_id = *last_portal.peek();
+    if prev_id != portal_id {
+        if let Some(mut prev_slot) = ctx.and_then(|c| c.portals.peek().get(&prev_id).copied()) {
+            prev_slot.set(VNode::empty());
         }
-        if let Some(mut slot) = try_use_context::<PortalCtx>()
-            .and_then(|ctx| ctx.portals.peek().get(&portal_id).copied())
-        {
-            slot.set(children.clone());
-        }
-    }));
+        last_portal.set(portal_id);
+    }
+    if let Some(mut slot) = ctx.and_then(|c| c.portals.peek().get(&portal_id).copied()) {
+        slot.set(children);
+    }
+
     use_drop(move || {
         let prev_id = *last_portal.peek();
         if let Some(mut slot) = try_consume_context::<PortalCtx>()
@@ -99,11 +96,10 @@ pub struct PortalOutProps {
 /// Renders the element currently sent to `portal` by a matching [`PortalIn`].
 #[component]
 pub fn PortalOut(props: PortalOutProps) -> Element {
-    let node = try_use_context::<PortalCtx>()
-        .and_then(|ctx| ctx.portals.read().get(&props.portal.0).copied())
-        .map(|slot| slot.read().clone());
-    match node {
-        Some(children) => rsx! { {children} },
+    let slot = try_use_context::<PortalCtx>()
+        .and_then(|ctx| ctx.portals.peek().get(&props.portal.0).copied());
+    match slot {
+        Some(slot) => rsx! { {slot} },
         None => rsx! {},
     }
 }

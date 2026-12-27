@@ -69,3 +69,30 @@ fn tiny_viewport_clamps_without_nan() {
     assert_approx(res.x, 8.0);
     assert_approx(res.y, 8.0);
 }
+
+#[test]
+fn flips_right_to_left_and_omits_z_index() {
+    let anchor = Rect { x: 960.0, y: 100.0, width: 40.0, height: 32.0 };
+    let popup = Rect { x: 0.0, y: 0.0, width: 120.0, height: 60.0 };
+    let vp = Rect { x: 0.0, y: 0.0, width: 1024.0, height: 768.0 };
+    let opts = FloatingOptions { side: ContentSide::Right, ..FloatingOptions::default() };
+    let p = compute_floating_position(anchor, popup, vp, opts);
+    assert_eq!(p.side, ContentSide::Left);
+    assert!(!p.style.contains("z-index"));
+}
+
+#[test]
+fn respects_flip_false_and_shift_false() {
+    let anchor = Rect { x: 10.0, y: 740.0, width: 80.0, height: 24.0 };
+    let popup = Rect { x: 0.0, y: 0.0, width: 200.0, height: 120.0 };
+    let vp = Rect { x: 0.0, y: 0.0, width: 1024.0, height: 768.0 };
+    let opts = FloatingOptions {
+        side: ContentSide::Bottom,
+        flip: false,
+        shift: false,
+        ..FloatingOptions::default()
+    };
+    let p = compute_floating_position(anchor, popup, vp, opts);
+    assert_eq!(p.side, ContentSide::Bottom);
+    assert!(p.y > 740.0);
+}

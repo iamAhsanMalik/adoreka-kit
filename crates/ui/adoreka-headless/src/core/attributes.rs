@@ -67,7 +67,8 @@ impl ContentAlign {
 /// Merges multiple attribute vectors deterministically.
 ///
 /// Later lists win for matching `(name, namespace)` pairs; `class` values are concatenated
-/// with a single space and preserve volatility if any source entry was volatile.
+/// with a single space, `style` values are concatenated with `; `, and volatility is preserved
+/// if any source entry was volatile.
 pub fn merge_attributes(mut lists: Vec<Vec<Attribute>>) -> Vec<Attribute> {
     let mut merged = Vec::new();
     for list in &mut lists {
@@ -90,14 +91,18 @@ pub fn merge_attributes(mut lists: Vec<Vec<Attribute>>) -> Vec<Attribute> {
 
 fn insert_or_merge_attr(by_namespace: &mut Vec<Attribute>, attr: Attribute) {
     if let Some(existing) = by_namespace.iter_mut().find(|a| a.namespace == attr.namespace) {
-        if attr.name == "class" {
+        if attr.name == "class" || attr.name == "style" {
             let was_volatile = existing.volatile;
             *existing = match (&existing.value, &attr.value) {
                 (Text(a), Text(b)) => Attribute {
                     name: attr.name,
                     namespace: attr.namespace,
                     volatile: was_volatile || attr.volatile,
-                    value: Text(join_class(a, b)),
+                    value: Text(if attr.name == "class" {
+                        join_class(a, b)
+                    } else {
+                        join_style(a, b)
+                    }),
                 },
                 _ => attr,
             };
@@ -112,4 +117,33 @@ fn insert_or_merge_attr(by_namespace: &mut Vec<Attribute>, attr: Attribute) {
 fn join_class(a: &str, b: &str) -> String {
     let (a, b) = (a.trim(), b.trim());
     if !a.is_empty() && !b.is_empty() { format!("{a} {b}") } else { format!("{a}{b}") }
+}
+
+fn join_style(a: &str, b: &str) -> String {
+    let (a, b) = (a.trim(), b.trim());
+    match (a.is_empty(), b.is_empty()) {
+        (true, true) => String::new(),
+        (false, true) => a.to_owned(),
+        (true, false) => b.to_owned(),
+        (false, false) => {
+            if a.ends_with(';') {
+                format!("{a} {b}")
+            } else {
+                format!("{a}; {b}")
+            }
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn join_style_handles_semicolons_and_empty_sides() {
+        assert_eq!(join_style("color: red", "background: blue"), "color: red; background: blue");
+        assert_eq!(join_style("color: red;", "background: blue"), "color: red; background: blue");
+        assert_eq!(join_style("", "margin: 0"), "margin: 0");
+        assert_eq!(join_style("margin: 0", "   "), "margin: 0");
+    }
 }

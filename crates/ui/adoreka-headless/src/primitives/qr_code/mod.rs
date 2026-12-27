@@ -1,7 +1,10 @@
 //! Pure-Rust QR/Barcode matrix helpers and accessible RSX primitives.
 
+mod code128;
 mod components;
 mod matrix;
+mod qr_encode;
+mod qr_tables;
 
 pub use components::{
     Actions, ActionsProps, Barcode, BarcodeProps, Caption, CaptionProps, Frame, FrameProps,

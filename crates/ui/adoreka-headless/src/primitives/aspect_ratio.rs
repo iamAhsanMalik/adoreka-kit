@@ -2,6 +2,8 @@
 
 use dioxus::prelude::*;
 
+use crate::core::merge_attributes;
+
 /// Props for [`Root`].
 #[derive(Props, Clone, PartialEq)]
 pub struct RootProps {
@@ -19,11 +21,19 @@ pub struct RootProps {
 #[component]
 pub fn Root(props: RootProps) -> Element {
     let safe_ratio = if props.ratio.is_finite() && props.ratio > 0.0 { props.ratio } else { 1.0 };
+    let merged = merge_attributes(vec![
+        vec![Attribute::new(
+            "style",
+            format!("position: relative; width: 100%; aspect-ratio: {safe_ratio};"),
+            None,
+            false,
+        )],
+        props.attributes,
+    ]);
     rsx! {
         div {
             "data-slot": "aspect-ratio",
-            style: "position: relative; width: 100%; aspect-ratio: {safe_ratio};",
-            ..props.attributes,
+            ..merged,
             {props.children}
         }
     }

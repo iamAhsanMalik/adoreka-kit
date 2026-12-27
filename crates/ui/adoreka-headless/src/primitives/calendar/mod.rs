@@ -3,10 +3,12 @@
 mod components;
 mod context;
 mod date;
+mod day;
 
 pub use components::{
-    Day, DayProps, Grid, GridProps, Header, HeaderProps, MonthTitle, MonthTitleProps, Navigation,
-    NavigationProps, NextMonthButton, NextMonthButtonProps, PreviousMonthButton,
-    PreviousMonthButtonProps, Range, RangeProps, Root, RootProps,
+    Grid, GridProps, Header, HeaderProps, MonthTitle, MonthTitleProps, Navigation, NavigationProps,
+    NextMonthButton, NextMonthButtonProps, PreviousMonthButton, PreviousMonthButtonProps, Range,
+    RangeProps, Root, RootProps,
 };
 pub use date::{CalendarDate, DateRange};
+pub use day::{Day, DayProps};

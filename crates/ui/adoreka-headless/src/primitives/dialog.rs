@@ -4,15 +4,15 @@ use dioxus::prelude::*;
 use dioxus_vdom::use_drop;
 
 use crate::core::{
-    data_flag, use_controlled, use_escape_layer, use_focus_trap, use_outside_dismiss,
-    use_outside_scroll_lock, use_unique_id,
+    aria_bool, data_flag, merge_attributes, use_controlled, use_escape_layer, use_focus_trap,
+    use_outside_dismiss_when, use_outside_scroll_lock, use_unique_id,
 };
 
 #[derive(Clone, Copy)]
 struct DialogCtx {
     open: Memo<bool>,
     set_open: Callback<bool>,
-    is_modal: bool,
+    is_modal: Signal<bool>,
     popup_id: Signal<String>,
     title_id: Signal<String>,
     desc_id: Signal<String>,
@@ -47,11 +47,18 @@ pub fn Root(props: RootProps) -> Element {
     let desc_id = use_unique_id();
     let has_title = use_signal(|| false);
     let has_desc = use_signal(|| false);
+    let is_modal_prop = props.is_modal;
+    let mut is_modal = use_signal(|| is_modal_prop);
+    use_effect(use_reactive!(|(is_modal_prop,)| {
+        if *is_modal.peek() != is_modal_prop {
+            is_modal.set(is_modal_prop);
+        }
+    }));
 
     use_context_provider(|| DialogCtx {
         open,
         set_open,
-        is_modal: props.is_modal,
+        is_modal,
         popup_id,
         title_id,
         desc_id,
@@ -83,7 +90,7 @@ pub fn Trigger(props: TriggerProps) -> Element {
         button {
             r#type: "button",
             aria_haspopup: "dialog",
-            aria_expanded: if is_open { "true" } else { "false" },
+            aria_expanded: aria_bool(is_open),
             aria_controls: "{pid}",
             "data-slot": "dialog-trigger",
             "data-state": if is_open { "open" } else { "closed" },
@@ -135,7 +142,7 @@ pub struct PopupProps {
 pub fn Popup(props: PopupProps) -> Element {
     let ctx = use_context::<DialogCtx>();
     let is_open = (ctx.open)();
-    let modal_open = use_memo(move || ctx.is_modal && (ctx.open)());
+    let modal_open = use_memo(move || *ctx.is_modal.read() && (ctx.open)());
 
     use_focus_trap(ctx.popup_id, modal_open);
     use_outside_scroll_lock(ctx.popup_id, modal_open);
@@ -144,7 +151,7 @@ pub fn Popup(props: PopupProps) -> Element {
             ctx.set_open.call(false);
         }
     });
-    use_outside_dismiss(ctx.popup_id, move || {
+    use_outside_dismiss_when(ctx.popup_id, ctx.open, move || {
         if (ctx.open)() {
             ctx.set_open.call(false);
         }
@@ -158,19 +165,21 @@ pub fn Popup(props: PopupProps) -> Element {
     let did = ctx.desc_id.read().clone();
     let labelledby = (*ctx.has_title.read()).then_some(tid);
     let describedby = (*ctx.has_desc.read()).then_some(did);
+    let is_modal = *ctx.is_modal.read();
+    let merged =
+        merge_attributes(vec![props.attributes, vec![Attribute::new("id", pid, None, false)]]);
 
     rsx! {
         div {
-            id: "{pid}",
             role: "dialog",
-            aria_modal: if ctx.is_modal { "true" } else { "false" },
+            aria_modal: aria_bool(is_modal),
             aria_labelledby: labelledby,
             aria_describedby: describedby,
             tabindex: "-1",
             "data-slot": "dialog-popup",
             "data-state": "open",
-            "data-open": "",
-            ..props.attributes,
+            "data-open": data_flag(true),
+            ..merged,
             {props.children}
         }
     }
@@ -201,11 +210,12 @@ pub fn Title(props: TitleProps) -> Element {
         }
     });
     let tid = ctx.title_id.read().clone();
+    let merged =
+        merge_attributes(vec![props.attributes, vec![Attribute::new("id", tid, None, false)]]);
     rsx! {
         h2 {
-            id: "{tid}",
             "data-slot": "dialog-title",
-            ..props.attributes,
+            ..merged,
             {props.children}
         }
     }
@@ -236,11 +246,12 @@ pub fn Description(props: DescriptionProps) -> Element {
         }
     });
     let did = ctx.desc_id.read().clone();
+    let merged =
+        merge_attributes(vec![props.attributes, vec![Attribute::new("id", did, None, false)]]);
     rsx! {
         p {
-            id: "{did}",
             "data-slot": "dialog-description",
-            ..props.attributes,
+            ..merged,
             {props.children}
         }
     }

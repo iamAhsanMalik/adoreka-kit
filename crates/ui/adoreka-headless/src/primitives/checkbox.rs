@@ -2,6 +2,7 @@
 
 use std::rc::Rc;
 
+use dioxus::prelude::keyboard_types::{Key, NamedKey};
 use dioxus::prelude::*;
 
 use crate::core::{data_flag, dom, use_controlled, use_unique_id};
@@ -41,6 +42,7 @@ impl CheckboxState {
 #[derive(Clone, Copy)]
 struct CheckboxCtx {
     state: Memo<CheckboxState>,
+    disabled: ReadSignal<bool>,
 }
 
 /// Props for [`Root`].
@@ -81,7 +83,7 @@ pub fn Root(props: RootProps) -> Element {
     let input_id = use_unique_id();
     let mut btn_ref: Signal<Option<Rc<MountedData>>> = use_signal(|| None);
 
-    use_context_provider(|| CheckboxCtx { state });
+    use_context_provider(|| CheckboxCtx { state, disabled: props.disabled });
 
     use_effect(move || {
         let cur = state();
@@ -110,6 +112,11 @@ pub fn Root(props: RootProps) -> Element {
             aria_required: if (props.required)() { "true" } else { "false" },
             disabled: is_disabled,
             onmounted: move |evt| btn_ref.set(Some(evt.data())),
+            onkeydown: move |evt: KeyboardEvent| {
+                if evt.key() == Key::Named(NamedKey::Enter) {
+                    evt.prevent_default();
+                }
+            },
             onclick: move |_| {
                 let next = match state() {
                     CheckboxState::Checked => CheckboxState::Unchecked,
@@ -130,11 +137,12 @@ pub fn Root(props: RootProps) -> Element {
             r#type: "checkbox",
             tabindex: "-1",
             aria_hidden: "true",
-            hidden: true,
             name: props.name,
             value: "{field_value}",
             disabled: is_disabled,
+            required: (props.required)(),
             checked: cur == CheckboxState::Checked,
+            style: "transform: translateX(-100%); position: absolute; pointer-events: none; opacity: 0; margin: 0; width: 0; height: 0;",
         }
     }
 }
@@ -154,16 +162,17 @@ pub struct IndicatorProps {
 pub fn Indicator(props: IndicatorProps) -> Element {
     let ctx = use_context::<CheckboxCtx>();
     let cur = (ctx.state)();
-    if cur == CheckboxState::Unchecked {
-        return rsx! {};
-    }
+    let is_disabled = (ctx.disabled)();
     rsx! {
         span {
             "data-slot": "checkbox-indicator",
             "data-state": cur.as_state(),
+            "data-disabled": data_flag(is_disabled),
             aria_hidden: "true",
             ..props.attributes,
-            {props.children}
+            if cur != CheckboxState::Unchecked {
+                {props.children}
+            }
         }
     }
 }

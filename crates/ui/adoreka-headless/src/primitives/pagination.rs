@@ -133,7 +133,8 @@ pub fn Link(props: LinkProps) -> Element {
     if let Some(href) = props.href {
         rsx! {
             a {
-                href: "{href}",
+                href: (!props.disabled).then_some(href),
+                tabindex: props.disabled.then_some("-1"),
                 aria_current: props.active.then_some("page"),
                 aria_disabled: props.disabled.then_some("true"),
                 "data-slot": "pagination-link",
@@ -195,6 +196,7 @@ pub fn Previous(props: NavButtonProps) -> Element {
             disabled: props.disabled,
             aria_label: "Go to previous page",
             "data-slot": "pagination-previous",
+            "data-disabled": data_flag(props.disabled),
             onclick: move |_| {
                 if !props.disabled {
                     props.on_select.call(());
@@ -215,6 +217,7 @@ pub fn Next(props: NavButtonProps) -> Element {
             disabled: props.disabled,
             aria_label: "Go to next page",
             "data-slot": "pagination-next",
+            "data-disabled": data_flag(props.disabled),
             onclick: move |_| {
                 if !props.disabled {
                     props.on_select.call(());

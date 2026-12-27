@@ -1,6 +1,8 @@
-//! Accessible chat message scroller primitives (`role="log"`, jump-to-bottom control).
+//! Accessible chat message scroller primitives (`role="log"`, scroll tracking, jump-to-bottom).
 
 use dioxus::prelude::*;
+
+use crate::core::{aria_bool, merge_attributes, use_unique_id};
 
 /// Returns `true` when scroll position is within `threshold` pixels of the bottom edge.
 pub fn is_at_bottom(
@@ -13,9 +15,34 @@ pub fn is_at_bottom(
     remaining <= threshold.max(0.0)
 }
 
+#[cfg(target_arch = "wasm32")]
+fn read_scroll_metrics(id: &str) -> Option<(f64, f64, f64)> {
+    let el = web_sys::window()?.document()?.get_element_by_id(id)?;
+    Some((f64::from(el.scroll_top()), f64::from(el.client_height()), f64::from(el.scroll_height())))
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn read_scroll_metrics(_id: &str) -> Option<(f64, f64, f64)> {
+    None
+}
+
+#[cfg(target_arch = "wasm32")]
+fn scroll_element_to_bottom(id: &str) {
+    if let Some(el) =
+        web_sys::window().and_then(|w| w.document()).and_then(|d| d.get_element_by_id(id))
+    {
+        el.set_scroll_top(el.scroll_height());
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn scroll_element_to_bottom(_id: &str) {}
+
 #[derive(Clone, Copy)]
 struct ScrollerCtx {
     at_bottom: Signal<bool>,
+    viewport_id: Signal<String>,
+    threshold: f64,
 }
 
 /// Props for [`Root`].
@@ -24,6 +51,9 @@ pub struct RootProps {
     /// Initial stick-to-bottom state.
     #[props(default = true)]
     pub default_at_bottom: bool,
+    /// Distance in pixels from the bottom edge still considered "at bottom".
+    #[props(default = 24.0)]
+    pub threshold: f64,
     /// Additional HTML attributes.
     #[props(extends = GlobalAttributes)]
     pub attributes: Vec<Attribute>,
@@ -35,11 +65,13 @@ pub struct RootProps {
 #[component]
 pub fn Root(props: RootProps) -> Element {
     let at_bottom = use_signal(|| props.default_at_bottom);
-    use_context_provider(|| ScrollerCtx { at_bottom });
+    let viewport_id = use_unique_id();
+    let threshold = if props.threshold.is_finite() { props.threshold.max(0.0) } else { 24.0 };
+    use_context_provider(|| ScrollerCtx { at_bottom, viewport_id, threshold });
     rsx! {
         div {
             "data-slot": "message-scroller",
-            "data-at-bottom": if *at_bottom.read() { "true" } else { "false" },
+            "data-at-bottom": aria_bool(*at_bottom.read()),
             ..props.attributes,
             {props.children}
         }
@@ -56,14 +88,29 @@ pub struct ViewportProps {
     pub children: Element,
 }
 
-/// Scrollable viewport container.
+/// Scrollable viewport container tracking `at_bottom` state on scroll events.
 #[component]
 pub fn Viewport(props: ViewportProps) -> Element {
+    let mut ctx = use_context::<ScrollerCtx>();
+    let vid = ctx.viewport_id.read().clone();
+    let merged = merge_attributes(vec![
+        vec![Attribute::new("style", "overflow-y: auto;", None, false)],
+        props.attributes,
+    ]);
     rsx! {
         div {
+            id: "{vid}",
             "data-slot": "message-scroller-viewport",
-            style: "overflow-y: auto;",
-            ..props.attributes,
+            onscroll: move |_| {
+                let id = ctx.viewport_id.peek().clone();
+                if let Some((top, client_h, scroll_h)) = read_scroll_metrics(&id) {
+                    let bottom = is_at_bottom(top, client_h, scroll_h, ctx.threshold);
+                    if *ctx.at_bottom.peek() != bottom {
+                        ctx.at_bottom.set(bottom);
+                    }
+                }
+            },
+            ..merged,
             {props.children}
         }
     }
@@ -115,16 +162,20 @@ pub struct JumpToBottomProps {
     pub children: Element,
 }
 
-/// Button jumping back to the bottom of the message log.
+/// Button scrolling the [`Viewport`] back to the bottom of the message log.
 #[component]
 pub fn JumpToBottom(props: JumpToBottomProps) -> Element {
     let mut ctx = use_context::<ScrollerCtx>();
+    let show = !*ctx.at_bottom.read();
     rsx! {
         button {
             r#type: "button",
             aria_label: "{props.aria_label}",
             "data-slot": "message-scroller-jump",
+            "data-visible": aria_bool(show),
             onclick: move |_| {
+                let id = ctx.viewport_id.peek().clone();
+                scroll_element_to_bottom(&id);
                 ctx.at_bottom.set(true);
                 props.on_jump.call(());
             },
