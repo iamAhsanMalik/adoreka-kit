@@ -29,8 +29,8 @@ pub mod world_map;
 pub use data::{
     Candle, CandleStyle, CategoricalSeries, CategoricalSeriesRef, ChartData, ChartKind,
     ChartSeries, ColumnarError, CurveKind, DEFAULT_PALETTE, DataPoint, DownsampleMode, LabelSlice,
-    NumericSeries, NumericSeriesRef, RendererMode, TooltipIndicator, TooltipMode, YAxisSide,
-    format_number,
+    NumericSeries, NumericSeriesRef, RendererMode, SeriesKind, TooltipIndicator, TooltipMode,
+    YAxisSide, format_number,
 };
 pub use math::{
     BollingerBands, WaterfallStep, WaterfallStepKind, bollinger_bands, build_area_band_path,

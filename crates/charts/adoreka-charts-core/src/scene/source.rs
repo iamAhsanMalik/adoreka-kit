@@ -9,7 +9,7 @@ use crate::data::ChartKind;
 #[cfg(any(feature = "cartesian", feature = "candlestick"))]
 use crate::data::DownsampleMode;
 #[cfg(any(feature = "cartesian", feature = "polar"))]
-use crate::data::{DEFAULT_PALETTE, DataPoint, NumericSeriesRef, YAxisSide};
+use crate::data::{DEFAULT_PALETTE, DataPoint, NumericSeriesRef, SeriesKind, YAxisSide};
 #[cfg(any(feature = "cartesian", feature = "polar"))]
 use crate::math::lttb_downsample_by;
 
@@ -86,6 +86,8 @@ pub(crate) struct VisibleSeries<'a> {
     pub source: SeriesSource<'a>,
     #[cfg(feature = "cartesian")]
     pub y_axis: YAxisSide,
+    #[cfg(feature = "cartesian")]
+    pub kind: Option<SeriesKind>,
 }
 
 #[cfg(any(feature = "cartesian", feature = "polar"))]
@@ -129,11 +131,14 @@ pub(super) fn hit_mode_for_kind(kind: ChartKind) -> HitMode {
 }
 
 #[cfg(any(feature = "cartesian", feature = "polar"))]
+// Internal factory packing the unified series metadata fields for Cartesian/polar builders.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn make_visible<'a>(
     idx: usize,
     name: &str,
     color: Option<&str>,
     y_axis: YAxisSide,
+    kind: Option<SeriesKind>,
     source: SeriesSource<'a>,
     palette: &[String],
     lttb_cap: Option<usize>,
@@ -147,13 +152,15 @@ pub(super) fn make_visible<'a>(
         None => source,
     };
     #[cfg(not(feature = "cartesian"))]
-    let _ = y_axis;
+    let _ = (y_axis, kind);
     VisibleSeries {
         name: Arc::from(name),
         color: color_arc,
         source,
         #[cfg(feature = "cartesian")]
         y_axis,
+        #[cfg(feature = "cartesian")]
+        kind,
     }
 }
 

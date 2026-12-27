@@ -7,6 +7,7 @@ mod types;
 use std::collections::HashMap;
 use std::rc::Rc;
 
+use adoreka_charts_core::RendererMode;
 use adoreka_charts_core::world_map::{
     ChoroplethScale, CountryInfo, CountryLabelConfig, MapCamera, MapMarker, MapProjection,
     MapRegion, MapRoute, MapTheme, PinnedCountryCallout, ProjectedWorldScene,
@@ -29,6 +30,8 @@ pub struct WorldMapContext {
     pub surface_id: ReadSignal<String>,
     /// Active map projection (`MapProjection::Globe` or `MapProjection::Flat`).
     pub projection: Signal<MapProjection>,
+    /// Requested rendering backend (`RendererMode::Svg` default; `Canvas` on `wasm32`).
+    pub renderer: ReadSignal<RendererMode>,
     /// Active visual color theme (`MapTheme::AppleDark`, `AppleLight`, `Political`, `Atlas`, `Monochrome`).
     pub theme: Signal<MapTheme>,
     /// Active camera longitude, latitude, and zoom level.
@@ -94,6 +97,25 @@ pub struct WorldMapContext {
 }
 
 impl WorldMapContext {
+    /// Returns the DOM ID for the optional HTML5 `<canvas>` backing element.
+    pub fn canvas_element_id(&self) -> String {
+        format!("dx-map-canvas-{}", self.surface_id.read())
+    }
+
+    /// Resolves the active `WorldMap` renderer (`"canvas"` on `wasm32` when
+    /// `RendererMode::Canvas` is requested; `"svg"` everywhere else including SSR/Blitz).
+    pub fn active_renderer(&self) -> &'static str {
+        #[cfg(target_arch = "wasm32")]
+        {
+            if *self.renderer.read() == RendererMode::Canvas { "canvas" } else { "svg" }
+        }
+        #[cfg(not(target_arch = "wasm32"))]
+        {
+            let _ = &self.renderer;
+            "svg"
+        }
+    }
+
     /// Updates `camera` and notifies `on_camera_change`.
     pub fn set_camera(&mut self, cam: MapCamera) {
         self.camera.set(cam);

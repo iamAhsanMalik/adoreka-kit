@@ -4,6 +4,7 @@
 //! helpers, and `use_chart()` hook.
 
 mod actions;
+mod brush_math;
 mod types;
 
 use std::collections::BTreeSet;

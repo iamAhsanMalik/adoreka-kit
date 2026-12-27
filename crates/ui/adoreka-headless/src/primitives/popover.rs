@@ -4,7 +4,8 @@ use dioxus::prelude::*;
 use dioxus_vdom::use_drop;
 
 use crate::core::{
-    ContentAlign, ContentSide, use_controlled, use_escape_layer, use_outside_dismiss, use_unique_id,
+    ContentAlign, ContentSide, FloatingOptions, use_controlled, use_escape_layer, use_floating,
+    use_outside_dismiss, use_unique_id,
 };
 
 #[derive(Clone, Copy)]
@@ -12,6 +13,7 @@ struct PopoverCtx {
     open: Memo<bool>,
     set_open: Callback<bool>,
     root_id: Signal<String>,
+    trigger_id: Signal<String>,
     popup_id: Signal<String>,
     title_id: Signal<String>,
     desc_id: Signal<String>,
@@ -42,6 +44,7 @@ pub struct RootProps {
 pub fn Root(props: RootProps) -> Element {
     let (open, set_open) = use_controlled(props.open, props.default_open, props.on_open_change);
     let root_id = use_unique_id();
+    let trigger_id = use_unique_id();
     let popup_id = use_unique_id();
     let title_id = use_unique_id();
     let desc_id = use_unique_id();
@@ -52,6 +55,7 @@ pub fn Root(props: RootProps) -> Element {
         open,
         set_open,
         root_id,
+        trigger_id,
         popup_id,
         title_id,
         desc_id,
@@ -87,10 +91,12 @@ pub struct TriggerProps {
 pub fn Trigger(props: TriggerProps) -> Element {
     let ctx = use_context::<PopoverCtx>();
     let is_open = (ctx.open)();
+    let tid = ctx.trigger_id.read().clone();
     let pid = ctx.popup_id.read().clone();
 
     rsx! {
         button {
+            id: "{tid}",
             r#type: "button",
             aria_haspopup: "dialog",
             aria_expanded: if is_open { "true" } else { "false" },
@@ -113,6 +119,12 @@ pub struct PopupProps {
     /// Alignment along the trigger axis.
     #[props(default)]
     pub align: ContentAlign,
+    /// Offset gap between trigger and popup in pixels.
+    #[props(default = 6.0)]
+    pub side_offset: f64,
+    /// Automatically flip/shift within the viewport using `use_floating` on `wasm32`.
+    #[props(default = true)]
+    pub auto_position: bool,
     /// Additional HTML attributes.
     #[props(extends = GlobalAttributes)]
     pub attributes: Vec<Attribute>,
@@ -124,6 +136,17 @@ pub struct PopupProps {
 #[component]
 pub fn Popup(props: PopupProps) -> Element {
     let ctx = use_context::<PopoverCtx>();
+    let floating = use_floating(
+        ctx.open,
+        ctx.trigger_id,
+        ctx.popup_id,
+        FloatingOptions {
+            side: props.side,
+            align: props.align,
+            side_offset: props.side_offset,
+            ..FloatingOptions::default()
+        },
+    );
     use_escape_layer(ctx.open, move || {
         if (ctx.open)() {
             ctx.set_open.call(false);
@@ -143,6 +166,11 @@ pub fn Popup(props: PopupProps) -> Element {
     let did = ctx.desc_id.read().clone();
     let labelledby = (*ctx.has_title.read()).then_some(tid);
     let describedby = (*ctx.has_desc.read()).then_some(did);
+    let placement = if props.auto_position { floating.read().clone() } else { None };
+    let (side_attr, align_attr, style_attr) = match placement {
+        Some(pos) => (pos.side.as_str(), pos.align.as_str(), Some(pos.style)),
+        None => (props.side.as_str(), props.align.as_str(), None),
+    };
 
     rsx! {
         div {
@@ -152,8 +180,9 @@ pub fn Popup(props: PopupProps) -> Element {
             aria_describedby: describedby,
             "data-slot": "popover-popup",
             "data-state": "open",
-            "data-side": props.side.as_str(),
-            "data-align": props.align.as_str(),
+            "data-side": side_attr,
+            "data-align": align_attr,
+            style: style_attr,
             ..props.attributes,
             {props.children}
         }
