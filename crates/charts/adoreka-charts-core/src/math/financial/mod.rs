@@ -4,6 +4,7 @@
 //! `±Infinity`), `period == 0`, and extreme finite magnitudes (e.g. `±1e308`) never panic
 //! or overflow intermediate sums.
 
+mod rolling;
 #[cfg(test)]
 mod tests;
 mod waterfall;
@@ -13,6 +14,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::data::{Candle, ChartSeries, DataPoint};
 
+pub use rolling::{bollinger_bands, sma};
 pub use waterfall::{WaterfallStep, WaterfallStepKind, compute_waterfall_steps};
 
 /// Upper, middle (SMA), and lower Bollinger Band values aligned 1:1 with the input slice.
@@ -126,26 +128,6 @@ pub fn heikin_ashi(candles: &[Candle]) -> Vec<Candle> {
     out
 }
 
-/// Simple Moving Average (SMA) aligned 1:1 with `values`.
-///
-/// Indices `0..period - 1` (and any window containing a non-finite value) yield `f64::NAN`.
-/// Returns all `f64::NAN` when `period == 0`.
-#[must_use]
-pub fn sma(values: &[f64], period: usize) -> Vec<f64> {
-    let n = values.len();
-    let mut out = vec![f64::NAN; n];
-    if period == 0 || period > n {
-        return out;
-    }
-    for i in (period - 1)..n {
-        let start = i + 1 - period;
-        if let Some(m) = window_mean_safe(&values[start..=i]) {
-            out[i] = m;
-        }
-    }
-    out
-}
-
 /// Exponential Moving Average (EMA) aligned 1:1 with `values`.
 ///
 /// Uses smoothing factor `alpha = 2 / (period + 1)` seeded with the first contiguous
@@ -187,50 +169,6 @@ pub fn ema(values: &[f64], period: usize) -> Vec<f64> {
         }
     }
     out
-}
-
-/// Bollinger Bands (middle SMA ± `std_dev_mult` × population standard deviation) aligned 1:1
-/// with `values`.
-///
-/// Returns all `f64::NAN` when `period == 0`, `std_dev_mult` is non-finite, or `std_dev_mult < 0.0`.
-#[must_use]
-pub fn bollinger_bands(values: &[f64], period: usize, std_dev_mult: f64) -> BollingerBands {
-    let n = values.len();
-    let mut upper = vec![f64::NAN; n];
-    let mut middle = vec![f64::NAN; n];
-    let mut lower = vec![f64::NAN; n];
-
-    if period == 0 || period > n || !std_dev_mult.is_finite() || std_dev_mult < 0.0 {
-        return BollingerBands { upper, middle, lower };
-    }
-
-    for i in (period - 1)..n {
-        let start = i + 1 - period;
-        let window = &values[start..=i];
-        if let Some(mean) = window_mean_safe(window) {
-            let sd = window_std_dev_safe(window, mean);
-            let offset = sd * std_dev_mult;
-            let hi = mean + offset;
-            let lo = mean - offset;
-            middle[i] = mean;
-            upper[i] = if hi.is_finite() {
-                hi
-            } else if offset > 0.0 {
-                f64::MAX
-            } else {
-                mean
-            };
-            lower[i] = if lo.is_finite() {
-                lo
-            } else if offset > 0.0 {
-                f64::MIN
-            } else {
-                mean
-            };
-        }
-    }
-
-    BollingerBands { upper, middle, lower }
 }
 
 /// Builds a [`ChartSeries`] overlay computing the `period`-bar SMA of candle `close` prices.

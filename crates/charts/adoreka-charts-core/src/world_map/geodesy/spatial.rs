@@ -1,9 +1,50 @@
 //! Ray-casting point-in-polygon detection and nearest-country lookup over bundled
 //! Natural Earth 1:110m country boundaries.
 
+use std::sync::OnceLock;
+
 use crate::world_map::COUNTRIES;
 
 use super::{distance_km, wrap_dlon};
+
+/// Cached unit-sphere vertex entry used for fast open-water nearest-country search.
+struct SphereVertex {
+    name: &'static str,
+    lon: f64,
+    lat: f64,
+    ux: f64,
+    uy: f64,
+    uz: f64,
+}
+
+static UNIT_SPHERE_VERTICES: OnceLock<Vec<SphereVertex>> = OnceLock::new();
+
+fn unit_sphere_vertices() -> &'static [SphereVertex] {
+    UNIT_SPHERE_VERTICES.get_or_init(|| {
+        let mut verts = Vec::new();
+        let mut push_vert = |name: &'static str, lon: f64, lat: f64| {
+            let (sin_lat, cos_lat) = lat.clamp(-90.0, 90.0).to_radians().sin_cos();
+            let (sin_lon, cos_lon) = lon.to_radians().sin_cos();
+            verts.push(SphereVertex {
+                name,
+                lon,
+                lat,
+                ux: cos_lat * cos_lon,
+                uy: cos_lat * sin_lon,
+                uz: sin_lat,
+            });
+        };
+        for c in COUNTRIES {
+            push_vert(c.name, c.centroid_lon, c.centroid_lat);
+            for ring in c.rings {
+                for &(vlon, vlat) in *ring {
+                    push_vert(c.name, f64::from(vlon), f64::from(vlat));
+                }
+            }
+        }
+        verts
+    })
+}
 
 /// Northward ray-casting point-in-polygon test in longitude-wrapped coordinates relative to
 /// `lon`. Returning the matched ring's bounding-box area allows enclaves (e.g. Lesotho inside
@@ -167,21 +208,10 @@ pub fn nearest_country(lon: f64, lat: f64) -> Option<(&'static str, f64)> {
     let uz = sin_lat;
 
     let mut best: Option<(&'static str, f64, f64, f64)> = None;
-    for c in COUNTRIES {
-        let mut consider = |vlon: f64, vlat: f64| {
-            let (vsin_lat, vcos_lat) = vlat.clamp(-90.0, 90.0).to_radians().sin_cos();
-            let (vsin_lon, vcos_lon) = vlon.to_radians().sin_cos();
-            let dot = ux * (vcos_lat * vcos_lon) + uy * (vcos_lat * vsin_lon) + uz * vsin_lat;
-            if dot.is_finite() && best.is_none_or(|(_, best_dot, _, _)| dot > best_dot) {
-                best = Some((c.name, dot, vlon, vlat));
-            }
-        };
-
-        consider(c.centroid_lon, c.centroid_lat);
-        for ring in c.rings {
-            for &(vlon, vlat) in *ring {
-                consider(f64::from(vlon), f64::from(vlat));
-            }
+    for v in unit_sphere_vertices() {
+        let dot = ux * v.ux + uy * v.uy + uz * v.uz;
+        if dot.is_finite() && best.is_none_or(|(_, best_dot, _, _)| dot > best_dot) {
+            best = Some((v.name, dot, v.lon, v.lat));
         }
     }
 
