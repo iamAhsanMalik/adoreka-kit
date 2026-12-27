@@ -11,7 +11,7 @@ documentation = "https://docs.rs/adoreka-charts"
 readme = "../../../README.md"
 keywords = ["dioxus", "charts", "data-visualization", "world-map", "wasm"]
 categories = ["gui", "visualization", "wasm", "web-programming"]
-include = ["src/**", "tests/**", "Cargo.toml"]
+include = ["src/**", "assets/**", "tests/**", "Cargo.toml"]
 
 [lints]
 workspace = true
@@ -25,6 +25,7 @@ polar = ["adoreka-charts-core/polar"]
 candlestick = ["adoreka-charts-core/candlestick"]
 world-map = ["adoreka-charts-core/world-map", "dep:js-sys", "dep:wasm-bindgen", "dep:web-sys"]
 serde = ["adoreka-charts-core/serde"]
+styled = []
 # Backwards-compatible aliases for fine-grained chart flags
 area = ["cartesian"]
 bar = ["cartesian"]

@@ -38,9 +38,6 @@ must_use_candidate = "allow"
 missing_errors_doc = "allow"
 missing_panics_doc = "allow"
 # Pure-Rust SVG/geometry coordinate math & Dioxus component prop structs:
-cast_precision_loss = "allow"
-cast_possible_truncation = "allow"
-cast_sign_loss = "allow"
 many_single_char_names = "allow"
 similar_names = "allow"
 struct_excessive_bools = "allow"
@@ -106,7 +103,7 @@ data-grid = ["dep:adoreka-grid"]
 # Opt-in Adoreka Design System styling (CSS tokens + @layer adoreka.components):
 styled = []
 ui-styled = ["ui", "styled", "dep:adoreka-components"]
-charts-styled = ["charts", "styled"]
+charts-styled = ["charts", "styled", "adoreka-charts/styled"]
 data-grid-styled = ["data-grid", "styled", "adoreka-grid/styled"]
 # Enable all currently available Adoreka Kit pillars (headless + opt-in styled).
 full = ["charts-full", "ui-styled", "charts-styled", "data-grid-styled"]

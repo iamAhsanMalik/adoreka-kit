@@ -234,7 +234,9 @@ pub fn HeaderCell(props: HeaderCellProps) -> Element {
             {props.children}
             if let Some(key) = key_resize {
                 {
-                    let width_now = cur_width.unwrap_or(140.0).round() as i32;
+                    // Column widths are clamped to `64..=800` px before casting for ARIA `valuenow`.
+                    #[allow(clippy::cast_possible_truncation)]
+                    let width_now = cur_width.unwrap_or(140.0).round().clamp(64.0, 800.0) as i32;
                     let handle_id = format!("{grid_dom_id}-resize-{key}");
                     let hid_down = handle_id.clone();
                     let hid_up = handle_id.clone();

@@ -137,7 +137,7 @@ fn blank_text_and_string_operand_filter_compatibility() {
 fn legacy_fallback_multisort_pipeline_and_aggregates() {
     let legacy = vec![
         ColumnDef::new("name").sortable(|r: &Row| r.name.to_string()),
-        ColumnDef::new("age").sortable_num(|r: &Row| r.age as f64),
+        ColumnDef::new("age").sortable_num(|r: &Row| f64::from(i32::try_from(r.age).unwrap_or(0))),
     ];
     let fm = FilterModel::new().with(Filter::greater_than("age", CellValue::Number(20.0)));
     assert_eq!(FilterStage::new(&fm).apply(data(), &legacy).len(), 3);

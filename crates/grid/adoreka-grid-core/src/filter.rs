@@ -4,7 +4,7 @@ use std::cmp::Ordering;
 
 use crate::query::Key;
 use crate::value::{
-    CellValue, cmp_f64, cmp_ignore_case, contains_ignore_case, starts_with_ignore_case,
+    CellValue, cmp_f64, cmp_i64_f64, cmp_ignore_case, contains_ignore_case, starts_with_ignore_case,
 };
 
 /// Tolerance used when comparing numeric cells against string-encoded numeric operands.
@@ -86,7 +86,7 @@ impl CompiledOperand {
         match cell {
             CellValue::Empty => target.is_empty(),
             CellValue::Bool(b) => self.bool_val == Some(*b),
-            CellValue::Int(n) => self.num.is_some_and(|t| (*n as f64 - t).abs() <= NUM_STR_EPSILON),
+            CellValue::Int(n) => self.num.is_some_and(|t| cmp_i64_f64(*n, t) == Ordering::Equal),
             CellValue::Number(f) => self.num.is_some_and(|t| (*f - t).abs() <= NUM_STR_EPSILON),
             CellValue::Text(s) => cmp_ignore_case(s.trim(), target) == Ordering::Equal,
         }
@@ -97,7 +97,7 @@ impl CompiledOperand {
             return Some(cell.cmp(&self.raw));
         };
         match cell {
-            CellValue::Int(n) => self.num.map(|t| cmp_f64(*n as f64, t)),
+            CellValue::Int(n) => self.num.map(|t| cmp_i64_f64(*n, t)),
             CellValue::Number(f) => self.num.map(|t| cmp_f64(*f, t)),
             CellValue::Text(s) => Some(cmp_ignore_case(s.trim(), target)),
             CellValue::Bool(b) => self.bool_val.map(|t| b.cmp(&t)),

@@ -1,5 +1,8 @@
 //! Criterion benchmarks for `adoreka-charts-core`.
 
+// Benchmark sample counts and indices are well within `f64` exact precision.
+#![allow(clippy::cast_precision_loss)]
+
 use std::hint::black_box;
 
 #[cfg(feature = "cartesian")]

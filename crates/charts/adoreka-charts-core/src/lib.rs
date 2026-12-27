@@ -19,6 +19,9 @@
 //! [`CategoricalSeriesRef::try_new`]) validate matching column lengths and return
 //! `Result<_, ColumnarError>`.
 
+// SVG/Canvas2D geometry, pixel coordinates, and trigonometric projection math require numeric casts.
+#![allow(clippy::cast_precision_loss, clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+
 pub mod data;
 pub mod math;
 pub mod scene;

@@ -26,7 +26,7 @@ fn sort_extracts_keys_once_per_row() {
             id: i,
             group: if i % 2 == 0 { "even" } else { "odd" },
             name: format!("row-{:05}", 10_000 - i),
-            score: (i % 100) as f64,
+            score: f64::from(u32::try_from(i % 100).unwrap_or(0)),
         })
         .collect::<Vec<_>>()
         .into();

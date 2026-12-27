@@ -1,5 +1,8 @@
 //! Regression tests for PR #43: total order transitivity across `CellValue::Int` and `Number`.
 
+// This test intentionally exercises `i64 as f64` rounding boundaries at `2^53`, `i64::MIN`, and `i64::MAX`.
+#![allow(clippy::cast_precision_loss)]
+
 use std::cmp::Ordering;
 
 use adoreka_grid_core::CellValue;
