@@ -34,9 +34,11 @@ pub fn MediaLightbox(
     let title_id = use_unique_id()();
     let dialog_id = use_unique_id();
     let mut open_sig = use_signal(|| open);
-    if *open_sig.peek() != open {
-        open_sig.set(open);
-    }
+    use_effect(use_reactive!(|(open,)| {
+        if *open_sig.peek() != open {
+            open_sig.set(open);
+        }
+    }));
     use_escape_layer(open_sig, move || {
         if open_sig()
             && let Some(handler) = on_close
@@ -53,7 +55,9 @@ pub fn MediaLightbox(
 
     let count = items.len();
     let idx = active_index.min(count - 1);
-    let item = items[idx].clone();
+    let Some(item) = items.get(idx).cloned() else {
+        return rsx! {};
+    };
     let title_text = item.title.clone().unwrap_or_else(|| "Media preview".to_owned());
     let has_prev = idx > 0;
     let has_next = idx + 1 < count;

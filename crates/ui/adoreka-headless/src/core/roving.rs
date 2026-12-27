@@ -129,9 +129,22 @@ impl RovingState {
                         disabled: true,
                     });
                 }
-                list[index] = entry;
+                if let Some(slot) = list.get_mut(index) {
+                    *slot = entry;
+                }
             }
         });
+    }
+
+    /// Synchronizes all roving entries in a single hook call (safe when item counts vary dynamically).
+    pub fn sync_items(mut self, entries: Vec<(String, bool)>) {
+        use_effect(use_reactive!(|(entries,)| {
+            let next: Vec<RovingEntry> =
+                entries.into_iter().map(|(id, disabled)| RovingEntry { id, disabled }).collect();
+            if *self.items.peek() != next {
+                self.items.set(next);
+            }
+        }));
     }
 
     /// Returns `true` when `index` is the single active `tabindex="0"` stop.

@@ -220,15 +220,15 @@
   [data-slot="video-time"] { font-family: var(--kit-font-mono); font-size: 0.75rem; color: var(--kit-fg-secondary); }
 
   [data-slot="qr-code"] { display: inline-flex; flex-direction: column; align-items: center; gap: 0.5rem; padding: 1rem; border: 1px solid var(--kit-border); border-radius: var(--kit-radius-lg); background-color: var(--kit-surface); color: var(--kit-fg); }
-  [data-slot="qr-frame"] { position: relative; display: inline-flex; align-items: center; justify-content: center; width: 9.5rem; height: 9.5rem; padding: 0.75rem; border: 1px solid var(--kit-border); border-radius: var(--kit-radius); background-color: #ffffff; }
-  [data-slot="qr-frame"] svg { display: block; width: 100%; height: 100%; color: #111113; }
+  [data-slot="qr-frame"] { position: relative; display: inline-flex; align-items: center; justify-content: center; width: 9.5rem; height: 9.5rem; padding: 0.75rem; border: 1px solid var(--kit-border); border-radius: var(--kit-radius); background-color: var(--kit-qr-bg); }
+  [data-slot="qr-frame"] svg { display: block; width: 100%; height: 100%; color: var(--kit-qr-fg); }
   [data-slot="qr-barcode"] { display: block; }
   [data-slot="qr-caption"] { font-size: 0.75rem; color: var(--kit-fg-secondary); text-align: center; }
   [data-slot="qr-secret-key"] { padding: 0.25rem 0.5rem; border-radius: var(--kit-radius-sm); background-color: var(--kit-surface-subtle); font-family: var(--kit-font-mono); font-size: 0.75rem; }
   [data-slot="qr-timer"] { font-family: var(--kit-font-mono); font-size: 0.75rem; color: var(--kit-fg-muted); }
   [data-slot="qr-actions"] { display: flex; gap: 0.5rem; }
   [data-slot="qr-overlay"],
-  [data-slot="qr-status-overlay"] { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background-color: var(--kit-scrim); color: #ffffff; font-size: 0.8125rem; font-weight: 600; border-radius: var(--kit-radius); }
+  [data-slot="qr-status-overlay"] { position: absolute; inset: 0; display: flex; align-items: center; justify-content: center; background-color: var(--kit-scrim); color: var(--kit-on-scrim); font-size: 0.8125rem; font-weight: 600; border-radius: var(--kit-radius); }
 
   /* Editor, Questionnaire & Settings */
   [data-slot="editor"] { display: flex; flex-direction: column; border: 1px solid var(--kit-border); border-radius: var(--kit-radius-lg); background-color: var(--kit-surface); overflow: hidden; }
