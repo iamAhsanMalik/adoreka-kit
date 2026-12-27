@@ -39,8 +39,8 @@ pub const PACKAGES: &[PackageSection] = &[
     PackageSection {
         id: "ui",
         label: "UI",
-        description: Some("105 headless & styled Dioxus 0.8 UI primitives"),
-        badge: Some("105"),
+        description: Some("106 headless & styled Dioxus 0.8 UI primitives"),
+        badge: Some("106"),
         icon: Some(NavIcon::Layers),
     },
     PackageSection {

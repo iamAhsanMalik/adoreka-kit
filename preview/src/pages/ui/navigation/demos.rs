@@ -24,14 +24,23 @@ pub fn render_breadcrumb(_s: bool) -> Element {
 }
 
 pub fn render_dropdown_menu(_s: bool) -> Element {
+    rsx! { DropdownMenuDemo {} }
+}
+
+#[component]
+fn DropdownMenuDemo() -> Element {
+    let mut last_action = use_signal(|| "None".to_owned());
     rsx! {
-        dropdown_menu::Root { open: None,
-            dropdown_menu::Trigger { "Actions ▾" }
-            dropdown_menu::Popup {
-                dropdown_menu::Item { index: 0, value: "edit", "Edit" }
-                dropdown_menu::Item { index: 1, value: "dup", "Duplicate" }
-                dropdown_menu::Item { index: 2, value: "del", disabled: true, "Delete (Disabled)" }
+        div { style: "display: flex; align-items: center; gap: 0.75rem; flex-wrap: wrap;",
+            dropdown_menu::Root { open: None,
+                dropdown_menu::Trigger { "Actions ▾" }
+                dropdown_menu::Popup {
+                    dropdown_menu::Item { index: 0, value: "edit", on_select: move |v: &str| last_action.set(v.to_owned()), "Edit" }
+                    dropdown_menu::Item { index: 1, value: "dup", on_select: move |v: &str| last_action.set(v.to_owned()), "Duplicate" }
+                    dropdown_menu::Item { index: 2, value: "del", disabled: true, "Delete (Disabled)" }
+                }
             }
+            span { style: "font-size: 0.75rem; color: var(--kit-fg-secondary);", "Last action: {last_action.read()}" }
         }
     }
 }

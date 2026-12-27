@@ -11,12 +11,13 @@ pub fn render_combobox(_s: bool) -> Element {
 
 #[component]
 fn ComboboxDemo() -> Element {
-    let mut picked = use_signal(|| "None".to_owned());
+    let mut picked = use_signal(|| "Dioxus 0.8".to_owned());
     rsx! {
         div { style: "display: flex; flex-direction: column; gap: 0.5rem; max-width: 18rem;",
             combobox::Root::<String> {
                 open: None,
                 default_open: true,
+                default_value: Some("Dioxus 0.8".to_owned()),
                 on_value_change: move |v: String| picked.set(v),
                 combobox::Input { placeholder: "Pick framework…" }
                 combobox::Popup {
@@ -25,6 +26,13 @@ fn ComboboxDemo() -> Element {
                             combobox::ItemIndicator { "✓" }
                             "{item}"
                         }
+                    }
+                    combobox::Item {
+                        index: 3,
+                        value: "Legacy".to_owned(),
+                        disabled: true,
+                        combobox::ItemIndicator { "✓" }
+                        "Legacy (Disabled)"
                     }
                 }
             }

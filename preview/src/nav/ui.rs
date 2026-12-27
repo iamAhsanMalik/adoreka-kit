@@ -34,9 +34,9 @@ const BASE_UI_NAV: &[NavEntry] = &[
     },
     NavEntry {
         id: "ui-api",
-        label: "105-Primitive API & A11y",
+        label: "106-Primitive API & A11y",
         group: "Reference",
-        badge: Some("105"),
+        badge: Some("106"),
     },
 ];
 

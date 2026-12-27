@@ -16,7 +16,7 @@ fn CoreControls() -> Element {
             Card {
                 CardHeader {
                     CardTitle { "Release Ready" }
-                    CardDescription { "105 headless primitives + opt-in layered CSS" }
+                    CardDescription { "106 headless primitives + opt-in layered CSS" }
                 }
                 CardContent {
                     Badge { variant: BadgeVariant::Success, dot: true, "WCAG 2.2 AA" }

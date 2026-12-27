@@ -200,8 +200,8 @@ fn ui_seo(page: &str) -> (&'static str, &'static str) {
             "Stat cards, timelines, pricing cards, code blocks, menus, confirm dialogs, and command palettes for Dioxus 0.8.",
         ),
         "ui-api" => (
-            "105-Primitive UI API & A11y — Adoreka Kit for Dioxus 0.8",
-            "Complete family index for all 105 adoreka-headless primitives, CSS tokens, and WAI-ARIA guarantees.",
+            "106-Primitive UI API & A11y — Adoreka Kit for Dioxus 0.8",
+            "Complete family index for all 106 adoreka-headless primitives, CSS tokens, and WAI-ARIA guarantees.",
         ),
         _ => (
             "Core UI Controls — Adoreka Kit for Dioxus 0.8",

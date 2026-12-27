@@ -27,9 +27,9 @@ pub fn UiOverviewPage() -> Element {
     rsx! {
         section { id: "ui-overview", class: "dx-doc-section",
             DocHeader {
-                eyebrow: "UI Pillar · 110 Documented Components",
+                eyebrow: "UI Pillar · 111 Documented Components",
                 title: "Headless & Styled UI Components",
-                description: "105 zero-CSS WAI-ARIA primitives plus 5 opt-in styled wrappers using layered design tokens (@layer adoreka.tokens, adoreka.components;) and zero document::eval.",
+                description: "106 zero-CSS WAI-ARIA primitives plus 5 opt-in styled wrappers using layered design tokens (@layer adoreka.tokens, adoreka.components;) and zero document::eval.",
             }
         }
 
