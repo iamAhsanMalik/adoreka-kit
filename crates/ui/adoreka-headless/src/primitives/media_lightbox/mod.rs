@@ -33,22 +33,27 @@ pub fn MediaLightbox(
 ) -> Element {
     let title_id = use_unique_id()();
     let dialog_id = use_unique_id();
-    let mut open_sig = use_signal(|| open);
-    use_effect(use_reactive!(|(open,)| {
-        if *open_sig.peek() != open {
-            open_sig.set(open);
+    let is_active = open && !items.is_empty();
+    let mut open_sig = use_signal(|| is_active);
+    let mut on_close_sig = use_signal(|| on_close);
+    use_effect(use_reactive!(|(is_active, on_close)| {
+        if *open_sig.peek() != is_active {
+            open_sig.set(is_active);
+        }
+        if *on_close_sig.peek() != on_close {
+            on_close_sig.set(on_close);
         }
     }));
     use_escape_layer(open_sig, move || {
         if open_sig()
-            && let Some(handler) = on_close
+            && let Some(handler) = *on_close_sig.peek()
         {
             handler.call(());
         }
     });
     use_focus_trap(dialog_id, open_sig);
     use_outside_scroll_lock(dialog_id, open_sig);
-    if !open || items.is_empty() {
+    if !is_active {
         return rsx! {};
     }
     let did = dialog_id.read().clone();
@@ -66,12 +71,6 @@ pub fn MediaLightbox(
         div {
             "data-slot": "media-lightbox-portal",
             onkeydown: move |evt| match evt.key() {
-                Key::Named(NamedKey::Escape) => {
-                    evt.prevent_default();
-                    if let Some(handler) = on_close {
-                        handler.call(());
-                    }
-                }
                 Key::Named(NamedKey::ArrowLeft) if has_prev => {
                     evt.prevent_default();
                     if let Some(handler) = on_change_index {
@@ -94,14 +93,8 @@ pub fn MediaLightbox(
                         handler.call(());
                     }
                 },
-                onkeydown: move |evt| {
-                    if evt.key() == Key::Named(NamedKey::Escape) {
-                        evt.prevent_default();
-                        if let Some(handler) = on_close {
-                            handler.call(());
-                        }
-                    }
-                },
+                // Escape dismissal is handled once by `use_escape_layer`.
+                onkeydown: move |_| {},
             }
             div {
                 id: "{did}",

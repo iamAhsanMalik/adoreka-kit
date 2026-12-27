@@ -155,11 +155,26 @@ pub struct ItemProps<T: Clone + PartialEq + 'static = String> {
     pub children: Element,
 }
 
+fn toggle_tag_selection<T: Clone + PartialEq + 'static>(sctx: &mut TagSelectionCtx<T>, val: T) {
+    let mut next = sctx.selected.read().clone();
+    if sctx.multiple {
+        if let Some(pos) = next.iter().position(|v| v == &val) {
+            next.remove(pos);
+        } else {
+            next.push(val);
+        }
+    } else {
+        next = vec![val];
+    }
+    sctx.selected.set(next.clone());
+    sctx.on_change.call(next);
+}
+
 /// Selectable, keyboard-removable tag item (`role="option"`, `aria-selected`).
 #[component]
 pub fn Item<T: Clone + PartialEq + 'static>(props: ItemProps<T>) -> Element {
     let mut gctx = use_context::<TagGroupCtx>();
-    let mut sctx = use_context::<TagSelectionCtx<T>>();
+    let sctx = use_context::<TagSelectionCtx<T>>();
     use_hook(move || {
         let next = (*gctx.item_count.peek()).max(props.index + 1);
         gctx.item_count.set(next);
@@ -171,6 +186,8 @@ pub fn Item<T: Clone + PartialEq + 'static>(props: ItemProps<T>) -> Element {
     let tab_index = if gctx.roving.is_tab_stop(props.index) { 0 } else { -1 };
     let val_click = props.value.clone();
     let val_key = props.value.clone();
+    let mut sctx_click = sctx.clone();
+    let mut sctx_key = sctx;
 
     rsx! {
         div {
@@ -184,20 +201,7 @@ pub fn Item<T: Clone + PartialEq + 'static>(props: ItemProps<T>) -> Element {
                 "data-slot": "tag-group-item",
                 "data-state": if is_selected { "selected" } else { "unselected" },
                 onfocus: move |_| gctx.roving.set_focused(props.index),
-                onclick: move |_| {
-                    let mut next = sctx.selected.read().clone();
-                    if sctx.multiple {
-                        if let Some(pos) = next.iter().position(|v| v == &val_click) {
-                            next.remove(pos);
-                        } else {
-                            next.push(val_click.clone());
-                        }
-                    } else {
-                        next = vec![val_click.clone()];
-                    }
-                    sctx.selected.set(next.clone());
-                    sctx.on_change.call(next);
-                },
+                onclick: move |_| toggle_tag_selection(&mut sctx_click, val_click.clone()),
                 onkeydown: move |evt: KeyboardEvent| match evt.key() {
                     Key::Named(NamedKey::ArrowRight | NamedKey::ArrowDown) => {
                         evt.prevent_default();
@@ -215,9 +219,17 @@ pub fn Item<T: Clone + PartialEq + 'static>(props: ItemProps<T>) -> Element {
                         evt.prevent_default();
                         gctx.roving.focus_last();
                     }
+                    Key::Named(NamedKey::Enter) => {
+                        evt.prevent_default();
+                        toggle_tag_selection(&mut sctx_key, val_key.clone());
+                    }
+                    Key::Character(ch) if ch == " " => {
+                        evt.prevent_default();
+                        toggle_tag_selection(&mut sctx_key, val_key.clone());
+                    }
                     Key::Named(NamedKey::Backspace | NamedKey::Delete) => {
                         evt.prevent_default();
-                        sctx.on_remove.call(val_key.clone());
+                        sctx_key.on_remove.call(val_key.clone());
                     }
                     _ => {}
                 },

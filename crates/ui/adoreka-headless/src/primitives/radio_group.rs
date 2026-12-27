@@ -108,16 +108,18 @@ pub fn Item(props: ItemProps) -> Element {
 
     let val_reg = props.value.clone();
     let idx = props.index;
-    use_effect(move || {
+    use_effect(use_reactive!(|(idx, val_reg)| {
         let needs_update = ctx.values.peek().get(idx) != Some(&val_reg);
         if needs_update {
             let mut list = ctx.values.write();
             if list.len() <= idx {
                 list.resize(idx + 1, String::new());
             }
-            list[idx].clone_from(&val_reg);
+            if let Some(slot) = list.get_mut(idx) {
+                slot.clone_from(&val_reg);
+            }
         }
-    });
+    }));
     use_hook(move || {
         if is_checked {
             ctx.roving.set_focused(idx);

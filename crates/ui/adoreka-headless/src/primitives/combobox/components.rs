@@ -146,7 +146,9 @@ pub fn Input(props: InputProps) -> Element {
                         if !matches.is_empty() {
                             let pos = matches.iter().position(|&m| m == cur);
                             let next = pos.map_or(0, |p| (p + 1) % matches.len());
-                            ctx.roving.set_focused(matches[next]);
+                            if let Some(&target) = matches.get(next) {
+                                ctx.roving.set_focused(target);
+                            }
                         }
                     }
                     Key::Named(NamedKey::ArrowUp) => {
@@ -155,7 +157,9 @@ pub fn Input(props: InputProps) -> Element {
                             let pos = matches.iter().position(|&m| m == cur);
                             let next =
                                 pos.filter(|&p| p > 0).map_or(matches.len() - 1, |p| p - 1);
-                            ctx.roving.set_focused(matches[next]);
+                            if let Some(&target) = matches.get(next) {
+                                ctx.roving.set_focused(target);
+                            }
                         }
                     }
                     Key::Named(NamedKey::Home) => {

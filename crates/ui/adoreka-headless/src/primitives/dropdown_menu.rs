@@ -5,8 +5,8 @@ use dioxus::prelude::keyboard_types::{Key, NamedKey};
 use dioxus::prelude::*;
 
 use crate::core::{
-    ContentAlign, ContentSide, FloatingOptions, aria_bool, data_flag, dom, roving_next_index,
-    use_controlled, use_escape_layer, use_floating, use_outside_dismiss, use_unique_id,
+    ContentAlign, ContentSide, FloatingOptions, RovingState, aria_bool, data_flag, use_controlled,
+    use_escape_layer, use_floating, use_outside_dismiss, use_roving_state, use_unique_id,
 };
 
 #[derive(Clone, Copy)]
@@ -17,9 +17,8 @@ struct DropdownMenuCtx {
     root_id: Signal<String>,
     trigger_id: Signal<String>,
     popup_id: Signal<String>,
-    focused_index: Signal<usize>,
+    roving: RovingState,
     pending_focus_first: Signal<bool>,
-    item_count: Signal<usize>,
 }
 
 /// Props for [`Root`].
@@ -50,9 +49,8 @@ pub fn Root(props: RootProps) -> Element {
     let root_id = use_unique_id();
     let trigger_id = use_unique_id();
     let popup_id = use_unique_id();
-    let focused_index = use_signal(|| 0usize);
+    let roving = use_roving_state(0);
     let pending_focus_first = use_signal(|| false);
-    let item_count = use_signal(|| 0usize);
 
     use_context_provider(|| DropdownMenuCtx {
         open,
@@ -61,9 +59,8 @@ pub fn Root(props: RootProps) -> Element {
         root_id,
         trigger_id,
         popup_id,
-        focused_index,
+        roving,
         pending_focus_first,
-        item_count,
     });
 
     let rid = root_id.read().clone();
@@ -114,14 +111,13 @@ pub fn Trigger(props: TriggerProps) -> Element {
                     let next = !(ctx.open)();
                     ctx.set_open.call(next);
                     if next {
-                        ctx.focused_index.set(0);
+                        ctx.roving.set_focused(0);
                     }
                 }
             },
             onkeydown: move |evt: KeyboardEvent| {
                 if matches!(evt.key(), Key::Named(NamedKey::ArrowDown)) && !is_disabled {
                     evt.prevent_default();
-                    ctx.focused_index.set(0);
                     ctx.pending_focus_first.set(true);
                     ctx.set_open.call(true);
                 }
@@ -170,10 +166,11 @@ pub fn Popup(props: PopupProps) -> Element {
         },
     );
     use_effect(move || {
-        if (ctx.open)() && *ctx.pending_focus_first.read() {
+        let is_open = (ctx.open)();
+        let pending = *ctx.pending_focus_first.read();
+        if is_open && pending {
             ctx.pending_focus_first.set(false);
-            let pid = ctx.popup_id.peek().clone();
-            dom::focus_element_by_id(&format!("{pid}-item-0"));
+            ctx.roving.focus_first();
         }
     });
     use_outside_dismiss(ctx.root_id, move || {
@@ -233,16 +230,11 @@ pub struct ItemProps<T: Clone + PartialEq + 'static> {
 /// Activatable menu item exposing `role="menuitem"` and arrow-key roving focus.
 #[component]
 pub fn Item<T: Clone + PartialEq + 'static>(props: ItemProps<T>) -> Element {
-    let mut ctx = use_context::<DropdownMenuCtx>();
-    use_hook(move || {
-        let next = (*ctx.item_count.peek()).max(props.index + 1);
-        ctx.item_count.set(next);
-    });
-
+    let ctx = use_context::<DropdownMenuCtx>();
     let is_disabled = (ctx.disabled)() || (props.disabled)();
-    let tab_index = if *ctx.focused_index.read() == props.index { 0 } else { -1 };
-    let pid = ctx.popup_id.read().clone();
-    let item_id = format!("{pid}-item-{}", props.index);
+    let item_id = ctx.roving.item_id(props.index);
+    ctx.roving.register(props.index, item_id.clone(), is_disabled);
+    let tab_index = if ctx.roving.is_tab_stop(props.index) { 0 } else { -1 };
     let val = props.value.clone();
 
     rsx! {
@@ -254,31 +246,31 @@ pub fn Item<T: Clone + PartialEq + 'static>(props: ItemProps<T>) -> Element {
             tabindex: "{tab_index}",
             "data-slot": "dropdown-menu-item",
             "data-disabled": data_flag(is_disabled),
-            onfocus: move |_| ctx.focused_index.set(props.index),
+            onfocus: move |_| ctx.roving.set_focused(props.index),
             onclick: move |_| {
                 if !is_disabled {
                     props.on_select.call(val.clone());
                     ctx.set_open.call(false);
                 }
             },
-            onkeydown: move |evt: KeyboardEvent| {
-                let count = *ctx.item_count.read();
-                let next = match evt.key() {
-                    Key::Named(NamedKey::ArrowDown) => {
-                        Some(roving_next_index(props.index, count, 1, true))
-                    }
-                    Key::Named(NamedKey::ArrowUp) => {
-                        Some(roving_next_index(props.index, count, -1, true))
-                    }
-                    Key::Named(NamedKey::Home) => Some(0),
-                    Key::Named(NamedKey::End) => Some(count.saturating_sub(1)),
-                    _ => None,
-                };
-                if let Some(target) = next {
+            onkeydown: move |evt: KeyboardEvent| match evt.key() {
+                Key::Named(NamedKey::ArrowDown) => {
                     evt.prevent_default();
-                    ctx.focused_index.set(target);
-                    dom::focus_element_by_id(&format!("{pid}-item-{target}"));
+                    ctx.roving.focus_move(props.index, 1, true);
                 }
+                Key::Named(NamedKey::ArrowUp) => {
+                    evt.prevent_default();
+                    ctx.roving.focus_move(props.index, -1, true);
+                }
+                Key::Named(NamedKey::Home) => {
+                    evt.prevent_default();
+                    ctx.roving.focus_first();
+                }
+                Key::Named(NamedKey::End) => {
+                    evt.prevent_default();
+                    ctx.roving.focus_last();
+                }
+                _ => {}
             },
             ..props.attributes,
             {props.children}

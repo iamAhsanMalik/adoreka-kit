@@ -21,6 +21,7 @@ pub(crate) struct SelectBaseCtx {
     pub trigger_id: Signal<String>,
     pub popup_id: Signal<String>,
     pub roving: RovingState,
+    pub pending_focus: Signal<Option<bool>>,
     pub selected_labels: Signal<Vec<String>>,
     pub item_labels: Signal<Vec<(usize, String)>>,
     pub typeahead: Signal<String>,

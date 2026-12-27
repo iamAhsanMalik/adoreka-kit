@@ -88,7 +88,9 @@ impl FocusTrapGuard {
                 } else {
                     cur.filter(|&i| i + 1 < focusables.len()).map_or(0, |i| i + 1)
                 };
-                let _ = focusables[next].focus();
+                if let Some(el) = focusables.get(next) {
+                    let _ = el.focus();
+                }
             })
         {
             guards.push(g);

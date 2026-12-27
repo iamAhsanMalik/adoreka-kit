@@ -298,7 +298,8 @@ pub fn Day(props: DayProps) -> Element {
     let outside = props.date.month != view.month;
     let is_disabled = (ctx.disabled)();
     let iso = props.date.format_iso();
-    let accessible_label = format!("{} {} {}", props.date.day, view.month_name(), view.year);
+    let accessible_label =
+        format!("{} {} {}", props.date.day, props.date.month_name(), props.date.year);
 
     rsx! {
         td {

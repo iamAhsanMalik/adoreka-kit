@@ -4,7 +4,7 @@ use dioxus::prelude::*;
 
 #[derive(Clone, Copy)]
 struct MeterCtx {
-    pct: f64,
+    pct: Signal<f64>,
     label_id: Signal<String>,
 }
 
@@ -33,9 +33,15 @@ pub fn Root(props: RootProps) -> Element {
     let max = if props.max.is_finite() && props.max > min { props.max } else { min + 100.0 };
     let value = if props.value.is_finite() { props.value.clamp(min, max) } else { min };
     let pct = ((value - min) / (max - min)) * 100.0;
+    let mut pct_sig = use_signal(|| pct);
+    use_effect(use_reactive!(|(pct,)| {
+        if pct_sig.peek().to_bits() != pct.to_bits() {
+            pct_sig.set(pct);
+        }
+    }));
     let label_id = crate::core::use_unique_id();
 
-    use_context_provider(|| MeterCtx { pct, label_id });
+    use_context_provider(|| MeterCtx { pct: pct_sig, label_id });
 
     rsx! {
         div {
@@ -87,11 +93,12 @@ pub struct ValueProps {
 #[component]
 pub fn Value(props: ValueProps) -> Element {
     let ctx = use_context::<MeterCtx>();
+    let pct = *ctx.pct.read();
     rsx! {
         span {
             "data-slot": "meter-value",
             ..props.attributes,
-            "{ctx.pct:.0}%"
+            "{pct:.0}%"
         }
     }
 }
@@ -130,10 +137,11 @@ pub struct IndicatorProps {
 #[component]
 pub fn Indicator(props: IndicatorProps) -> Element {
     let ctx = use_context::<MeterCtx>();
+    let pct = *ctx.pct.read();
     rsx! {
         div {
             "data-slot": "meter-indicator",
-            style: "width: {ctx.pct:.2}%;",
+            style: "width: {pct:.2}%;",
             ..props.attributes,
         }
     }

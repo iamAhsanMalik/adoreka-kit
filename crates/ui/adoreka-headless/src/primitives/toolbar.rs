@@ -8,7 +8,7 @@ use crate::core::{Orientation, RovingState, data_flag, use_roving_state};
 #[derive(Clone, Copy)]
 struct ToolbarCtx {
     disabled: ReadSignal<bool>,
-    horizontal: Option<ReadSignal<bool>>,
+    horizontal: Signal<bool>,
     roving: RovingState,
 }
 
@@ -35,13 +35,19 @@ pub struct RootProps {
 #[component]
 pub fn Root(props: RootProps) -> Element {
     let roving = use_roving_state(0);
+    let is_horiz = props.horizontal.is_none_or(|h| h());
+    let mut horizontal_sig = use_signal(|| is_horiz);
+    use_effect(use_reactive!(|(is_horiz,)| {
+        if *horizontal_sig.peek() != is_horiz {
+            horizontal_sig.set(is_horiz);
+        }
+    }));
     use_context_provider(|| ToolbarCtx {
         disabled: props.disabled,
-        horizontal: props.horizontal,
+        horizontal: horizontal_sig,
         roving,
     });
 
-    let is_horiz = props.horizontal.is_none_or(|h| h());
     let orientation = if is_horiz { Orientation::Horizontal } else { Orientation::Vertical };
     rsx! {
         div {
@@ -99,7 +105,7 @@ pub fn Button(props: ButtonProps) -> Element {
                 }
             },
             onkeydown: move |evt: KeyboardEvent| {
-                let horiz = ctx.horizontal.is_none_or(|h| h());
+                let horiz = *ctx.horizontal.peek();
                 match evt.key() {
                     Key::Named(NamedKey::ArrowRight) if horiz => {
                         evt.prevent_default();
@@ -146,7 +152,7 @@ pub struct SeparatorProps {
 #[component]
 pub fn Separator(props: SeparatorProps) -> Element {
     let ctx = use_context::<ToolbarCtx>();
-    let orientation = if ctx.horizontal.is_none_or(|h| h()) { "vertical" } else { "horizontal" };
+    let orientation = if *ctx.horizontal.read() { "vertical" } else { "horizontal" };
     rsx! {
         div {
             role: "separator",

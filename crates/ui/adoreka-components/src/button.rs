@@ -1,7 +1,15 @@
 //! Styled `Button` and `IconButton` components built on semantic `--kit-*` tokens.
 
-use adoreka_headless::{aria_bool, data_flag};
+use adoreka_headless::{aria_bool, data_flag, merge_attributes};
 use dioxus::prelude::*;
+
+fn merge_button_attrs(class: Option<String>, attributes: Vec<Attribute>) -> Vec<Attribute> {
+    let mut base = Vec::new();
+    if let Some(cls) = class {
+        base.push(Attribute::new("class", cls, None, false));
+    }
+    merge_attributes(vec![base, attributes])
+}
 
 /// Visual emphasis variant emitted via `data-variant`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -103,6 +111,7 @@ pub fn Button(
     children: Element,
 ) -> Element {
     let is_disabled = disabled || loading;
+    let merged_attrs = merge_button_attrs(class, attributes);
 
     rsx! {
         button {
@@ -111,7 +120,6 @@ pub fn Button(
             value,
             form,
             autofocus,
-            class,
             disabled: is_disabled,
             "data-slot": "button",
             "data-variant": variant.as_str(),
@@ -123,7 +131,7 @@ pub fn Button(
                     handler.call(evt);
                 }
             },
-            ..attributes,
+            ..merged_attrs,
             {children}
         }
     }
@@ -174,6 +182,7 @@ pub fn IconButton(
     children: Element,
 ) -> Element {
     let is_disabled = disabled || loading;
+    let merged_attrs = merge_button_attrs(class, attributes);
 
     rsx! {
         button {
@@ -182,7 +191,6 @@ pub fn IconButton(
             value,
             form,
             autofocus,
-            class,
             disabled: is_disabled,
             "aria-label": aria_label,
             "data-slot": "icon-button",
@@ -195,7 +203,7 @@ pub fn IconButton(
                     handler.call(evt);
                 }
             },
-            ..attributes,
+            ..merged_attrs,
             {children}
         }
     }

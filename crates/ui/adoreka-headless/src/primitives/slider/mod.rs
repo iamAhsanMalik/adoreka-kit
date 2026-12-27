@@ -1,73 +1,12 @@
 //! Accessible slider primitives supporting single-value and dual-thumb range modes.
 
+mod context;
+
 use dioxus::prelude::keyboard_types::{Key, NamedKey};
 use dioxus::prelude::*;
 
-use crate::core::{Orientation, data_flag, dom, use_controlled, use_unique_id};
-
-#[derive(Clone, Copy)]
-struct SliderCtx {
-    value: Memo<f64>,
-    set_value: Callback<f64>,
-    range: Signal<Option<(f64, f64)>>,
-    on_range_change: Callback<(f64, f64)>,
-    track_id: Signal<String>,
-    dragging: Signal<bool>,
-    min: f64,
-    max: f64,
-    step: f64,
-    horizontal: bool,
-    disabled: ReadSignal<bool>,
-}
-
-impl SliderCtx {
-    fn normalize(min: f64, max: f64, step: f64) -> (f64, f64, f64) {
-        let lo = if min.is_finite() { min } else { 0.0 };
-        let hi = if max.is_finite() && max > lo { max } else { lo + 100.0 };
-        let st = if step.is_finite() && step > 0.0 { step } else { 1.0 };
-        (lo, hi, st)
-    }
-
-    fn update_value(&mut self, index: usize, clamped: f64) {
-        let current_range = *self.range.peek();
-        if let Some((lo, hi)) = current_range {
-            let pair = if index == 0 { (clamped.min(hi), hi) } else { (lo, clamped.max(lo)) };
-            self.range.set(Some(pair));
-            self.on_range_change.call(pair);
-        } else {
-            self.set_value.call(clamped);
-        }
-    }
-
-    fn clamp(&self, v: f64) -> f64 {
-        if v.is_finite() { v.clamp(self.min, self.max) } else { self.min }
-    }
-
-    fn pct(&self, v: f64) -> f64 {
-        let span = self.max - self.min;
-        if span <= 0.0 { 0.0 } else { ((v - self.min) / span).clamp(0.0, 1.0) * 100.0 }
-    }
-
-    fn set_from_client(&mut self, client_x: f64, client_y: f64) {
-        let Some((left, top, width, height)) = dom::get_element_rect(&self.track_id.peek()) else {
-            return;
-        };
-        let ratio = if self.horizontal && width > 0.0 {
-            ((client_x - left) / width).clamp(0.0, 1.0)
-        } else if !self.horizontal && height > 0.0 {
-            (1.0 - (client_y - top) / height).clamp(0.0, 1.0)
-        } else {
-            return;
-        };
-        let raw = self.min + ratio * (self.max - self.min);
-        let snapped = self.clamp(((raw - self.min) / self.step).round() * self.step + self.min);
-        let idx = self
-            .range
-            .peek()
-            .map_or(0, |(lo, hi)| usize::from((snapped - lo).abs() > (snapped - hi).abs()));
-        self.update_value(idx, snapped);
-    }
-}
+use self::context::{SliderCtx, use_sync_slider_ctx};
+use crate::core::{Orientation, data_flag, use_controlled};
 
 /// Props for [`Root`].
 #[derive(Props, Clone, PartialEq)]
@@ -109,22 +48,14 @@ pub fn Root(props: RootProps) -> Element {
     let (value, set_value) =
         use_controlled(props.value, props.default_value.clamp(min, max), props.on_value_change);
     let range = use_signal(|| None::<(f64, f64)>);
-    let track_id = use_unique_id();
-    let dragging = use_signal(|| false);
-
-    use_context_provider(|| SliderCtx {
+    use_sync_slider_ctx(
         value,
         set_value,
         range,
-        on_range_change: Callback::default(),
-        track_id,
-        dragging,
-        min,
-        max,
-        step,
-        horizontal: props.horizontal,
-        disabled: props.disabled,
-    });
+        Callback::default(),
+        (min, max, step, props.horizontal),
+        props.disabled,
+    );
 
     let orientation =
         if props.horizontal { Orientation::Horizontal } else { Orientation::Vertical };
@@ -179,22 +110,14 @@ pub fn Range(props: RangeProps) -> Element {
     let (value, set_value) =
         use_controlled(ReadSignal::new(use_signal(|| None)), lo, Callback::default());
     let range = use_signal(|| Some((lo, hi)));
-    let track_id = use_unique_id();
-    let dragging = use_signal(|| false);
-
-    use_context_provider(|| SliderCtx {
+    use_sync_slider_ctx(
         value,
         set_value,
         range,
-        on_range_change: props.on_value_change,
-        track_id,
-        dragging,
-        min,
-        max,
-        step,
-        horizontal: props.horizontal,
-        disabled: props.disabled,
-    });
+        props.on_value_change,
+        (min, max, step, props.horizontal),
+        props.disabled,
+    );
 
     let orientation =
         if props.horizontal { Orientation::Horizontal } else { Orientation::Vertical };
@@ -223,7 +146,7 @@ pub struct TrackProps {
 #[component]
 pub fn Track(props: TrackProps) -> Element {
     let mut ctx = use_context::<SliderCtx>();
-    let orientation = if ctx.horizontal { "horizontal" } else { "vertical" };
+    let orientation = if *ctx.horizontal.read() { "horizontal" } else { "vertical" };
     let tid = ctx.track_id.read().clone();
     rsx! {
         div {
@@ -269,7 +192,7 @@ pub fn Indicator(props: IndicatorProps) -> Element {
     } else {
         (0.0, ctx.pct((ctx.value)()))
     };
-    let style = if ctx.horizontal {
+    let style = if *ctx.horizontal.read() {
         format!("left: {start_pct}%; width: {size_pct}%;")
     } else {
         format!("bottom: {start_pct}%; height: {size_pct}%;")
@@ -307,10 +230,10 @@ pub fn Thumb(props: ThumbProps) -> Element {
         Some((_, hi)) => hi,
         None => (ctx.value)(),
     };
-    let orientation = if ctx.horizontal { "horizontal" } else { "vertical" };
+    let (min, max, horiz) = (*ctx.min.read(), *ctx.max.read(), *ctx.horizontal.read());
+    let orientation = if horiz { "horizontal" } else { "vertical" };
     let pct = ctx.pct(current);
-    let pos_style =
-        if ctx.horizontal { format!("left: {pct}%;") } else { format!("bottom: {pct}%;") };
+    let pos_style = if horiz { format!("left: {pct}%;") } else { format!("bottom: {pct}%;") };
 
     rsx! {
         button {
@@ -318,22 +241,22 @@ pub fn Thumb(props: ThumbProps) -> Element {
             role: "slider",
             aria_label: props.aria_label,
             aria_orientation: orientation,
-            aria_valuemin: "{ctx.min}",
-            aria_valuemax: "{ctx.max}",
+            aria_valuemin: "{min}",
+            aria_valuemax: "{max}",
             aria_valuenow: "{current}",
             disabled: is_disabled,
             "data-slot": "slider-thumb",
             style: "{pos_style}",
             onkeydown: move |evt: KeyboardEvent| {
                 if is_disabled { return; }
-                let big = ctx.step * 10.0;
+                let (lo, hi, step) = (*ctx.min.peek(), *ctx.max.peek(), *ctx.step.peek());
                 let next_opt = match evt.key() {
-                    Key::Named(NamedKey::ArrowRight | NamedKey::ArrowUp) => Some(current + ctx.step),
-                    Key::Named(NamedKey::ArrowLeft | NamedKey::ArrowDown) => Some(current - ctx.step),
-                    Key::Named(NamedKey::PageUp) => Some(current + big),
-                    Key::Named(NamedKey::PageDown) => Some(current - big),
-                    Key::Named(NamedKey::Home) => Some(ctx.min),
-                    Key::Named(NamedKey::End) => Some(ctx.max),
+                    Key::Named(NamedKey::ArrowRight | NamedKey::ArrowUp) => Some(current + step),
+                    Key::Named(NamedKey::ArrowLeft | NamedKey::ArrowDown) => Some(current - step),
+                    Key::Named(NamedKey::PageUp) => Some(current + step * 10.0),
+                    Key::Named(NamedKey::PageDown) => Some(current - step * 10.0),
+                    Key::Named(NamedKey::Home) => Some(lo),
+                    Key::Named(NamedKey::End) => Some(hi),
                     _ => None,
                 };
                 if let Some(raw) = next_opt {

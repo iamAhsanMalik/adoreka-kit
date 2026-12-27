@@ -1,6 +1,7 @@
 //! Accessible alert dialog primitives (`role="alertdialog"`) requiring explicit confirmation.
 
 use dioxus::prelude::*;
+use dioxus_vdom::use_drop;
 
 use crate::core::{
     use_controlled, use_escape_layer, use_focus_trap, use_outside_scroll_lock, use_unique_id,
@@ -13,6 +14,8 @@ struct AlertDialogCtx {
     popup_id: Signal<String>,
     title_id: Signal<String>,
     desc_id: Signal<String>,
+    has_title: Signal<bool>,
+    has_desc: Signal<bool>,
 }
 
 /// Props for [`Root`].
@@ -37,8 +40,18 @@ pub fn Root(props: RootProps) -> Element {
     let popup_id = use_unique_id();
     let title_id = use_unique_id();
     let desc_id = use_unique_id();
+    let has_title = use_signal(|| false);
+    let has_desc = use_signal(|| false);
 
-    use_context_provider(|| AlertDialogCtx { open, set_open, popup_id, title_id, desc_id });
+    use_context_provider(|| AlertDialogCtx {
+        open,
+        set_open,
+        popup_id,
+        title_id,
+        desc_id,
+        has_title,
+        has_desc,
+    });
     rsx! { {props.children} }
 }
 
@@ -124,14 +137,16 @@ pub fn Popup(props: PopupProps) -> Element {
     let pid = ctx.popup_id.read().clone();
     let tid = ctx.title_id.read().clone();
     let did = ctx.desc_id.read().clone();
+    let labelledby = (*ctx.has_title.read()).then_some(tid);
+    let describedby = (*ctx.has_desc.read()).then_some(did);
 
     rsx! {
         div {
             id: "{pid}",
             role: "alertdialog",
             aria_modal: "true",
-            aria_labelledby: "{tid}",
-            aria_describedby: "{did}",
+            aria_labelledby: labelledby,
+            aria_describedby: describedby,
             tabindex: "-1",
             "data-slot": "alert-dialog-popup",
             "data-state": "open",
@@ -154,7 +169,17 @@ pub struct TitleProps {
 /// Accessible heading linked via `aria-labelledby`.
 #[component]
 pub fn Title(props: TitleProps) -> Element {
-    let ctx = use_context::<AlertDialogCtx>();
+    let mut ctx = use_context::<AlertDialogCtx>();
+    use_effect(move || {
+        if !*ctx.has_title.peek() {
+            ctx.has_title.set(true);
+        }
+    });
+    use_drop(move || {
+        if *ctx.has_title.peek() {
+            ctx.has_title.set(false);
+        }
+    });
     let tid = ctx.title_id.read().clone();
     rsx! {
         h2 { id: "{tid}", "data-slot": "alert-dialog-title", ..props.attributes, {props.children} }
@@ -174,7 +199,17 @@ pub struct DescriptionProps {
 /// Accessible description linked via `aria-describedby`.
 #[component]
 pub fn Description(props: DescriptionProps) -> Element {
-    let ctx = use_context::<AlertDialogCtx>();
+    let mut ctx = use_context::<AlertDialogCtx>();
+    use_effect(move || {
+        if !*ctx.has_desc.peek() {
+            ctx.has_desc.set(true);
+        }
+    });
+    use_drop(move || {
+        if *ctx.has_desc.peek() {
+            ctx.has_desc.set(false);
+        }
+    });
     let did = ctx.desc_id.read().clone();
     rsx! {
         p { id: "{did}", "data-slot": "alert-dialog-description", ..props.attributes, {props.children} }

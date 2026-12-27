@@ -36,7 +36,8 @@ impl Toasts {
         {
             let mut items = self.items;
             dom::schedule_timeout(ms, move || {
-                items.write().retain(|t| t.id != id);
+                let Ok(mut list) = items.try_write() else { return };
+                list.retain(|t| t.id != id);
             });
         }
         id

@@ -50,9 +50,16 @@ impl CalendarDate {
 
     /// Returns the weekday index (`0 = Sunday ..= 6 = Saturday`) via Sakamoto's formula.
     pub const fn weekday(self) -> u8 {
-        const T: [i32; 12] = [0, 3, 2, 5, 0, 3, 5, 1, 4, 6, 2, 4];
         let y = if self.month < 3 { self.year - 1 } else { self.year };
-        let offset = T[(self.month.saturating_sub(1) as usize) % 12];
+        let offset = match self.month {
+            2 | 3 | 11 => 3,
+            4 | 7 => 6,
+            5 => 1,
+            6 => 4,
+            8 => 2,
+            9 | 12 => 5,
+            _ => 0,
+        };
         let w = (y + y / 4 - y / 100 + y / 400 + offset + self.day as i32).rem_euclid(7);
         w as u8
     }
@@ -106,21 +113,20 @@ impl CalendarDate {
 
     /// Returns the human-readable English month name.
     pub const fn month_name(self) -> &'static str {
-        const NAMES: [&str; 12] = [
-            "January",
-            "February",
-            "March",
-            "April",
-            "May",
-            "June",
-            "July",
-            "August",
-            "September",
-            "October",
-            "November",
-            "December",
-        ];
-        NAMES[(self.month.saturating_sub(1) as usize) % 12]
+        match self.month {
+            2 => "February",
+            3 => "March",
+            4 => "April",
+            5 => "May",
+            6 => "June",
+            7 => "July",
+            8 => "August",
+            9 => "September",
+            10 => "October",
+            11 => "November",
+            12 => "December",
+            _ => "January",
+        }
     }
 
     /// Returns the Sunday-start weeks matrix covering the month containing `self`.
