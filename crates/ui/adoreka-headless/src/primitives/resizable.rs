@@ -3,7 +3,7 @@
 use dioxus::prelude::keyboard_types::{Key, NamedKey};
 use dioxus::prelude::*;
 
-use crate::core::data_flag;
+use crate::core::{data_flag, dom, use_unique_id};
 
 /// Split layout orientation emitted as `data-orientation`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -28,6 +28,7 @@ impl Orientation {
 #[derive(Clone, Copy)]
 struct ResizableCtx {
     orientation: Orientation,
+    dragging: Signal<bool>,
     size_pct: Signal<f64>,
     min_pct: f64,
     max_pct: f64,
@@ -60,17 +61,39 @@ pub struct GroupProps {
 pub fn Group(props: GroupProps) -> Element {
     let min_pct = props.min_size.clamp(0.0, 100.0);
     let max_pct = props.max_size.clamp(min_pct, 100.0);
-    let size_pct = use_signal(|| props.default_size.clamp(min_pct, max_pct));
+    let group_id = use_unique_id();
+    let mut dragging = use_signal(|| false);
+    let mut size_pct = use_signal(|| props.default_size.clamp(min_pct, max_pct));
     use_context_provider(|| ResizableCtx {
         orientation: props.orientation,
+        dragging,
         size_pct,
         min_pct,
         max_pct,
     });
+    let gid = group_id.read().clone();
+    let orient = props.orientation;
     rsx! {
         div {
+            id: "{gid}",
             "data-slot": "resizable-group",
-            "data-orientation": props.orientation.as_str(),
+            "data-orientation": orient.as_str(),
+            onpointermove: move |evt: PointerEvent| {
+                if !*dragging.peek() {
+                    return;
+                }
+                if let Some((left, top, width, height)) = dom::get_element_rect(&group_id.peek()) {
+                    let c = evt.client_coordinates();
+                    let pct = match orient {
+                        Orientation::Horizontal if width > 0.0 => (c.x - left) / width * 100.0,
+                        Orientation::Vertical if height > 0.0 => (c.y - top) / height * 100.0,
+                        _ => return,
+                    };
+                    size_pct.set(pct.clamp(min_pct, max_pct));
+                }
+            },
+            onpointerup: move |_| dragging.set(false),
+            onpointercancel: move |_| dragging.set(false),
             ..props.attributes,
             {props.children}
         }
@@ -137,6 +160,10 @@ pub fn Handle(props: HandleProps) -> Element {
             aria_valuemax: "{max}",
             aria_valuenow: "{cur}",
             "data-slot": "resizable-handle",
+            onpointerdown: move |evt: PointerEvent| {
+                evt.prevent_default();
+                ctx.dragging.set(true);
+            },
             onkeydown: move |evt: KeyboardEvent| {
                 let delta = match evt.key() {
                     Key::Named(NamedKey::ArrowRight | NamedKey::ArrowDown) => props.step,

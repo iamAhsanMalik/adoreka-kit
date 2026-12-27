@@ -2,10 +2,13 @@
 
 use dioxus::prelude::keyboard_types::{Key, NamedKey};
 use dioxus::prelude::*;
+use dioxus_vdom::use_drop;
 
-use super::context::ComboboxCtx;
+use super::context::{
+    ComboboxBaseCtx, ComboboxItemCtx, ComboboxValueCtx, default_combobox_filter, fallback_label,
+};
 use crate::core::{
-    aria_bool, roving_next_index, use_controlled, use_global_escape_listener, use_outside_dismiss,
+    aria_bool, use_controlled, use_escape_layer, use_outside_dismiss, use_roving_state,
     use_unique_id,
 };
 
@@ -36,27 +39,28 @@ pub fn Root<T: Clone + PartialEq + 'static>(props: RootProps<T>) -> Element {
     let (open, set_open) = use_controlled(props.open, props.default_open, props.on_open_change);
     let query = use_signal(String::new);
     let selected = use_signal(|| None::<T>);
-    let focused_index = use_signal(|| 0usize);
-    let item_count = use_signal(|| 0usize);
+    let roving = use_roving_state(0);
     let root_id = use_unique_id();
     let popup_id = use_unique_id();
+    let matched = use_signal(Vec::new);
+    let pending_select = use_signal(|| None::<usize>);
 
-    use_context_provider(|| ComboboxCtx {
+    use_context_provider(|| ComboboxBaseCtx {
         open,
         set_open,
         query,
-        selected,
-        focused_index,
-        item_count,
+        roving,
         popup_id,
-        on_change: props.on_value_change,
+        matched,
+        pending_select,
     });
+    use_context_provider(|| ComboboxValueCtx { selected, on_change: props.on_value_change });
     use_outside_dismiss(root_id, move || {
         if open() {
             set_open.call(false);
         }
     });
-    use_global_escape_listener(move || {
+    use_escape_layer(open, move || {
         if open() {
             set_open.call(false);
         }
@@ -88,7 +92,7 @@ pub struct InputProps {
 /// Text input driving combobox filtering (`role="combobox"`, `aria-autocomplete="list"`).
 #[component]
 pub fn Input(props: InputProps) -> Element {
-    let mut ctx = use_context::<ComboboxCtx<String>>();
+    let mut ctx = use_context::<ComboboxBaseCtx>();
     let is_open = (ctx.open)();
     let pid = ctx.popup_id.read().clone();
     let active_id = ctx.focused_option_id();
@@ -107,24 +111,52 @@ pub fn Input(props: InputProps) -> Element {
             "data-slot": "combobox-input",
             oninput: move |evt| {
                 ctx.query.set(evt.value());
-                ctx.focused_index.set(0);
+                ctx.roving.set_focused(0);
                 ctx.set_open.call(true);
             },
             onkeydown: move |evt: KeyboardEvent| {
-                let count = *ctx.item_count.read();
-                let current = *ctx.focused_index.read();
+                let mut matches = ctx.matched.peek().clone();
+                matches.sort_unstable();
+                let cur = *ctx.roving.focused_index.peek();
                 match evt.key() {
                     Key::Named(NamedKey::ArrowDown) => {
                         evt.prevent_default();
                         ctx.set_open.call(true);
-                        ctx.focused_index.set(roving_next_index(current, count, 1, true));
+                        if !matches.is_empty() {
+                            let pos = matches.iter().position(|&m| m == cur);
+                            let next = pos.map_or(0, |p| (p + 1) % matches.len());
+                            ctx.roving.set_focused(matches[next]);
+                        }
                     }
                     Key::Named(NamedKey::ArrowUp) => {
                         evt.prevent_default();
-                        ctx.focused_index.set(roving_next_index(current, count, -1, true));
+                        if !matches.is_empty() {
+                            let pos = matches.iter().position(|&m| m == cur);
+                            let next = pos
+                                .filter(|&p| p > 0)
+                                .map_or(matches.len() - 1, |p| p - 1);
+                            ctx.roving.set_focused(matches[next]);
+                        }
                     }
-                    Key::Named(NamedKey::Home) => ctx.focused_index.set(0),
-                    Key::Named(NamedKey::End) => ctx.focused_index.set(count.saturating_sub(1)),
+                    Key::Named(NamedKey::Home) => {
+                        if let Some(&first) = matches.first() {
+                            ctx.roving.set_focused(first);
+                        }
+                    }
+                    Key::Named(NamedKey::End) => {
+                        if let Some(&last) = matches.last() {
+                            ctx.roving.set_focused(last);
+                        }
+                    }
+                    Key::Named(NamedKey::Enter) if (ctx.open)() => {
+                        evt.prevent_default();
+                        let target = if matches.contains(&cur) {
+                            Some(cur)
+                        } else {
+                            matches.first().copied()
+                        };
+                        ctx.pending_select.set(target);
+                    }
                     _ => {}
                 }
             },
@@ -146,7 +178,7 @@ pub struct PopupProps {
 /// Filtered listbox popup (`role="listbox"`).
 #[component]
 pub fn Popup(props: PopupProps) -> Element {
-    let ctx = use_context::<ComboboxCtx<String>>();
+    let ctx = use_context::<ComboboxBaseCtx>();
     if !(ctx.open)() {
         return rsx! {};
     }
@@ -170,6 +202,9 @@ pub struct ItemProps<T: Clone + PartialEq + 'static> {
     pub index: usize,
     /// Value emitted when selected.
     pub value: T,
+    /// Optional filter/display text for non-`String` option values.
+    #[props(default)]
+    pub text_value: Option<String>,
     /// Additional HTML attributes.
     #[props(extends = GlobalAttributes)]
     pub attributes: Vec<Attribute>,
@@ -177,18 +212,61 @@ pub struct ItemProps<T: Clone + PartialEq + 'static> {
     pub children: Element,
 }
 
-/// Combobox option (`role="option"`, `aria-selected`).
+/// Combobox option (`role="option"`, `aria-selected`, filtered by input query).
 #[component]
 pub fn Item<T: Clone + PartialEq + 'static>(props: ItemProps<T>) -> Element {
-    let mut ctx = use_context::<ComboboxCtx<T>>();
-    use_hook(move || {
-        let next = (*ctx.item_count.peek()).max(props.index + 1);
-        ctx.item_count.set(next);
+    let mut base = use_context::<ComboboxBaseCtx>();
+    let mut val_ctx = use_context::<ComboboxValueCtx<T>>();
+    let label =
+        props.text_value.clone().or_else(|| fallback_label(&props.value)).unwrap_or_default();
+    let idx = props.index;
+    let label_filter = label.clone();
+    let is_match = label.is_empty() || default_combobox_filter(&base.query.read(), &label);
+
+    use_effect(move || {
+        let matches =
+            label_filter.is_empty() || default_combobox_filter(&base.query.read(), &label_filter);
+        let present = base.matched.peek().contains(&idx);
+        if matches && !present {
+            base.matched.write().push(idx);
+        } else if !matches && present {
+            base.matched.write().retain(|&m| m != idx);
+        }
     });
-    let is_selected = ctx.selected.read().as_ref() == Some(&props.value);
-    let pid = ctx.popup_id.read().clone();
-    let opt_id = format!("{pid}-opt-{}", props.index);
-    let val = props.value.clone();
+    use_drop(move || {
+        base.matched.write().retain(|&m| m != idx);
+    });
+
+    let val_enter = props.value.clone();
+    let label_enter = label.clone();
+    use_effect(move || {
+        let pending = *base.pending_select.read();
+        let matches =
+            label_enter.is_empty() || default_combobox_filter(&base.query.peek(), &label_enter);
+        if pending == Some(idx) && matches {
+            base.pending_select.set(None);
+            val_ctx.selected.set(Some(val_enter.clone()));
+            if !label_enter.is_empty() {
+                base.query.set(label_enter.clone());
+            }
+            val_ctx.on_change.call(val_enter.clone());
+            base.set_open.call(false);
+        }
+    });
+
+    let val_sel = props.value.clone();
+    let selected = use_memo(move || val_ctx.selected.read().as_ref() == Some(&val_sel));
+    use_context_provider(|| ComboboxItemCtx { selected });
+
+    if !is_match {
+        return rsx! {};
+    }
+
+    let is_selected = selected();
+    let pid = base.popup_id.read().clone();
+    let opt_id = format!("{pid}-opt-{idx}");
+    let val_click = props.value;
+    let label_click = label;
     rsx! {
         button {
             id: "{opt_id}",
@@ -196,11 +274,14 @@ pub fn Item<T: Clone + PartialEq + 'static>(props: ItemProps<T>) -> Element {
             role: "option",
             aria_selected: aria_bool(is_selected),
             "data-slot": "combobox-item",
-            "data-highlighted": (*ctx.focused_index.read() == props.index).then_some(""),
+            "data-highlighted": (*base.roving.focused_index.read() == idx).then_some(""),
             onclick: move |_| {
-                ctx.selected.set(Some(val.clone()));
-                ctx.on_change.call(val.clone());
-                ctx.set_open.call(false);
+                val_ctx.selected.set(Some(val_click.clone()));
+                if !label_click.is_empty() {
+                    base.query.set(label_click.clone());
+                }
+                val_ctx.on_change.call(val_click.clone());
+                base.set_open.call(false);
             },
             ..props.attributes,
             {props.children}
@@ -218,9 +299,13 @@ pub struct ItemIndicatorProps {
     pub children: Element,
 }
 
-/// Decorative indicator rendered inside a selected [`Item`].
+/// Decorative indicator rendered only when the enclosing [`Item`] is selected.
 #[component]
 pub fn ItemIndicator(props: ItemIndicatorProps) -> Element {
+    let ctx = use_context::<ComboboxItemCtx>();
+    if !(ctx.selected)() {
+        return rsx! {};
+    }
     rsx! { span { aria_hidden: "true", "data-slot": "combobox-item-indicator", ..props.attributes, {props.children} } }
 }
 
@@ -234,8 +319,12 @@ pub struct EmptyProps {
     pub children: Element,
 }
 
-/// Message shown when no combobox options match the active query.
+/// Message shown only when no combobox options match the active query.
 #[component]
 pub fn Empty(props: EmptyProps) -> Element {
+    let ctx = use_context::<ComboboxBaseCtx>();
+    if !ctx.matched.read().is_empty() {
+        return rsx! {};
+    }
     rsx! { div { "data-slot": "combobox-empty", ..props.attributes, {props.children} } }
 }

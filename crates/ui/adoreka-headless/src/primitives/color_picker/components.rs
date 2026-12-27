@@ -4,7 +4,7 @@ use dioxus::prelude::keyboard_types::{Key, NamedKey};
 use dioxus::prelude::*;
 
 use super::color::HsvColor;
-use crate::core::{data_flag, use_controlled};
+use crate::core::{data_flag, dom, use_controlled, use_unique_id};
 
 #[derive(Clone, Copy)]
 struct ColorCtx {
@@ -67,15 +67,43 @@ pub struct AreaProps {
 #[component]
 pub fn Area(props: AreaProps) -> Element {
     let ctx = use_context::<ColorCtx>();
+    let area_id = use_unique_id();
+    let mut dragging = use_signal(|| false);
     let c = (ctx.color)();
     let is_disabled = (ctx.disabled)();
+    let aid = area_id.read().clone();
+    let update_from_pointer = move |evt: PointerEvent| {
+        if let Some((left, top, width, height)) = dom::get_element_rect(&area_id.peek())
+            && width > 0.0
+            && height > 0.0
+        {
+            let p = evt.client_coordinates();
+            let s = ((p.x - left) / width).clamp(0.0, 1.0);
+            let v = (1.0 - (p.y - top) / height).clamp(0.0, 1.0);
+            ctx.set_color.call(HsvColor::new(c.h, s, v));
+        }
+    };
     rsx! {
         div {
+            id: "{aid}",
             role: "application",
             aria_label: "Color saturation and brightness",
             tabindex: if is_disabled { "-1" } else { "0" },
             "data-slot": "color-area",
             style: "background-color: hsl({c.h}, 100%, 50%);",
+            onpointerdown: move |evt: PointerEvent| {
+                if !is_disabled {
+                    dragging.set(true);
+                    update_from_pointer(evt);
+                }
+            },
+            onpointermove: move |evt: PointerEvent| {
+                if *dragging.peek() && !is_disabled {
+                    update_from_pointer(evt);
+                }
+            },
+            onpointerup: move |_| dragging.set(false),
+            onpointercancel: move |_| dragging.set(false),
             onkeydown: move |evt: KeyboardEvent| {
                 if is_disabled {
                     return;
@@ -108,11 +136,23 @@ pub struct HueSliderProps {
 #[component]
 pub fn HueSlider(props: HueSliderProps) -> Element {
     let ctx = use_context::<ColorCtx>();
+    let hue_id = use_unique_id();
+    let mut dragging = use_signal(|| false);
     let c = (ctx.color)();
     let is_disabled = (ctx.disabled)();
     let hue_round = c.h.round() as i32;
+    let hid = hue_id.read().clone();
+    let update_hue = move |evt: PointerEvent| {
+        if let Some((left, _, width, _)) = dom::get_element_rect(&hue_id.peek())
+            && width > 0.0
+        {
+            let h = ((evt.client_coordinates().x - left) / width).clamp(0.0, 1.0) * 360.0;
+            ctx.set_color.call(HsvColor::new(h, c.s, c.v));
+        }
+    };
     rsx! {
         button {
+            id: "{hid}",
             r#type: "button",
             role: "slider",
             aria_label: "Hue",
@@ -121,6 +161,19 @@ pub fn HueSlider(props: HueSliderProps) -> Element {
             aria_valuenow: "{hue_round}",
             disabled: is_disabled,
             "data-slot": "color-hue-slider",
+            onpointerdown: move |evt: PointerEvent| {
+                if !is_disabled {
+                    dragging.set(true);
+                    update_hue(evt);
+                }
+            },
+            onpointermove: move |evt: PointerEvent| {
+                if *dragging.peek() && !is_disabled {
+                    update_hue(evt);
+                }
+            },
+            onpointerup: move |_| dragging.set(false),
+            onpointercancel: move |_| dragging.set(false),
             onkeydown: move |evt: KeyboardEvent| {
                 if is_disabled {
                     return;

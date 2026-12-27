@@ -3,9 +3,9 @@
 use dioxus::prelude::keyboard_types::{Key, NamedKey};
 use dioxus::prelude::*;
 
-use super::context::SelectCtx;
+use super::context::{SelectBaseCtx, SelectValueCtx, fallback_label};
 use crate::core::{
-    aria_bool, data_flag, use_controlled, use_global_escape_listener, use_outside_dismiss,
+    aria_bool, data_flag, use_controlled, use_escape_layer, use_outside_dismiss, use_roving_state,
     use_unique_id,
 };
 
@@ -40,23 +40,30 @@ pub struct RootProps<T: Clone + PartialEq + 'static> {
 #[component]
 pub fn Root<T: Clone + PartialEq + 'static>(props: RootProps<T>) -> Element {
     let (open, set_open) = use_controlled(props.open, props.default_open, props.on_open_change);
+    let initial_labels =
+        props.default_value.as_ref().and_then(fallback_label).into_iter().collect();
     let selected = use_signal(|| props.default_value.into_iter().collect::<Vec<T>>());
+    let selected_labels = use_signal(|| initial_labels);
+    let item_labels = use_signal(Vec::new);
     let root_id = use_unique_id();
     let popup_id = use_unique_id();
-    let focused_index = use_signal(|| 0usize);
-    let item_count = use_signal(|| 0usize);
+    let roving = use_roving_state(0);
     let typeahead = use_signal(String::new);
 
-    use_context_provider(|| SelectCtx {
+    use_context_provider(|| SelectBaseCtx {
         open,
         set_open,
-        selected,
         multiple: false,
         disabled: props.disabled,
         popup_id,
-        focused_index,
-        item_count,
+        roving,
+        selected_labels,
+        item_labels,
         typeahead,
+    });
+    use_context_provider(|| SelectValueCtx {
+        selected,
+        multiple: false,
         on_change: props.on_value_change,
     });
     use_outside_dismiss(root_id, move || {
@@ -64,7 +71,7 @@ pub fn Root<T: Clone + PartialEq + 'static>(props: RootProps<T>) -> Element {
             set_open.call(false);
         }
     });
-    use_global_escape_listener(move || {
+    use_escape_layer(open, move || {
         if open() {
             set_open.call(false);
         }
@@ -107,23 +114,30 @@ pub struct MultiProps<T: Clone + PartialEq + 'static> {
 pub fn Multi<T: Clone + PartialEq + 'static>(props: MultiProps<T>) -> Element {
     let (open, set_open) =
         use_controlled(ReadSignal::new(use_signal(|| None)), false, Callback::default());
+    let initial_labels: Vec<String> =
+        props.default_value.iter().filter_map(fallback_label).collect();
     let selected = use_signal(|| props.default_value);
+    let selected_labels = use_signal(|| initial_labels);
+    let item_labels = use_signal(Vec::new);
     let root_id = use_unique_id();
     let popup_id = use_unique_id();
-    let focused_index = use_signal(|| 0usize);
-    let item_count = use_signal(|| 0usize);
+    let roving = use_roving_state(0);
     let typeahead = use_signal(String::new);
 
-    use_context_provider(|| SelectCtx {
+    use_context_provider(|| SelectBaseCtx {
         open,
         set_open,
-        selected,
         multiple: true,
         disabled: props.disabled,
         popup_id,
-        focused_index,
-        item_count,
+        roving,
+        selected_labels,
+        item_labels,
         typeahead,
+    });
+    use_context_provider(|| SelectValueCtx {
+        selected,
+        multiple: true,
         on_change: props.on_value_change,
     });
     use_outside_dismiss(root_id, move || {
@@ -131,7 +145,7 @@ pub fn Multi<T: Clone + PartialEq + 'static>(props: MultiProps<T>) -> Element {
             set_open.call(false);
         }
     });
-    use_global_escape_listener(move || {
+    use_escape_layer(open, move || {
         if open() {
             set_open.call(false);
         }
@@ -163,7 +177,7 @@ pub struct TriggerProps {
 /// Combobox trigger button (`role="combobox"`, `aria-haspopup="listbox"`).
 #[component]
 pub fn Trigger(props: TriggerProps) -> Element {
-    let mut ctx = use_context::<SelectCtx<String>>();
+    let ctx = use_context::<SelectBaseCtx>();
     let is_open = (ctx.open)();
     let is_disabled = (ctx.disabled)();
     let pid = ctx.popup_id.read().clone();
@@ -188,7 +202,7 @@ pub fn Trigger(props: TriggerProps) -> Element {
                 {
                     evt.prevent_default();
                     ctx.set_open.call(true);
-                    ctx.focused_index.set(0);
+                    ctx.roving.focus_first();
                 }
             },
             ..props.attributes,
@@ -211,13 +225,13 @@ pub struct ValueProps {
 /// Displays the currently selected value summary or placeholder text.
 #[component]
 pub fn Value(props: ValueProps) -> Element {
-    let ctx = use_context::<SelectCtx<String>>();
-    let vals = ctx.selected.read();
-    let label = if vals.is_empty() { props.placeholder.clone() } else { vals.join(", ") };
+    let ctx = use_context::<SelectBaseCtx>();
+    let labels = ctx.selected_labels.read();
+    let label = if labels.is_empty() { props.placeholder.clone() } else { labels.join(", ") };
     rsx! {
         span {
             "data-slot": "select-value",
-            "data-placeholder": data_flag(vals.is_empty()),
+            "data-placeholder": data_flag(labels.is_empty()),
             ..props.attributes,
             "{label}"
         }

@@ -3,12 +3,13 @@
 use dioxus::prelude::keyboard_types::{Key, NamedKey};
 use dioxus::prelude::*;
 
-use crate::core::data_flag;
+use crate::core::{data_flag, dom, use_effect_with_cleanup};
 
 #[derive(Clone, Copy)]
 struct DndCtx {
     items: Signal<Vec<String>>,
     grabbed: Signal<Option<usize>>,
+    dragging: Signal<Option<usize>>,
     announcement: Signal<String>,
     on_reorder: Callback<Vec<String>>,
 }
@@ -50,12 +51,30 @@ pub struct RootProps {
 pub fn Root(props: RootProps) -> Element {
     let items = use_signal(|| props.default_items);
     let grabbed = use_signal(|| None::<usize>);
+    let mut dragging = use_signal(|| None::<usize>);
     let announcement = use_signal(String::new);
-    use_context_provider(|| DndCtx { items, grabbed, announcement, on_reorder: props.on_reorder });
+    use_context_provider(|| DndCtx {
+        items,
+        grabbed,
+        dragging,
+        announcement,
+        on_reorder: props.on_reorder,
+    });
+    use_effect_with_cleanup(move || {
+        let guard = if dragging.read().is_some() {
+            dom::add_document_drag_drop_listener(
+                move || dragging.set(None),
+                move || dragging.set(None),
+            )
+        } else {
+            None
+        };
+        move || drop(guard)
+    });
     rsx! {
         div {
             "data-slot": "dnd-list",
-            "data-grabbing": data_flag(grabbed.read().is_some()),
+            "data-grabbing": data_flag(grabbed.read().is_some() || dragging.read().is_some()),
             ..props.attributes,
             {props.children}
         }
@@ -110,9 +129,21 @@ pub fn Item(props: ItemProps) -> Element {
         div {
             role: "listitem",
             tabindex: "0",
-            aria_grabbed: if is_grabbed { "true" } else { "false" },
+            draggable: "true",
             "data-slot": "dnd-item",
             "data-grabbed": data_flag(is_grabbed),
+            ondragstart: move |_| {
+                ctx.dragging.set(Some(props.index));
+                ctx.announcement.set(format!("Dragging item at position {}.", props.index + 1));
+            },
+            ondragover: move |evt: DragEvent| evt.prevent_default(),
+            ondrop: move |evt: DragEvent| {
+                evt.prevent_default();
+                if let Some(from) = ctx.dragging.take() {
+                    ctx.move_item(from, props.index);
+                }
+            },
+            ondragend: move |_| ctx.dragging.set(None),
             onkeydown: move |evt: KeyboardEvent| match evt.key() {
                 Key::Character(ref ch) if ch == " " => {
                     evt.prevent_default();

@@ -2,6 +2,8 @@
 
 use dioxus::prelude::*;
 
+use crate::core::RovingState;
+
 /// Public context shared between tag group roots and child items.
 #[derive(Clone, Copy)]
 pub struct TagGroupCtx {
@@ -9,6 +11,8 @@ pub struct TagGroupCtx {
     pub label_id: Signal<String>,
     /// Whether multiple tags can be selected simultaneously.
     pub multiple: bool,
+    /// Roving keyboard focus controller moving real DOM focus.
+    pub roving: RovingState,
     /// Currently focused tag index.
     pub focused_index: Signal<usize>,
     /// Number of registered tag items.

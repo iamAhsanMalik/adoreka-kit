@@ -1,0 +1,117 @@
+//! Browser `wasm32` RAII focus trap helper for [`super::dom_web`].
+
+use wasm_bindgen::JsCast;
+use web_sys::{Element, HtmlAnchorElement, HtmlElement, HtmlInputElement, KeyboardEvent, Node};
+
+use super::{EventListenerGuard, document, window};
+
+const FOCUSABLE_SELECTOR: &str =
+    "a[href], input:not([type='hidden']), button, select, textarea, [tabindex]";
+
+fn is_focusable(el: &HtmlElement) -> bool {
+    if el.tab_index() < 0
+        || el.has_attribute("disabled")
+        || el.has_attribute("hidden")
+        || el.has_attribute("inert")
+        || el.get_attribute("aria-hidden").as_deref() == Some("true")
+        || el.closest("[hidden], [aria-hidden='true'], [inert]").ok().flatten().is_some()
+    {
+        return false;
+    }
+    if let Some(style) = window().and_then(|w| w.get_computed_style(el).ok().flatten())
+        && (style.get_property_value("display").ok().as_deref() == Some("none")
+            || style.get_property_value("visibility").ok().as_deref() == Some("hidden"))
+    {
+        return false;
+    }
+    match el.tag_name().as_str() {
+        "A" => el
+            .dyn_ref::<HtmlAnchorElement>()
+            .is_some_and(|a| !a.href().is_empty() && a.rel() != "ignore"),
+        "INPUT" => el.dyn_ref::<HtmlInputElement>().is_some_and(|i| i.type_() != "hidden"),
+        "BUTTON" | "SELECT" | "TEXTAREA" => true,
+        _ => el.tab_index() >= 0,
+    }
+}
+
+fn collect_focusable(container: &Element) -> Vec<HtmlElement> {
+    let Ok(nodes) = container.query_selector_all(FOCUSABLE_SELECTOR) else { return Vec::new() };
+    (0..nodes.length())
+        .filter_map(|i| nodes.item(i)?.dyn_into::<HtmlElement>().ok())
+        .filter(is_focusable)
+        .collect()
+}
+
+fn focus_first_or_container(container: &Element) {
+    let list = collect_focusable(container);
+    if let Some(first) = list.first() {
+        let _ = first.focus();
+    } else if let Some(host) = container.dyn_ref::<HtmlElement>() {
+        let _ = host.focus();
+    }
+}
+
+/// Pure-Rust RAII focus trap restoring focus to the prior element on drop.
+pub(crate) struct FocusTrapGuard {
+    restore_focus: Option<HtmlElement>,
+    _guards: Vec<EventListenerGuard>,
+}
+
+impl FocusTrapGuard {
+    pub(crate) fn activate(container_id: &str) -> Option<Self> {
+        let doc = document()?;
+        let container = doc.get_element_by_id(container_id)?;
+        let restore_focus = doc.active_element().and_then(|el| el.dyn_into::<HtmlElement>().ok());
+        focus_first_or_container(&container);
+        let mut guards = Vec::new();
+        let (c_key, d_key) = (container.clone(), doc.clone());
+        if let Some(g) =
+            EventListenerGuard::new(container.clone().into(), "keydown", false, None, move |evt| {
+                let Ok(kb) = evt.dyn_into::<KeyboardEvent>() else { return };
+                if kb.key() != "Tab" {
+                    return;
+                }
+                let focusables = collect_focusable(&c_key);
+                kb.prevent_default();
+                if focusables.is_empty() {
+                    if let Some(host) = c_key.dyn_ref::<HtmlElement>() {
+                        let _ = host.focus();
+                    }
+                    return;
+                }
+                let active = d_key.active_element();
+                let cur = active.as_ref().and_then(|act| {
+                    focusables.iter().position(|el| el.as_ref() as &Element == act)
+                });
+                let next = if kb.shift_key() {
+                    cur.filter(|&i| i > 0).map_or(focusables.len() - 1, |i| i - 1)
+                } else {
+                    cur.filter(|&i| i + 1 < focusables.len()).map_or(0, |i| i + 1)
+                };
+                let _ = focusables[next].focus();
+            })
+        {
+            guards.push(g);
+        }
+        let c_focus = container;
+        if let Some(g) = EventListenerGuard::new(doc.into(), "focusin", true, None, move |evt| {
+            let target = evt.target().and_then(|t| t.dyn_into::<Node>().ok());
+            if !c_focus.contains(target.as_ref()) {
+                focus_first_or_container(&c_focus);
+            }
+        }) {
+            guards.push(g);
+        }
+        Some(Self { restore_focus, _guards: guards })
+    }
+}
+
+impl Drop for FocusTrapGuard {
+    fn drop(&mut self) {
+        if let Some(el) = self.restore_focus.take()
+            && el.is_connected()
+        {
+            let _ = el.focus();
+        }
+    }
+}

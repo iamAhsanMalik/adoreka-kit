@@ -4,7 +4,7 @@ use dioxus::prelude::keyboard_types::{Key, NamedKey};
 use dioxus::prelude::*;
 
 use super::context::{TagGroupCtx, TagSelectionCtx};
-use crate::core::{aria_bool, roving_next_index, use_unique_id};
+use crate::core::{aria_bool, use_roving_state, use_unique_id};
 
 /// Props for [`Root`].
 #[derive(Props, Clone, PartialEq)]
@@ -29,11 +29,18 @@ pub struct RootProps<T: Clone + PartialEq + 'static = String> {
 #[component]
 pub fn Root<T: Clone + PartialEq + 'static>(props: RootProps<T>) -> Element {
     let label_id = use_unique_id();
-    let focused_index = use_signal(|| 0usize);
+    let roving = use_roving_state(0);
+    let focused_index = roving.focused_index;
     let item_count = use_signal(|| 0usize);
     let selected = use_signal(|| props.default_value.into_iter().collect::<Vec<T>>());
 
-    use_context_provider(|| TagGroupCtx { label_id, multiple: false, focused_index, item_count });
+    use_context_provider(|| TagGroupCtx {
+        label_id,
+        multiple: false,
+        roving,
+        focused_index,
+        item_count,
+    });
     use_context_provider(|| TagSelectionCtx {
         selected,
         multiple: false,
@@ -67,11 +74,18 @@ pub struct MultiProps<T: Clone + PartialEq + 'static = String> {
 #[component]
 pub fn Multi<T: Clone + PartialEq + 'static>(props: MultiProps<T>) -> Element {
     let label_id = use_unique_id();
-    let focused_index = use_signal(|| 0usize);
+    let roving = use_roving_state(0);
+    let focused_index = roving.focused_index;
     let item_count = use_signal(|| 0usize);
     let selected = use_signal(|| props.default_value);
 
-    use_context_provider(|| TagGroupCtx { label_id, multiple: true, focused_index, item_count });
+    use_context_provider(|| TagGroupCtx {
+        label_id,
+        multiple: true,
+        roving,
+        focused_index,
+        item_count,
+    });
     use_context_provider(|| TagSelectionCtx {
         selected,
         multiple: true,
@@ -152,7 +166,9 @@ pub fn Item<T: Clone + PartialEq + 'static>(props: ItemProps<T>) -> Element {
     });
 
     let is_selected = sctx.selected.read().contains(&props.value);
-    let tab_index = if *gctx.focused_index.read() == props.index { 0 } else { -1 };
+    let item_id = gctx.roving.item_id(props.index);
+    gctx.roving.register(props.index, item_id.clone(), false);
+    let tab_index = if gctx.roving.is_tab_stop(props.index) { 0 } else { -1 };
     let val_click = props.value.clone();
     let val_key = props.value.clone();
 
@@ -162,11 +178,12 @@ pub fn Item<T: Clone + PartialEq + 'static>(props: ItemProps<T>) -> Element {
             aria_selected: aria_bool(is_selected),
             "data-slot": "tag-group-row",
             div {
+                id: "{item_id}",
                 role: "gridcell",
                 tabindex: "{tab_index}",
                 "data-slot": "tag-group-item",
                 "data-state": if is_selected { "selected" } else { "unselected" },
-                onfocus: move |_| gctx.focused_index.set(props.index),
+                onfocus: move |_| gctx.roving.set_focused(props.index),
                 onclick: move |_| {
                     let mut next = sctx.selected.read().clone();
                     if sctx.multiple {
@@ -181,23 +198,28 @@ pub fn Item<T: Clone + PartialEq + 'static>(props: ItemProps<T>) -> Element {
                     sctx.selected.set(next.clone());
                     sctx.on_change.call(next);
                 },
-                onkeydown: move |evt: KeyboardEvent| {
-                    let count = *gctx.item_count.read();
-                    match evt.key() {
-                        Key::Named(NamedKey::ArrowRight | NamedKey::ArrowDown) => {
-                            evt.prevent_default();
-                            gctx.focused_index.set(roving_next_index(props.index, count, 1, true));
-                        }
-                        Key::Named(NamedKey::ArrowLeft | NamedKey::ArrowUp) => {
-                            evt.prevent_default();
-                            gctx.focused_index.set(roving_next_index(props.index, count, -1, true));
-                        }
-                        Key::Named(NamedKey::Backspace | NamedKey::Delete) => {
-                            evt.prevent_default();
-                            sctx.on_remove.call(val_key.clone());
-                        }
-                        _ => {}
+                onkeydown: move |evt: KeyboardEvent| match evt.key() {
+                    Key::Named(NamedKey::ArrowRight | NamedKey::ArrowDown) => {
+                        evt.prevent_default();
+                        gctx.roving.focus_move(props.index, 1, true);
                     }
+                    Key::Named(NamedKey::ArrowLeft | NamedKey::ArrowUp) => {
+                        evt.prevent_default();
+                        gctx.roving.focus_move(props.index, -1, true);
+                    }
+                    Key::Named(NamedKey::Home) => {
+                        evt.prevent_default();
+                        gctx.roving.focus_first();
+                    }
+                    Key::Named(NamedKey::End) => {
+                        evt.prevent_default();
+                        gctx.roving.focus_last();
+                    }
+                    Key::Named(NamedKey::Backspace | NamedKey::Delete) => {
+                        evt.prevent_default();
+                        sctx.on_remove.call(val_key.clone());
+                    }
+                    _ => {}
                 },
                 ..props.attributes,
                 {props.children}

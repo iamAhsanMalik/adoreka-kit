@@ -4,21 +4,22 @@ use std::collections::HashSet;
 
 use dioxus::prelude::keyboard_types::{Key, NamedKey};
 use dioxus::prelude::*;
+use dioxus_vdom::use_drop;
 
-use crate::core::{aria_bool, data_flag};
+use crate::core::{aria_bool, data_flag, dom, use_unique_id};
 
 #[derive(Clone, Copy)]
 struct TreeCtx {
+    base_id: Signal<String>,
     expanded: Signal<HashSet<String>>,
     selected: Signal<Option<String>>,
+    visible_ids: Signal<Vec<String>>,
     on_select: Callback<String>,
 }
 
 #[derive(Clone)]
 struct TreeItemCtx {
     id: String,
-    is_expanded: bool,
-    is_selected: bool,
 }
 
 /// Props for [`Root`].
@@ -43,9 +44,17 @@ pub struct RootProps {
 /// Top-level tree container (`role="tree"`).
 #[component]
 pub fn Root(props: RootProps) -> Element {
+    let base_id = use_unique_id();
     let expanded = use_signal(|| props.default_expanded);
     let selected = use_signal(|| None::<String>);
-    use_context_provider(|| TreeCtx { expanded, selected, on_select: props.on_select });
+    let visible_ids = use_signal(Vec::new);
+    use_context_provider(|| TreeCtx {
+        base_id,
+        expanded,
+        selected,
+        visible_ids,
+        on_select: props.on_select,
+    });
     rsx! {
         div {
             role: "tree",
@@ -78,7 +87,7 @@ pub fn Item(props: ItemProps) -> Element {
     let ctx = use_context::<TreeCtx>();
     let is_expanded = ctx.expanded.read().contains(&props.id);
     let is_selected = ctx.selected.read().as_deref() == Some(props.id.as_str());
-    use_context_provider(|| TreeItemCtx { id: props.id.clone(), is_expanded, is_selected });
+    use_context_provider(|| TreeItemCtx { id: props.id.clone() });
 
     rsx! {
         div {
@@ -110,11 +119,25 @@ pub struct TriggerProps {
 pub fn Trigger(props: TriggerProps) -> Element {
     let mut ctx = use_context::<TreeCtx>();
     let item = use_context::<TreeItemCtx>();
+    let id_reg = item.id.clone();
+    let id_drop = item.id.clone();
     let id_click = item.id.clone();
-    let id_key = item.id;
+    let id_key = item.id.clone();
+    let base = ctx.base_id.read().clone();
+    let btn_id = format!("{base}-node-{}", item.id);
+
+    use_effect(move || {
+        if !ctx.visible_ids.peek().iter().any(|v| v == &id_reg) {
+            ctx.visible_ids.write().push(id_reg.clone());
+        }
+    });
+    use_drop(move || {
+        ctx.visible_ids.write().retain(|v| v != &id_drop);
+    });
 
     rsx! {
         button {
+            id: "{btn_id}",
             r#type: "button",
             "data-slot": "tree-view-trigger",
             onclick: move |_| {
@@ -134,11 +157,41 @@ pub fn Trigger(props: TriggerProps) -> Element {
                     evt.prevent_default();
                     ctx.expanded.write().remove(&id_key);
                 }
+                Key::Named(NamedKey::ArrowDown) => {
+                    evt.prevent_default();
+                    focus_neighbor(ctx, &id_key, 1);
+                }
+                Key::Named(NamedKey::ArrowUp) => {
+                    evt.prevent_default();
+                    focus_neighbor(ctx, &id_key, -1);
+                }
+                Key::Named(NamedKey::Home) => {
+                    evt.prevent_default();
+                    if let Some(first) = ctx.visible_ids.peek().first() {
+                        dom::focus_element_by_id(&format!("{}-node-{first}", ctx.base_id.peek()));
+                    }
+                }
+                Key::Named(NamedKey::End) => {
+                    evt.prevent_default();
+                    if let Some(last) = ctx.visible_ids.peek().last() {
+                        dom::focus_element_by_id(&format!("{}-node-{last}", ctx.base_id.peek()));
+                    }
+                }
                 _ => {}
             },
             ..props.attributes,
             {props.children}
         }
+    }
+}
+
+fn focus_neighbor(ctx: TreeCtx, current: &str, delta: isize) {
+    let ids = ctx.visible_ids.peek();
+    let Some(pos) = ids.iter().position(|id| id == current) else { return };
+    let target =
+        if delta > 0 { (pos + 1).min(ids.len().saturating_sub(1)) } else { pos.saturating_sub(1) };
+    if let Some(id) = ids.get(target) {
+        dom::focus_element_by_id(&format!("{}-node-{id}", ctx.base_id.peek()));
     }
 }
 
@@ -155,8 +208,9 @@ pub struct ContentProps {
 /// Collapsible child group (`role="group"`) rendered when parent [`Item`] is expanded.
 #[component]
 pub fn Content(props: ContentProps) -> Element {
+    let ctx = use_context::<TreeCtx>();
     let item = use_context::<TreeItemCtx>();
-    if !item.is_expanded {
+    if !ctx.expanded.read().contains(&item.id) {
         return rsx! {};
     }
     rsx! {
@@ -183,13 +237,16 @@ pub struct IndicatorProps {
 /// Decorative expand/collapse chevron reflecting the parent node state.
 #[component]
 pub fn Indicator(props: IndicatorProps) -> Element {
+    let ctx = use_context::<TreeCtx>();
     let item = use_context::<TreeItemCtx>();
+    let is_expanded = ctx.expanded.read().contains(&item.id);
+    let is_selected = ctx.selected.read().as_deref() == Some(item.id.as_str());
     rsx! {
         span {
             aria_hidden: "true",
             "data-slot": "tree-view-indicator",
-            "data-state": if item.is_expanded { "open" } else { "closed" },
-            "data-selected": data_flag(item.is_selected),
+            "data-state": if is_expanded { "open" } else { "closed" },
+            "data-selected": data_flag(is_selected),
             ..props.attributes,
             {props.children}
         }

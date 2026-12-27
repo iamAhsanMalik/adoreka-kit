@@ -307,3 +307,34 @@ fn ssr_overlay_primitives() {
     assert!(html.contains("data-slot=\"popover-popup\"") && html.contains("More context"));
     assert!(html.contains("role=\"tooltip\"") && html.contains("Helpful note"));
 }
+
+#[test]
+fn ssr_generic_select_and_combobox_non_string() {
+    use adoreka_headless::{combobox, select};
+
+    #[component]
+    fn App() -> Element {
+        rsx! {
+            select::Root::<u32> {
+                open: Some(true),
+                default_value: Some(42),
+                select::Trigger { select::Value { placeholder: "Pick ID" } }
+                select::Popup {
+                    select::Item::<u32> { index: 0, value: 42, text_value: "Forty Two".to_owned(), "Forty Two" }
+                    select::Item::<u32> { index: 1, value: 99, text_value: "Ninety Nine".to_owned(), "Ninety Nine" }
+                }
+            }
+            combobox::Root::<u32> {
+                open: Some(true),
+                combobox::Input { placeholder: "Search ID" }
+                combobox::Popup {
+                    combobox::Item::<u32> { index: 0, value: 7, text_value: "Seven".to_owned(), "Seven" }
+                    combobox::Empty { "No match" }
+                }
+            }
+        }
+    }
+    let html = render_element(rsx! { App {} });
+    assert!(html.contains("Forty Two") && html.contains("role=\"listbox\""));
+    assert!(html.contains("Seven"));
+}

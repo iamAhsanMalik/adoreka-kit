@@ -3,6 +3,7 @@
 use dioxus::prelude::*;
 
 use super::types::{ToastEntry, ToastOptions, ToastPosition, ToastType, ToastUpdate, ToastVariant};
+use crate::core::dom;
 
 /// Reactive handle for pushing, updating, and dismissing toast notifications.
 #[derive(Clone, Copy)]
@@ -16,17 +17,34 @@ impl Toasts {
     pub fn show(&mut self, title: String, toast_type: ToastType, options: ToastOptions) -> usize {
         let id = *self.next_id.read();
         self.next_id.set(id + 1);
+        let duration = options.duration;
+        let permanent = options.permanent;
         self.items.write().push(ToastEntry {
             id,
             title,
             description: options.description,
             toast_type,
             variant: options.variant,
-            duration: options.duration,
-            permanent: options.permanent,
+            duration,
+            permanent,
             dismissible: options.dismissible,
         });
+        if !permanent
+            && let Some(dur) = duration
+            && let Ok(ms) = u32::try_from(dur.as_millis())
+            && ms > 0
+        {
+            let mut items = self.items;
+            dom::schedule_timeout(ms, move || {
+                items.write().retain(|t| t.id != id);
+            });
+        }
         id
+    }
+
+    /// Returns the reactive list signal of currently queued toast entries.
+    pub fn items(&self) -> Signal<Vec<ToastEntry>> {
+        self.items
     }
 
     /// Applies a partial [`ToastUpdate`] to an existing toast by `id`.
@@ -140,7 +158,8 @@ pub struct ListProps {
 /// Live region listing queued notifications (`role="region"`, `aria-live="polite"`).
 #[component]
 pub fn List(props: ListProps) -> Element {
-    let _ = use_context::<Toasts>();
+    let mut toasts = use_context::<Toasts>();
+    let entries = toasts.items.read().clone();
     rsx! {
         div {
             role: "region",
@@ -148,6 +167,23 @@ pub fn List(props: ListProps) -> Element {
             aria_live: "polite",
             "data-slot": "toast-list",
             ..props.attributes,
+            for entry in entries {
+                Root {
+                    key: "{entry.id}",
+                    toast_type: entry.toast_type,
+                    variant: entry.variant,
+                    Title { "{entry.title}" }
+                    if let Some(desc) = entry.description {
+                        Description { "{desc}" }
+                    }
+                    if entry.dismissible {
+                        Close {
+                            on_close: move |()| toasts.dismiss(entry.id),
+                            "×"
+                        }
+                    }
+                }
+            }
             {props.children}
         }
     }
