@@ -31,12 +31,13 @@ pub fn SeekBar(props: SeekBarProps) -> Element {
     let mut ctx = use_audio_player();
     let slider_id = use_unique_id();
     let mut dragging = use_signal(|| false);
-    let max = ctx.current_track().map_or(0, |t| t.duration_secs);
+    let max_f = ctx.effective_duration();
+    let max = max_f.round() as u64;
     let cur = (*ctx.current_time.read()).round() as u64;
     let sid = slider_id.read().clone();
     let mut apply_seek = move |client_x: f64| {
         if let Some(ratio) = pointer_ratio(&slider_id.peek(), client_x) {
-            ctx.seek(ratio * max as f64);
+            ctx.seek(ratio * max_f);
         }
     };
     rsx! {
@@ -51,6 +52,7 @@ pub fn SeekBar(props: SeekBarProps) -> Element {
             "data-slot": "audio-seek",
             onpointerdown: move |evt: PointerEvent| {
                 dragging.set(true);
+                dom::set_pointer_capture(&slider_id.peek(), evt.data().pointer_id());
                 apply_seek(evt.client_coordinates().x);
             },
             onpointermove: move |evt: PointerEvent| {
@@ -58,9 +60,15 @@ pub fn SeekBar(props: SeekBarProps) -> Element {
                     apply_seek(evt.client_coordinates().x);
                 }
             },
-            onpointerup: move |_| dragging.set(false),
-            onpointercancel: move |_| dragging.set(false),
-            onpointerleave: move |_| dragging.set(false),
+            onpointerup: move |evt: PointerEvent| {
+                dragging.set(false);
+                dom::release_pointer_capture(&slider_id.peek(), evt.data().pointer_id());
+            },
+            onpointercancel: move |evt: PointerEvent| {
+                dragging.set(false);
+                dom::release_pointer_capture(&slider_id.peek(), evt.data().pointer_id());
+            },
+            onlostpointercapture: move |_| dragging.set(false),
             onkeydown: move |evt: KeyboardEvent| {
                 match evt.key() {
                     Key::Named(NamedKey::ArrowRight) => {
@@ -126,6 +134,7 @@ pub fn VolumeSlider(props: VolumeSliderProps) -> Element {
             "data-slot": "audio-volume",
             onpointerdown: move |evt: PointerEvent| {
                 dragging.set(true);
+                dom::set_pointer_capture(&slider_id.peek(), evt.data().pointer_id());
                 apply_volume(evt.client_coordinates().x);
             },
             onpointermove: move |evt: PointerEvent| {
@@ -133,9 +142,15 @@ pub fn VolumeSlider(props: VolumeSliderProps) -> Element {
                     apply_volume(evt.client_coordinates().x);
                 }
             },
-            onpointerup: move |_| dragging.set(false),
-            onpointercancel: move |_| dragging.set(false),
-            onpointerleave: move |_| dragging.set(false),
+            onpointerup: move |evt: PointerEvent| {
+                dragging.set(false);
+                dom::release_pointer_capture(&slider_id.peek(), evt.data().pointer_id());
+            },
+            onpointercancel: move |evt: PointerEvent| {
+                dragging.set(false);
+                dom::release_pointer_capture(&slider_id.peek(), evt.data().pointer_id());
+            },
+            onlostpointercapture: move |_| dragging.set(false),
             onkeydown: move |evt: KeyboardEvent| {
                 match evt.key() {
                     Key::Named(NamedKey::ArrowRight | NamedKey::ArrowUp) => {

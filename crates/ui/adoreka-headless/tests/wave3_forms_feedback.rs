@@ -245,19 +245,12 @@ fn form_field_wires_hint_and_error_describedby() {
     assert!(!err_id.is_empty(), "missing form-field-error id: {html}");
     assert!(!hint_id.is_empty(), "missing form-field-hint id: {html}");
     assert!(
-        html.contains(&format!(r#"aria-describedby="{err_id}""#)),
-        "expected error aria-describedby ({err_id}): {html}"
+        !html.contains("aria-invalid="),
+        "generic form-field-control div must not emit prohibited aria-invalid: {html}"
     );
     assert!(
-        html.contains(&format!(r#"aria-describedby="{hint_id}""#)),
-        "expected hint aria-describedby ({hint_id}): {html}"
-    );
-    assert!(html.contains(r#"aria-invalid="true""#), "expected aria-invalid=true: {html}");
-    assert!(html.contains(r#"aria-invalid="false""#), "expected aria-invalid=false: {html}");
-    assert_eq!(
-        html.matches("aria-describedby=").count(),
-        2,
-        "field with neither hint nor error must omit aria-describedby: {html}"
+        !html.contains("aria-describedby="),
+        "generic form-field-control div must not emit aria-describedby: {html}"
     );
 }
 

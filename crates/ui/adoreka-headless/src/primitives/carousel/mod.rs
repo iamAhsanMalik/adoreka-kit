@@ -2,8 +2,7 @@
 
 mod controls;
 
-use std::collections::{BTreeSet, HashMap};
-use std::rc::Rc;
+use std::collections::BTreeSet;
 
 use dioxus::prelude::*;
 use dioxus_vdom::use_drop;
@@ -46,7 +45,6 @@ pub(super) struct CarouselCtx {
     pub(super) loop_slides: Signal<bool>,
     pub(super) orientation: Signal<CarouselOrientation>,
     pub(super) roving: RovingState,
-    pub(super) slide_mounted: CopyValue<HashMap<usize, Rc<MountedData>>>,
 }
 
 impl CarouselCtx {
@@ -58,6 +56,10 @@ impl CarouselCtx {
         self.slide_indices.read().len()
     }
 
+    pub(super) fn slide_count_peek(self) -> usize {
+        self.slide_indices.peek().len()
+    }
+
     pub(super) fn register_slide(mut self, index: usize) {
         if !self.slide_indices.peek().contains(&index) {
             self.slide_indices.write().insert(index);
@@ -67,15 +69,6 @@ impl CarouselCtx {
     pub(super) fn unregister_slide(mut self, index: usize) {
         if let Ok(mut set) = self.slide_indices.try_write() {
             set.remove(&index);
-        }
-        if let Ok(mut map) = self.slide_mounted.try_write() {
-            map.remove(&index);
-        }
-    }
-
-    pub(super) fn register_slide_mounted(mut self, index: usize, data: Rc<MountedData>) {
-        if let Ok(mut map) = self.slide_mounted.try_write() {
-            map.insert(index, data);
         }
     }
 }
@@ -129,7 +122,10 @@ pub fn Root(props: RootProps) -> Element {
         }
     }));
     let roving = use_roving_state(props.default_index);
-    let slide_mounted = use_hook(|| CopyValue::new(HashMap::new()));
+    use_effect(move || {
+        let cur = (active)();
+        roving.set_focused(cur);
+    });
     use_context_provider(|| CarouselCtx {
         base_id,
         active,
@@ -138,7 +134,6 @@ pub fn Root(props: RootProps) -> Element {
         loop_slides,
         orientation,
         roving,
-        slide_mounted,
     });
     rsx! {
         section {
@@ -215,7 +210,7 @@ pub struct SlideProps {
     pub children: Element,
 }
 
-/// Individual slide (`role="group"`, `aria-roledescription="slide"`).
+/// Individual slide (`role="tabpanel"`, `aria-roledescription="slide"`).
 #[component]
 pub fn Slide(props: SlideProps) -> Element {
     let ctx = use_context::<CarouselCtx>();
@@ -241,13 +236,12 @@ pub fn Slide(props: SlideProps) -> Element {
     rsx! {
         div {
             id: "{slide_id}",
-            role: "group",
+            role: "tabpanel",
             aria_roledescription: "slide",
             aria_label: "{label}",
             hidden: !is_active,
             "data-slot": "carousel-slide",
             "data-active": data_flag(is_active),
-            onmounted: move |evt| ctx.register_slide_mounted(idx, evt.data()),
             ..props.attributes,
             {props.children}
         }

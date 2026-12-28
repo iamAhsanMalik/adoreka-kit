@@ -98,8 +98,15 @@ pub fn Group(props: GroupProps) -> Element {
             controlled_size.set(size_prop);
         }
     }));
+    let on_size_change_prop = props.on_size_change;
+    let mut on_size_change_sig = use_signal(|| on_size_change_prop);
+    use_effect(use_reactive!(|(on_size_change_prop,)| {
+        if *on_size_change_sig.peek() != on_size_change_prop {
+            on_size_change_sig.set(on_size_change_prop);
+        }
+    }));
     let on_size_change = use_callback(move |next: f64| {
-        if let Some(handler) = props.on_size_change {
+        if let Some(handler) = *on_size_change_sig.peek() {
             handler.call(next);
         }
     });
@@ -215,52 +222,37 @@ pub fn Handle(props: HandleProps) -> Element {
             onpointerdown: move |evt: PointerEvent| {
                 evt.prevent_default();
                 ctx.dragging.set(true);
-                capture_pointer(&handle_id.peek(), evt.data().pointer_id());
+                dom::set_pointer_capture(&handle_id.peek(), evt.data().pointer_id());
             },
             onpointerup: move |evt: PointerEvent| {
-                release_pointer(&handle_id.peek(), evt.data().pointer_id());
+                ctx.dragging.set(false);
+                dom::release_pointer_capture(&handle_id.peek(), evt.data().pointer_id());
             },
             onpointercancel: move |evt: PointerEvent| {
-                release_pointer(&handle_id.peek(), evt.data().pointer_id());
+                ctx.dragging.set(false);
+                dom::release_pointer_capture(&handle_id.peek(), evt.data().pointer_id());
             },
+            onlostpointercapture: move |_| ctx.dragging.set(false),
             onkeydown: move |evt: KeyboardEvent| {
                 let step = if props.step.is_finite() { props.step } else { 0.0 };
-                let delta = match evt.key() {
-                    Key::Named(NamedKey::ArrowRight | NamedKey::ArrowDown) => step,
-                    Key::Named(NamedKey::ArrowLeft | NamedKey::ArrowUp) => -step,
+                let orient = *ctx.orientation.peek();
+                let cur = *ctx.size_pct.peek();
+                let next = match (orient, evt.key()) {
+                    (Orientation::Horizontal, Key::Named(NamedKey::ArrowRight))
+                    | (Orientation::Vertical, Key::Named(NamedKey::ArrowDown)) => cur + step,
+                    (Orientation::Horizontal, Key::Named(NamedKey::ArrowLeft))
+                    | (Orientation::Vertical, Key::Named(NamedKey::ArrowUp)) => cur - step,
+                    (_, Key::Named(NamedKey::Home)) => *ctx.min_pct.peek(),
+                    (_, Key::Named(NamedKey::End)) => *ctx.max_pct.peek(),
                     _ => return,
                 };
                 evt.prevent_default();
-                ctx.set_size_pct.call(*ctx.size_pct.peek() + delta);
+                ctx.set_size_pct.call(next);
             },
             ..merged,
         }
     }
 }
-
-#[cfg(target_arch = "wasm32")]
-fn capture_pointer(id: &str, pointer_id: i32) {
-    if let Some(el) =
-        web_sys::window().and_then(|w| w.document()).and_then(|d| d.get_element_by_id(id))
-    {
-        let _ = el.set_pointer_capture(pointer_id);
-    }
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-fn capture_pointer(_id: &str, _pointer_id: i32) {}
-
-#[cfg(target_arch = "wasm32")]
-fn release_pointer(id: &str, pointer_id: i32) {
-    if let Some(el) =
-        web_sys::window().and_then(|w| w.document()).and_then(|d| d.get_element_by_id(id))
-    {
-        let _ = el.release_pointer_capture(pointer_id);
-    }
-}
-
-#[cfg(not(target_arch = "wasm32"))]
-fn release_pointer(_id: &str, _pointer_id: i32) {}
 
 fn normalize_bounds(min_size: f64, max_size: f64) -> (f64, f64) {
     let min_pct = if min_size.is_finite() { min_size.clamp(0.0, 100.0) } else { 0.0 };

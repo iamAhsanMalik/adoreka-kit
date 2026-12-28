@@ -89,7 +89,9 @@ fn matches_accept(file_name: &str, content_type: Option<&str>, accept: &str) -> 
     let mime_lower =
         content_type.map(|ct| ct.split(';').next().unwrap_or("").trim().to_ascii_lowercase());
     tokens.iter().any(|tok| {
-        if tok.starts_with('.') {
+        if tok == "*/*" || tok == "*" {
+            true
+        } else if tok.starts_with('.') {
             name_lower.ends_with(tok.as_str())
         } else if let Some(prefix) = tok.strip_suffix('*') {
             mime_lower.as_deref().is_some_and(|ct| ct.starts_with(prefix))
@@ -266,5 +268,8 @@ mod tests {
             "application/pdf"
         ));
         assert!(matches_accept("any.bin", None, "  ,  "));
+        assert!(matches_accept("archive.tar", Some("application/x-tar"), "*/*"));
+        assert!(matches_accept("unknown", None, "*/*"));
+        assert!(matches_accept("doc.pdf", Some("application/pdf"), "image/*, */*"));
     }
 }

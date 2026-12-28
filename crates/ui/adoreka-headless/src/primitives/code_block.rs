@@ -30,9 +30,17 @@ pub fn CodeBlock(
     attributes: Vec<Attribute>,
 ) -> Element {
     let has_header = title.is_some() || language.is_some() || copyable;
-    let lang_attr = language.clone().unwrap_or_default();
-    let lines: Vec<String> =
-        code.split('\n').map(|line| line.strip_suffix('\r').unwrap_or(line).to_owned()).collect();
+    let pre_label = match (&title, &language) {
+        (Some(t), _) => format!("Code: {t}"),
+        (None, Some(l)) => format!("{l} code"),
+        (None, None) => "Code block".to_owned(),
+    };
+    let lang_attr = language.clone();
+    let lines: Vec<String> = if show_line_numbers {
+        code.split('\n').map(|line| line.strip_suffix('\r').unwrap_or(line).to_owned()).collect()
+    } else {
+        Vec::new()
+    };
     let last_line_idx = lines.len().saturating_sub(1);
 
     rsx! {
@@ -61,6 +69,7 @@ pub fn CodeBlock(
             }
             pre {
                 tabindex: "0",
+                "aria-label": pre_label,
                 "data-slot": "code-block-pre",
                 if show_line_numbers {
                     code {

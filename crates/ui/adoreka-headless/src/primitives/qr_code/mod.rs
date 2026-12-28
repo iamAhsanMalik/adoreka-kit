@@ -6,6 +6,7 @@ mod matrix;
 mod qr_encode;
 mod qr_tables;
 mod qr_versions;
+mod svg_path;
 
 pub use components::{
     Actions, ActionsProps, Barcode, BarcodeProps, Caption, CaptionProps, Frame, FrameProps,

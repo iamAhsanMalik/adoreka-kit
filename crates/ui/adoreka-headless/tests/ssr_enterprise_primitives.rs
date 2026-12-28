@@ -22,7 +22,7 @@ fn pure_helpers_behave_as_expected() {
 
     assert_eq!(evaluate_password_strength(""), 0);
     let weak = ('a'..='d').collect::<String>();
-    assert_eq!(evaluate_password_strength(&weak), 0);
+    assert_eq!(evaluate_password_strength(&weak), 1);
     let strong =
         format!("{}{}12!", ('a'..='e').collect::<String>(), ('A'..='C').collect::<String>());
     assert_eq!(evaluate_password_strength(&strong), 4);

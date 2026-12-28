@@ -52,6 +52,7 @@ pub fn SeekBar(props: SeekBarProps) -> Element {
             "data-slot": "video-seek",
             onpointerdown: move |evt: PointerEvent| {
                 dragging.set(true);
+                dom::set_pointer_capture(&slider_id.peek(), evt.data().pointer_id());
                 apply_seek(evt.client_coordinates().x);
             },
             onpointermove: move |evt: PointerEvent| {
@@ -59,9 +60,15 @@ pub fn SeekBar(props: SeekBarProps) -> Element {
                     apply_seek(evt.client_coordinates().x);
                 }
             },
-            onpointerup: move |_| dragging.set(false),
-            onpointercancel: move |_| dragging.set(false),
-            onpointerleave: move |_| dragging.set(false),
+            onpointerup: move |evt: PointerEvent| {
+                dragging.set(false);
+                dom::release_pointer_capture(&slider_id.peek(), evt.data().pointer_id());
+            },
+            onpointercancel: move |evt: PointerEvent| {
+                dragging.set(false);
+                dom::release_pointer_capture(&slider_id.peek(), evt.data().pointer_id());
+            },
+            onlostpointercapture: move |_| dragging.set(false),
             onkeydown: move |evt: KeyboardEvent| {
                 match evt.key() {
                     Key::Named(NamedKey::ArrowRight) => {
@@ -126,6 +133,7 @@ pub fn VolumeSlider(props: VolumeSliderProps) -> Element {
             "data-slot": "video-volume",
             onpointerdown: move |evt: PointerEvent| {
                 dragging.set(true);
+                dom::set_pointer_capture(&slider_id.peek(), evt.data().pointer_id());
                 apply_volume(evt.client_coordinates().x);
             },
             onpointermove: move |evt: PointerEvent| {
@@ -133,9 +141,15 @@ pub fn VolumeSlider(props: VolumeSliderProps) -> Element {
                     apply_volume(evt.client_coordinates().x);
                 }
             },
-            onpointerup: move |_| dragging.set(false),
-            onpointercancel: move |_| dragging.set(false),
-            onpointerleave: move |_| dragging.set(false),
+            onpointerup: move |evt: PointerEvent| {
+                dragging.set(false);
+                dom::release_pointer_capture(&slider_id.peek(), evt.data().pointer_id());
+            },
+            onpointercancel: move |evt: PointerEvent| {
+                dragging.set(false);
+                dom::release_pointer_capture(&slider_id.peek(), evt.data().pointer_id());
+            },
+            onlostpointercapture: move |_| dragging.set(false),
             onkeydown: move |evt: KeyboardEvent| {
                 match evt.key() {
                     Key::Named(NamedKey::ArrowRight | NamedKey::ArrowUp) => {

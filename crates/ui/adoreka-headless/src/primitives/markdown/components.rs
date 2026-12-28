@@ -82,6 +82,7 @@ pub fn Root(props: RootProps) -> Element {
                     GroupedBlock::Single(MarkdownBlock::CodeBlock { language, code }) => rsx! {
                         pre {
                             key: "{idx}",
+                            tabindex: "0",
                             "data-slot": "markdown-code",
                             "data-language": language.clone(),
                             code { "{code}" }
@@ -95,13 +96,14 @@ pub fn Root(props: RootProps) -> Element {
 }
 
 fn render_heading(idx: usize, level: u8, id: &str, text: &str) -> Element {
+    let text = text.to_string();
     match level {
-        1 => rsx! { h1 { key: "{idx}", id: "{id}", "{text}" } },
-        2 => rsx! { h2 { key: "{idx}", id: "{id}", "{text}" } },
-        3 => rsx! { h3 { key: "{idx}", id: "{id}", "{text}" } },
-        4 => rsx! { h4 { key: "{idx}", id: "{id}", "{text}" } },
-        5 => rsx! { h5 { key: "{idx}", id: "{id}", "{text}" } },
-        _ => rsx! { h6 { key: "{idx}", id: "{id}", "{text}" } },
+        1 => rsx! { h1 { key: "{idx}", id: "{id}", InlineText { text } } },
+        2 => rsx! { h2 { key: "{idx}", id: "{id}", InlineText { text } } },
+        3 => rsx! { h3 { key: "{idx}", id: "{id}", InlineText { text } } },
+        4 => rsx! { h4 { key: "{idx}", id: "{id}", InlineText { text } } },
+        5 => rsx! { h5 { key: "{idx}", id: "{id}", InlineText { text } } },
+        _ => rsx! { h6 { key: "{idx}", id: "{id}", InlineText { text } } },
     }
 }
 
@@ -111,7 +113,7 @@ fn InlineText(text: String) -> Element {
     rsx! {
         for (idx, span) in spans.into_iter().enumerate() {
             match span {
-                InlineSpan::Text(s) => rsx! { span { key: "{idx}", "{s}" } },
+                InlineSpan::Text(s) => rsx! { Fragment { key: "{idx}", "{s}" } },
                 InlineSpan::Code(s) => rsx! { code { key: "{idx}", "{s}" } },
                 InlineSpan::Bold(s) => rsx! { strong { key: "{idx}", "{s}" } },
                 InlineSpan::Link { label, url } => rsx! { a { key: "{idx}", href: "{url}", "{label}" } },

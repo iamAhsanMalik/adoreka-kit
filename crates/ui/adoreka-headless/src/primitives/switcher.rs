@@ -1,11 +1,13 @@
 //! Headless searchable workspace/scope switcher listbox primitive.
 
+use std::rc::Rc;
+
 use dioxus::prelude::keyboard_types::{Key, NamedKey};
 use dioxus::prelude::*;
 
 use crate::core::attributes::use_sync_explicit_id;
 use crate::core::{
-    RovingState, aria_bool, data_flag, merge_attributes, use_escape_layer,
+    RovingState, aria_bool, data_flag, dom, merge_attributes, use_escape_layer,
     use_outside_dismiss_when, use_roving_state, use_unique_id,
 };
 
@@ -47,16 +49,16 @@ impl ScopeOption {
 /// Filters scope options case-insensitively by label, domain, or metadata.
 #[must_use]
 pub fn filter_scopes(options: &[ScopeOption], query: &str) -> Vec<ScopeOption> {
-    let needle = query.trim().to_ascii_lowercase();
+    let needle = query.trim().to_lowercase();
     if needle.is_empty() {
         return options.to_vec();
     }
     options
         .iter()
         .filter(|opt| {
-            opt.label.to_ascii_lowercase().contains(&needle)
-                || opt.domain.as_deref().is_some_and(|d| d.to_ascii_lowercase().contains(&needle))
-                || opt.meta.as_deref().is_some_and(|m| m.to_ascii_lowercase().contains(&needle))
+            opt.label.to_lowercase().contains(&needle)
+                || opt.domain.as_deref().is_some_and(|d| d.to_lowercase().contains(&needle))
+                || opt.meta.as_deref().is_some_and(|m| m.to_lowercase().contains(&needle))
         })
         .cloned()
         .collect()
@@ -104,26 +106,55 @@ pub struct ScopeSwitcherProps {
     pub attributes: Vec<Attribute>,
 }
 
+#[derive(Clone, Copy)]
+struct ScopeCloseCtx {
+    open: Signal<bool>,
+    trigger_mounted: CopyValue<Option<Rc<MountedData>>>,
+    trigger_id: Signal<String>,
+}
+
+impl ScopeCloseCtx {
+    fn close_and_restore(mut self) {
+        self.open.set(false);
+        let mounted = self.trigger_mounted.try_peek().ok().and_then(|g| g.clone());
+        let tid = self.trigger_id.try_peek().ok().map(|s| s.clone()).unwrap_or_default();
+        dom::focus_mounted(mounted, &tid);
+    }
+}
+
 /// Searchable scope/workspace selector with `listbox` popup semantics.
 #[component]
 pub fn ScopeSwitcher(props: ScopeSwitcherProps) -> Element {
     let mut open = use_signal(|| props.default_open);
     let mut query = use_signal(String::new);
+    let mut pending_focus = use_signal(|| None::<bool>);
     let root_id = use_unique_id();
+    let trigger_id = use_unique_id();
+    let mut trigger_mounted = use_hook(|| CopyValue::new(None::<Rc<MountedData>>));
     use_sync_explicit_id(root_id, &props.attributes);
     let listbox_id = use_unique_id()();
     let roving = use_roving_state(0);
+    let close = ScopeCloseCtx { open, trigger_mounted, trigger_id };
 
-    use_outside_dismiss_when(root_id, open, move || {
-        if open() {
-            open.set(false);
+    use_effect(move || {
+        let pending = *pending_focus.read();
+        if !open() {
+            if pending.is_some() {
+                pending_focus.set(None);
+            }
+        } else if let Some(first) = pending
+            && roving.has_enabled_item()
+        {
+            pending_focus.set(None);
+            if first {
+                roving.focus_first();
+            } else {
+                roving.focus_last();
+            }
         }
     });
-    use_escape_layer(open, move || {
-        if open() {
-            open.set(false);
-        }
-    });
+    use_outside_dismiss_when(root_id, open, move || open.set(false));
+    use_escape_layer(open, move || close.close_and_restore());
 
     let active_label = props
         .options
@@ -136,39 +167,41 @@ pub fn ScopeSwitcher(props: ScopeSwitcherProps) -> Element {
     let rid = root_id.read().clone();
     let merged =
         merge_attributes(vec![vec![Attribute::new("id", rid, None, false)], props.attributes]);
+    let controls_id = open().then_some(listbox_id.clone());
 
     rsx! {
         div {
             "data-slot": "scope-switcher",
             "data-open": data_flag(open()),
             onkeydown: move |evt| {
-                if evt.key() == Key::Named(NamedKey::Escape) && open() {
+                #[cfg(not(target_arch = "wasm32"))]
+                if evt.key() == Key::Named(NamedKey::Escape) && *open.peek() {
                     evt.prevent_default();
-                    open.set(false);
+                    close.close_and_restore();
                 }
+                #[cfg(target_arch = "wasm32")]
+                let _ = evt;
             },
             ..merged,
             button {
+                id: trigger_id.read().clone(),
                 r#type: "button",
                 "data-slot": "scope-switcher-trigger",
                 aria_haspopup: "listbox",
                 aria_expanded: aria_bool(open()),
-                aria_controls: listbox_id.clone(),
-                onclick: move |_| open.set(!open()),
-                onkeydown: move |evt| {
-                    if open() {
-                        match evt.key() {
-                            Key::Named(NamedKey::ArrowDown) => {
-                                evt.prevent_default();
-                                roving.focus_first();
-                            }
-                            Key::Named(NamedKey::ArrowUp) => {
-                                evt.prevent_default();
-                                roving.focus_last();
-                            }
-                            _ => {}
-                        }
+                aria_controls: controls_id,
+                onmounted: move |evt| trigger_mounted.set(Some(evt.data())),
+                onclick: move |_| { let next = !*open.peek(); open.set(next); },
+                onkeydown: move |evt| match evt.key() {
+                    Key::Named(NamedKey::ArrowDown) => {
+                        evt.prevent_default();
+                        if *open.peek() { roving.focus_first(); } else { pending_focus.set(Some(true)); open.set(true); }
                     }
+                    Key::Named(NamedKey::ArrowUp) => {
+                        evt.prevent_default();
+                        if *open.peek() { roving.focus_last(); } else { pending_focus.set(Some(false)); open.set(true); }
+                    }
+                    _ => {}
                 },
                 {active_label}
             }
@@ -183,18 +216,10 @@ pub fn ScopeSwitcher(props: ScopeSwitcherProps) -> Element {
                         "data-slot": "scope-switcher-search",
                         oninput: move |evt| query.set(evt.value()),
                         onkeydown: move |evt| match evt.key() {
-                            Key::Named(NamedKey::ArrowDown) => {
-                                evt.prevent_default();
-                                roving.focus_first();
-                            }
-                            Key::Named(NamedKey::ArrowUp) => {
-                                evt.prevent_default();
-                                roving.focus_last();
-                            }
-                            Key::Named(NamedKey::Escape) => {
-                                evt.prevent_default();
-                                open.set(false);
-                            }
+                            Key::Named(NamedKey::ArrowDown) => { evt.prevent_default(); roving.focus_first(); }
+                            Key::Named(NamedKey::ArrowUp) => { evt.prevent_default(); roving.focus_last(); }
+                            #[cfg(not(target_arch = "wasm32"))]
+                            Key::Named(NamedKey::Escape) => { evt.prevent_default(); close.close_and_restore(); }
                             _ => {}
                         },
                     }
@@ -204,10 +229,10 @@ pub fn ScopeSwitcher(props: ScopeSwitcherProps) -> Element {
                         "aria-label": props.group_label,
                         "data-slot": "scope-switcher-list",
                         for (idx, opt) in filtered.into_iter().enumerate() {
-                            {render_scope_option(idx, opt, &props.active_id, open, query, roving, props.on_select)}
+                            {render_scope_option(idx, opt, &props.active_id, close, query, roving, props.on_select)}
                         }
                     }
-                    {render_scope_actions(open, props.create_label, props.on_create, props.secondary_label, props.on_secondary, props.manage_label, props.on_manage)}
+                    {render_scope_actions(close, props.create_label, props.on_create, props.secondary_label, props.on_secondary, props.manage_label, props.on_manage)}
                 }
             }
         }
@@ -218,7 +243,7 @@ fn render_scope_option(
     idx: usize,
     opt: ScopeOption,
     active_id: &str,
-    mut open: Signal<bool>,
+    close: ScopeCloseCtx,
     mut query: Signal<String>,
     roving: RovingState,
     on_select: Option<EventHandler<String>>,
@@ -238,13 +263,11 @@ fn render_scope_option(
             "data-slot": "scope-switcher-option",
             onmounted: move |evt| roving.register_mounted(idx, evt.data()),
             onfocus: move |_| roving.set_focused(idx),
-            onkeydown: move |evt| handle_listbox_key(&evt, idx, roving, open),
+            onkeydown: move |evt| handle_listbox_key(&evt, idx, roving, close),
             onclick: move |_| {
-                open.set(false);
                 query.set(String::new());
-                if let Some(handler) = on_select {
-                    handler.call(opt_id.clone());
-                }
+                close.close_and_restore();
+                if let Some(handler) = on_select { handler.call(opt_id.clone()); }
             },
             span { "data-slot": "scope-switcher-label", {opt.label} }
             if let Some(domain) = opt.domain {
@@ -257,39 +280,38 @@ fn render_scope_option(
     }
 }
 
-fn handle_listbox_key(
-    evt: &KeyboardEvent,
-    idx: usize,
-    roving: RovingState,
-    mut open: Signal<bool>,
-) {
-    match evt.key() {
-        Key::Named(NamedKey::ArrowDown) => {
-            evt.prevent_default();
-            roving.focus_move(idx, 1, true);
+fn handle_listbox_key(evt: &KeyboardEvent, idx: usize, roving: RovingState, close: ScopeCloseCtx) {
+    let Key::Named(key) = evt.key() else { return };
+    if matches!(key, NamedKey::ArrowDown | NamedKey::ArrowUp | NamedKey::Home | NamedKey::End) {
+        evt.prevent_default();
+    }
+    match key {
+        NamedKey::ArrowDown => {
+            let _ = roving.focus_move(idx, 1, true);
         }
-        Key::Named(NamedKey::ArrowUp) => {
-            evt.prevent_default();
-            roving.focus_move(idx, -1, true);
+        NamedKey::ArrowUp => {
+            let _ = roving.focus_move(idx, -1, true);
         }
-        Key::Named(NamedKey::Home) => {
-            evt.prevent_default();
-            roving.focus_first();
+        NamedKey::Home => {
+            let _ = roving.focus_first();
         }
-        Key::Named(NamedKey::End) => {
-            evt.prevent_default();
-            roving.focus_last();
+        NamedKey::End => {
+            let _ = roving.focus_last();
         }
-        Key::Named(NamedKey::Escape) => {
+        #[cfg(not(target_arch = "wasm32"))]
+        NamedKey::Escape => {
             evt.prevent_default();
-            open.set(false);
+            close.close_and_restore();
         }
-        _ => {}
+        _ => {
+            #[cfg(target_arch = "wasm32")]
+            let _ = close;
+        }
     }
 }
 
 fn render_scope_actions(
-    mut open: Signal<bool>,
+    close: ScopeCloseCtx,
     create_label: Option<String>,
     on_create: Option<EventHandler<()>>,
     secondary_label: Option<String>,
@@ -301,19 +323,19 @@ fn render_scope_actions(
         div { "data-slot": "scope-switcher-actions",
             if let Some(label) = create_label {
                 button { r#type: "button", "data-slot": "scope-switcher-create",
-                    onclick: move |_| { open.set(false); if let Some(h) = on_create { h.call(()); } },
+                    onclick: move |_| { close.close_and_restore(); if let Some(h) = on_create { h.call(()); } },
                     {label}
                 }
             }
             if let Some(label) = secondary_label {
                 button { r#type: "button", "data-slot": "scope-switcher-secondary",
-                    onclick: move |_| { open.set(false); if let Some(h) = on_secondary { h.call(()); } },
+                    onclick: move |_| { close.close_and_restore(); if let Some(h) = on_secondary { h.call(()); } },
                     {label}
                 }
             }
             if let Some(label) = manage_label {
                 button { r#type: "button", "data-slot": "scope-switcher-manage",
-                    onclick: move |_| { open.set(false); if let Some(h) = on_manage { h.call(()); } },
+                    onclick: move |_| { close.close_and_restore(); if let Some(h) = on_manage { h.call(()); } },
                     {label}
                 }
             }

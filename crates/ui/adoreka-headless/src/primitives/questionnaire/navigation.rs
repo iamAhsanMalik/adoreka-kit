@@ -1,8 +1,11 @@
 //! Navigation, header, and progress controls for [`super::Root`] questionnaires.
 
 use dioxus::prelude::*;
+use dioxus_vdom::use_drop;
 
 use super::{QuestionnaireCtx, StepCtx};
+use crate::core::attributes::extract_id_attr;
+use crate::core::{merge_attributes, use_unique_id};
 
 /// Props for [`Step`].
 #[derive(Props, Clone, PartialEq)]
@@ -27,8 +30,11 @@ pub fn Step(props: StepProps) -> Element {
             index.set(idx_prop);
         }
     }));
-    use_context_provider(|| StepCtx { index });
+    let mut next_question = use_hook(|| CopyValue::new(0usize));
+    let title_id = use_signal(|| None::<String>);
+    use_context_provider(|| StepCtx { index, next_question, title_id });
     if (ctx.step)() != idx_prop {
+        next_question.set(0);
         return rsx! {};
     }
     rsx! { section { "data-slot": "questionnaire-step", ..props.attributes, {props.children} } }
@@ -63,7 +69,32 @@ pub struct TitleProps {
 /// Questionnaire heading.
 #[component]
 pub fn Title(props: TitleProps) -> Element {
-    rsx! { h2 { "data-slot": "questionnaire-title", ..props.attributes, {props.children} } }
+    let gen_id = use_unique_id();
+    let root_ctx = try_use_context::<QuestionnaireCtx>();
+    let step_ctx = try_use_context::<StepCtx>();
+    let explicit = extract_id_attr(&props.attributes);
+    let title_id = explicit.unwrap_or_else(|| gen_id.read().clone());
+    let target_sig = step_ctx.map(|s| s.title_id).or_else(|| root_ctx.map(|r| r.title_id));
+    let id_for_fx = title_id.clone();
+    use_effect(use_reactive!(|(id_for_fx,)| {
+        if let Some(mut sig) = target_sig
+            && sig.peek().as_deref() != Some(id_for_fx.as_str())
+        {
+            sig.set(Some(id_for_fx));
+        }
+    }));
+    let id_for_drop = title_id.clone();
+    use_drop(move || {
+        if let Some(mut sig) = target_sig
+            && sig.try_peek().is_ok_and(|cur| cur.as_deref() == Some(id_for_drop.as_str()))
+            && let Ok(mut g) = sig.try_write()
+        {
+            *g = None;
+        }
+    });
+    let merged =
+        merge_attributes(vec![vec![Attribute::new("id", title_id, None, false)], props.attributes]);
+    rsx! { h2 { "data-slot": "questionnaire-title", ..merged, {props.children} } }
 }
 
 /// Props for [`Description`].

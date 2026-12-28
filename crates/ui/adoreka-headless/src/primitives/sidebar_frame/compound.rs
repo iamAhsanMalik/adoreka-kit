@@ -73,6 +73,9 @@ pub struct SidebarProviderProps {
     /// Callback invoked when collapsed state changes.
     #[props(default)]
     pub on_collapsed_change: Callback<bool>,
+    /// Registers the global `Ctrl+B` / `Cmd+B` toggle shortcut when `true`.
+    #[props(default = true)]
+    pub enable_shortcut: bool,
     /// Additional HTML attributes.
     #[props(extends = GlobalAttributes)]
     pub attributes: Vec<Attribute>,
@@ -87,8 +90,18 @@ pub fn SidebarProvider(props: SidebarProviderProps) -> Element {
     let (collapsed, set_collapsed) =
         use_controlled(props.collapsed, props.default_collapsed, props.on_collapsed_change);
 
+    let enable_shortcut = props.enable_shortcut;
+    let mut enable_shortcut_sig = use_signal(|| enable_shortcut);
+    use_effect(use_reactive!(|(enable_shortcut,)| {
+        if *enable_shortcut_sig.peek() != enable_shortcut {
+            enable_shortcut_sig.set(enable_shortcut);
+        }
+    }));
+
     use_global_shortcut("b", true, move || {
-        set_collapsed.call(!collapsed());
+        if *enable_shortcut_sig.peek() {
+            set_collapsed.call(!collapsed());
+        }
     });
 
     let ctx = SidebarContext { open, collapsed, set_open, set_collapsed };

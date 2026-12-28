@@ -187,7 +187,8 @@ fn parse_non_code_line(
 }
 
 fn unique_heading_slug(text: &str, counts: &mut HashMap<String, usize>) -> String {
-    let base = slugify_heading(text);
+    let raw = slugify_heading(text);
+    let base = if raw.is_empty() { "section".to_string() } else { raw };
     let count = counts.entry(base.clone()).or_insert(0);
     *count += 1;
     if *count == 1 {
@@ -195,8 +196,7 @@ fn unique_heading_slug(text: &str, counts: &mut HashMap<String, usize>) -> Strin
     }
     let mut suffix = *count;
     loop {
-        let candidate =
-            if base.is_empty() { format!("heading-{suffix}") } else { format!("{base}-{suffix}") };
+        let candidate = format!("{base}-{suffix}");
         if !counts.contains_key(&candidate) {
             counts.insert(candidate.clone(), 1);
             return candidate;
@@ -272,7 +272,9 @@ fn parse_next_special_span(rest: &str) -> Option<(InlineSpan, &str)> {
     }
     if let Some(after) = rest.strip_prefix('[')
         && let Some((label, after_mid)) = after.split_once("](")
-        && let Some((url, tail)) = after_mid.split_once(')')
+        && !label.contains('[')
+        && !label.contains(']')
+        && let Some((url, tail)) = split_balanced_parens(after_mid)
     {
         let span = if is_safe_markdown_url(url) {
             InlineSpan::Link { label: label.to_string(), url: url.to_string() }
@@ -280,6 +282,25 @@ fn parse_next_special_span(rest: &str) -> Option<(InlineSpan, &str)> {
             InlineSpan::Text(label.to_string())
         };
         return Some((span, tail));
+    }
+    None
+}
+
+fn split_balanced_parens(s: &str) -> Option<(&str, &str)> {
+    let mut depth = 0usize;
+    for (idx, ch) in s.char_indices() {
+        match ch {
+            '(' => depth += 1,
+            ')' => {
+                if depth == 0 {
+                    let url = s.get(..idx)?;
+                    let tail = s.get(idx + 1..)?;
+                    return Some((url, tail));
+                }
+                depth -= 1;
+            }
+            _ => {}
+        }
     }
     None
 }

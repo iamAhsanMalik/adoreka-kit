@@ -1,8 +1,9 @@
 //! Accessible multi-step workflow stepper primitives (`aria-current="step"`).
 
+use dioxus::prelude::keyboard_types::{Key, NamedKey};
 use dioxus::prelude::*;
 
-use crate::core::{data_flag, use_controlled};
+use crate::core::{RovingState, data_flag, use_controlled, use_roving_state};
 
 /// Stepper layout axis emitted as `data-orientation`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -51,11 +52,13 @@ struct StepperCtx {
     active_step: Memo<usize>,
     set_step: Callback<usize>,
     orientation: Signal<StepperOrientation>,
+    roving: RovingState,
 }
 
 #[derive(Clone, Copy)]
 struct StepItemCtx {
     step: Signal<usize>,
+    disabled: ReadSignal<bool>,
 }
 
 /// Props for [`Root`].
@@ -91,7 +94,12 @@ pub fn Root(props: RootProps) -> Element {
             orientation.set(orient_prop);
         }
     }));
-    use_context_provider(|| StepperCtx { active_step, set_step, orientation });
+    let roving = use_roving_state(props.default_step);
+    use_effect(move || {
+        let cur = (active_step)();
+        roving.set_focused(cur);
+    });
+    use_context_provider(|| StepperCtx { active_step, set_step, orientation, roving });
     rsx! {
         ol {
             "data-slot": "stepper",
@@ -107,6 +115,9 @@ pub fn Root(props: RootProps) -> Element {
 pub struct ItemProps {
     /// Zero-based step index.
     pub step: usize,
+    /// Disables interaction with this step when `true`.
+    #[props(default)]
+    pub disabled: ReadSignal<bool>,
     /// Additional HTML attributes.
     #[props(extends = GlobalAttributes)]
     pub attributes: Vec<Attribute>,
@@ -114,7 +125,7 @@ pub struct ItemProps {
     pub children: Element,
 }
 
-/// Individual step entry (`<li>`, `aria-current="step"` when active).
+/// Individual step entry (`<li>`).
 #[component]
 pub fn Item(props: ItemProps) -> Element {
     let ctx = use_context::<StepperCtx>();
@@ -127,13 +138,14 @@ pub fn Item(props: ItemProps) -> Element {
     }));
     let active = (ctx.active_step)();
     let state = step_state(*step.read(), active);
-    use_context_provider(|| StepItemCtx { step });
+    let is_disabled = (props.disabled)();
+    use_context_provider(|| StepItemCtx { step, disabled: props.disabled });
     rsx! {
         li {
-            aria_current: (state == StepState::Active).then_some("step"),
             "data-slot": "stepper-item",
             "data-state": state.as_str(),
             "data-completed": data_flag(state == StepState::Completed),
+            "data-disabled": data_flag(is_disabled),
             ..props.attributes,
             {props.children}
         }
@@ -153,6 +165,9 @@ const fn step_state(step: usize, active: usize) -> StepState {
 /// Props for [`Trigger`].
 #[derive(Props, Clone, PartialEq)]
 pub struct TriggerProps {
+    /// Disables this trigger when `true`.
+    #[props(default)]
+    pub disabled: ReadSignal<bool>,
     /// Additional HTML attributes.
     #[props(extends = GlobalAttributes)]
     pub attributes: Vec<Attribute>,
@@ -160,18 +175,63 @@ pub struct TriggerProps {
     pub children: Element,
 }
 
-/// Button activating the enclosing [`Item`]'s step.
+/// Button activating the enclosing [`Item`]'s step (`aria-current="step"` when active).
 #[component]
 pub fn Trigger(props: TriggerProps) -> Element {
     let ctx = use_context::<StepperCtx>();
     let item = use_context::<StepItemCtx>();
-    let state = step_state(*item.step.read(), (ctx.active_step)());
+    let step_idx = *item.step.read();
+    let state = step_state(step_idx, (ctx.active_step)());
+    let is_disabled = (item.disabled)() || (props.disabled)();
+    let item_id = ctx.roving.item_id(step_idx);
+    ctx.roving.register(step_idx, item_id.clone(), is_disabled);
+    let tab_index = if !is_disabled && ctx.roving.is_tab_stop(step_idx) { 0 } else { -1 };
     rsx! {
         button {
+            id: "{item_id}",
             r#type: "button",
+            disabled: is_disabled,
+            tabindex: "{tab_index}",
+            aria_current: (state == StepState::Active).then_some("step"),
             "data-slot": "stepper-trigger",
             "data-state": state.as_str(),
-            onclick: move |_| ctx.set_step.call(*item.step.peek()),
+            "data-disabled": data_flag(is_disabled),
+            onmounted: move |evt| ctx.roving.register_mounted(step_idx, evt.data()),
+            onfocus: move |_| {
+                if !is_disabled {
+                    ctx.roving.set_focused(step_idx);
+                }
+            },
+            onclick: move |_| {
+                if !is_disabled {
+                    ctx.roving.set_focused(step_idx);
+                    ctx.set_step.call(step_idx);
+                }
+            },
+            onkeydown: move |evt: KeyboardEvent| {
+                if is_disabled {
+                    return;
+                }
+                let horiz = *ctx.orientation.peek() == StepperOrientation::Horizontal;
+                match (horiz, evt.key()) {
+                    (true, Key::Named(NamedKey::ArrowRight))
+                    | (false, Key::Named(NamedKey::ArrowDown)) => {
+                        ctx.roving.focus_move(step_idx, 1, true);
+                    }
+                    (true, Key::Named(NamedKey::ArrowLeft))
+                    | (false, Key::Named(NamedKey::ArrowUp)) => {
+                        ctx.roving.focus_move(step_idx, -1, true);
+                    }
+                    (_, Key::Named(NamedKey::Home)) => {
+                        ctx.roving.focus_first();
+                    }
+                    (_, Key::Named(NamedKey::End)) => {
+                        ctx.roving.focus_last();
+                    }
+                    _ => return,
+                }
+                evt.prevent_default();
+            },
             ..props.attributes,
             {props.children}
         }

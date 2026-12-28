@@ -89,6 +89,8 @@ pub fn Viewport(props: ViewportProps) -> Element {
     let zoom = ctx.zoom_percent();
     let rot = *ctx.rotation.read();
     let frame_src = safe_src.as_ref().map(|url| build_pdf_frame_url(url, page, zoom));
+    let frame_style = (rot != 0)
+        .then(|| format!("transform: rotate({rot}deg); transform-origin: center center;"));
     rsx! {
         div {
             "data-slot": "pdf-viewport",
@@ -100,9 +102,12 @@ pub fn Viewport(props: ViewportProps) -> Element {
             ..props.attributes,
             if let Some(iframe_url) = frame_src {
                 iframe {
+                    key: "{iframe_url}",
                     src: "{iframe_url}",
                     title: "{props.title}",
                     referrerpolicy: "no-referrer",
+                    style: frame_style,
+                    "data-rotation": "{rot}",
                     "data-slot": "pdf-frame",
                 }
             }

@@ -7,6 +7,7 @@ use super::context::{
     VideoPlayerContext, VideoSubtitleTrack, format_media_time, sanitize_media_url, use_video_player,
 };
 use super::sync;
+use crate::core::attributes::use_sync_explicit_id;
 use crate::core::{aria_bool, use_unique_id};
 
 /// Props for [`Root`].
@@ -30,11 +31,13 @@ pub fn Root(props: RootProps) -> Element {
     let muted = use_signal(|| false);
     let volume = use_signal(|| 1.0f32);
     let current_time = use_signal(|| 0.0f64);
+    let seek_nonce = use_signal(|| 0u64);
     let mut duration = use_signal(|| duration_prop);
     let playback_rate = use_signal(|| 1.0f64);
     let fullscreen = use_signal(|| false);
     let pip = use_signal(|| false);
     let subtitles_enabled = use_signal(|| false);
+    let video_id = use_unique_id();
 
     use_effect(use_reactive!(|(duration_prop,)| {
         if (*duration.peek() - duration_prop).abs() > f64::EPSILON {
@@ -47,11 +50,13 @@ pub fn Root(props: RootProps) -> Element {
         muted,
         volume,
         current_time,
+        seek_nonce,
         duration,
         playback_rate,
         fullscreen,
         pip,
         subtitles_enabled,
+        video_id,
     });
     rsx! {
         section {
@@ -89,12 +94,10 @@ pub struct ViewportProps {
     pub attributes: Vec<Attribute>,
 }
 
-fn use_viewport_sync(
-    video_id: Signal<String>,
-    mut ctx: VideoPlayerContext,
-    mut last_dom_time: Signal<f64>,
-) {
+fn use_viewport_sync(video_id: Signal<String>, mut ctx: VideoPlayerContext) {
     let mut fs_guard = use_hook(|| CopyValue::new(None::<sync::FullscreenListenerGuard>));
+    let mut pip_guard = use_hook(|| CopyValue::new(None::<sync::PipListenerGuard>));
+    let mut last_seek_nonce = use_signal(|| 0u64);
 
     use_effect(move || {
         let id = video_id.read().clone();
@@ -104,24 +107,18 @@ fn use_viewport_sync(
             *ctx.muted.read(),
             *ctx.volume.read(),
             *ctx.playback_rate.read(),
+            ctx.playing,
         );
-    });
-    use_effect(move || {
-        let id = video_id.read().clone();
-        sync::sync_fullscreen(&id, *ctx.fullscreen.read());
-    });
-    use_effect(move || {
-        let id = video_id.read().clone();
-        sync::sync_pip(&id, *ctx.pip.read());
     });
     use_effect(move || {
         let id = video_id.read().clone();
         sync::sync_subtitles(&id, *ctx.subtitles_enabled.read());
     });
     use_effect(move || {
-        let target = *ctx.current_time.read();
-        if (target - *last_dom_time.peek()).abs() > 0.5 {
-            last_dom_time.set(target.max(0.0));
+        let nonce = *ctx.seek_nonce.read();
+        if nonce != *last_seek_nonce.peek() {
+            last_seek_nonce.set(nonce);
+            let target = *ctx.current_time.peek();
             let id = video_id.peek().clone();
             sync::seek_video_element(&id, target);
         }
@@ -137,8 +134,22 @@ fn use_viewport_sync(
         });
         fs_guard.set(guard);
     });
+    use_effect(move || {
+        let id = video_id.read().clone();
+        let guard = sync::add_pip_change_listeners(&id, move |active| {
+            if let Ok(mut pip) = ctx.pip.try_write()
+                && *pip != active
+            {
+                *pip = active;
+            }
+        });
+        pip_guard.set(guard);
+    });
     use_drop(move || {
         if let Ok(mut slot) = fs_guard.try_write() {
+            drop(slot.take());
+        }
+        if let Ok(mut slot) = pip_guard.try_write() {
             drop(slot.take());
         }
     });
@@ -148,12 +159,25 @@ fn use_viewport_sync(
 #[component]
 pub fn Viewport(props: ViewportProps) -> Element {
     let mut ctx = use_video_player();
-    let video_id = use_unique_id();
-    let mut last_dom_time = use_signal(|| 0.0f64);
+    let video_id = ctx.video_id;
+    use_sync_explicit_id(video_id, &props.attributes);
     let src = props.src.as_deref().and_then(sanitize_media_url);
     let poster = props.poster.as_deref().and_then(sanitize_media_url);
+    let mut last_src = use_signal(|| src.clone());
+    let src_reset = src.clone();
+    use_effect(use_reactive!(|(src_reset,)| {
+        if *last_src.peek() != src_reset {
+            last_src.set(src_reset);
+            if (*ctx.current_time.peek()).abs() > f64::EPSILON {
+                ctx.current_time.set(0.0);
+            }
+            if (*ctx.duration.peek()).abs() > f64::EPSILON {
+                ctx.duration.set(0.0);
+            }
+        }
+    }));
 
-    use_viewport_sync(video_id, ctx, last_dom_time);
+    use_viewport_sync(video_id, ctx);
 
     let vid = video_id.read().clone();
     let subs_on = *ctx.subtitles_enabled.read();
@@ -179,7 +203,6 @@ pub fn Viewport(props: ViewportProps) -> Element {
                 if let Some((cur, dur)) = sync::read_video_metrics(&id) {
                     if cur.is_finite() {
                         let safe = cur.max(0.0);
-                        last_dom_time.set(safe);
                         if (*ctx.current_time.peek() - safe).abs() > 0.25 {
                             ctx.current_time.set(safe);
                         }
@@ -256,7 +279,21 @@ pub fn PlaybackRateTrigger(props: TriggerProps) -> Element {
 pub fn FullscreenTrigger(props: TriggerProps) -> Element {
     let mut ctx = use_video_player();
     let fs = *ctx.fullscreen.read();
-    rsx! { button { r#type: "button", aria_label: "Toggle fullscreen", aria_pressed: aria_bool(fs), "data-slot": "video-fullscreen", onclick: move |_| ctx.toggle_fullscreen(), ..props.attributes, {props.children} } }
+    rsx! {
+        button {
+            r#type: "button",
+            aria_label: "Toggle fullscreen",
+            aria_pressed: aria_bool(fs),
+            "data-slot": "video-fullscreen",
+            onclick: move |_| {
+                let next = !*ctx.fullscreen.peek();
+                ctx.fullscreen.set(next);
+                sync::sync_fullscreen(&ctx.video_id.peek(), next);
+            },
+            ..props.attributes,
+            {props.children}
+        }
+    }
 }
 
 /// Picture-in-picture toggle button.
@@ -264,7 +301,21 @@ pub fn FullscreenTrigger(props: TriggerProps) -> Element {
 pub fn PipTrigger(props: TriggerProps) -> Element {
     let mut ctx = use_video_player();
     let pip = *ctx.pip.read();
-    rsx! { button { r#type: "button", aria_label: "Toggle picture-in-picture", aria_pressed: aria_bool(pip), "data-slot": "video-pip", onclick: move |_| ctx.toggle_pip(), ..props.attributes, {props.children} } }
+    rsx! {
+        button {
+            r#type: "button",
+            aria_label: "Toggle picture-in-picture",
+            aria_pressed: aria_bool(pip),
+            "data-slot": "video-pip",
+            onclick: move |_| {
+                let next = !*ctx.pip.peek();
+                ctx.pip.set(next);
+                sync::sync_pip(&ctx.video_id.peek(), next);
+            },
+            ..props.attributes,
+            {props.children}
+        }
+    }
 }
 
 /// Props for [`TimeDisplay`].

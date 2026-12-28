@@ -2,7 +2,8 @@
 
 use dioxus::prelude::*;
 
-use crate::core::{ImageLoadStatus, dom, use_unique_id};
+use crate::core::attributes::use_sync_explicit_id;
+use crate::core::{ImageLoadStatus, dom, merge_attributes, use_unique_id};
 
 /// Current image loading lifecycle state emitted as `data-status`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -74,6 +75,7 @@ pub struct ImgProps {
 pub fn Img(props: ImgProps) -> Element {
     let mut ctx = use_context::<ImageCtx>();
     let img_id = use_unique_id();
+    use_sync_explicit_id(img_id, &props.attributes);
     let src = props.src.clone();
     let mut last_src = use_signal(|| src.clone());
     let trimmed = src.trim();
@@ -117,16 +119,19 @@ pub fn Img(props: ImgProps) -> Element {
         return rsx! {};
     }
     let hidden = *ctx.status.read() == ImageStatus::Error;
+    let merged = merge_attributes(vec![
+        vec![Attribute::new("id", img_id.cloned(), None, false)],
+        props.attributes,
+    ]);
     rsx! {
         img {
-            id: "{img_id}",
             src: safe_src,
             alt: "{props.alt}",
             hidden: hidden,
             "data-slot": "image-img",
             onload: move |_| ctx.status.set(ImageStatus::Loaded),
             onerror: move |_| ctx.status.set(ImageStatus::Error),
-            ..props.attributes,
+            ..merged,
         }
     }
 }

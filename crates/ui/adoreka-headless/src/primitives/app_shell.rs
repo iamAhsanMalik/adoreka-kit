@@ -1,9 +1,12 @@
 //! Headless application shell layout primitive with optional mobile drawer backdrop.
 
+#[cfg(not(target_arch = "wasm32"))]
 use dioxus::prelude::keyboard_types::{Key, NamedKey};
 use dioxus::prelude::*;
 
-use crate::core::{data_flag, use_escape_layer, use_focus_trap, use_unique_id};
+use crate::core::{
+    data_flag, use_escape_layer, use_focus_trap, use_outside_scroll_lock, use_unique_id,
+};
 
 /// Shared context connecting [`AppShell`] drawer state with nested [`super::topbar_frame::TopbarFrame`].
 #[derive(Clone, Copy)]
@@ -11,7 +14,8 @@ pub(crate) struct AppShellCtx {
     pub(crate) mobile_menu_open: Signal<bool>,
     pub(crate) request_open_mobile_menu: Callback<()>,
     pub(crate) request_close_mobile_menu: Callback<()>,
-    pub(crate) sidebar_id: Signal<String>,
+    pub(crate) sidebar_id: Option<Signal<String>>,
+    pub(crate) has_sidebar: Signal<bool>,
 }
 
 /// Semantic application layout frame hosting sidebar, topbar, main content, and mobile nav.
@@ -49,6 +53,13 @@ pub fn AppShell(
     children: Element,
 ) -> Element {
     let sidebar_id = use_unique_id();
+    let sidebar_present = sidebar.is_some();
+    let mut has_sidebar = use_signal(|| sidebar_present);
+    use_effect(use_reactive!(|(sidebar_present,)| {
+        if *has_sidebar.peek() != sidebar_present {
+            has_sidebar.set(sidebar_present);
+        }
+    }));
     let mut open_sig = use_signal(|| mobile_menu_open);
     use_effect(use_reactive!(|(mobile_menu_open,)| {
         if *open_sig.peek() != mobile_menu_open {
@@ -80,21 +91,24 @@ pub fn AppShell(
         }
     });
 
+    let modal_active = use_memo(move || *open_sig.read() && *has_sidebar.read());
     use_escape_layer(open_sig, move || request_close.call(()));
-    use_focus_trap(sidebar_id, open_sig);
+    use_focus_trap(sidebar_id, modal_active);
+    use_outside_scroll_lock(sidebar_id, modal_active);
 
     use_context_provider(|| AppShellCtx {
         mobile_menu_open: open_sig,
         request_open_mobile_menu: request_open,
         request_close_mobile_menu: request_close,
-        sidebar_id,
+        sidebar_id: sidebar_present.then_some(sidebar_id),
+        has_sidebar,
     });
 
     let is_open = *open_sig.read();
 
     rsx! {
         div {
-            dir: if rtl { "rtl" } else { "ltr" },
+            dir: rtl.then_some("rtl"),
             "data-slot": "app-shell",
             "data-rtl": data_flag(rtl),
             "data-full-bleed": data_flag(full_bleed),
@@ -105,14 +119,18 @@ pub fn AppShell(
                     id: "{sidebar_id}",
                     role: is_open.then_some("dialog"),
                     aria_modal: is_open.then_some("true"),
+                    tabindex: is_open.then_some("-1"),
                     "aria-label": "Sidebar navigation",
                     "data-slot": "app-shell-sidebar",
                     "data-open": data_flag(is_open),
                     onkeydown: move |evt| {
+                        #[cfg(not(target_arch = "wasm32"))]
                         if evt.key() == Key::Named(NamedKey::Escape) && *open_sig.peek() {
                             evt.prevent_default();
                             request_close.call(());
                         }
+                        #[cfg(target_arch = "wasm32")]
+                        let _ = evt;
                     },
                     {sidebar_node}
                 }
@@ -123,10 +141,13 @@ pub fn AppShell(
                     "data-slot": "app-shell-backdrop",
                     onclick: move |_| request_close.call(()),
                     onkeydown: move |evt| {
+                        #[cfg(not(target_arch = "wasm32"))]
                         if evt.key() == Key::Named(NamedKey::Escape) {
                             evt.prevent_default();
                             request_close.call(());
                         }
+                        #[cfg(target_arch = "wasm32")]
+                        let _ = evt;
                     },
                 }
             }

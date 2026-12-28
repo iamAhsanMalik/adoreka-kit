@@ -132,12 +132,7 @@ pub fn ConfirmDialog(
             div {
                 "data-slot": "confirm-dialog",
                 onkeydown: move |evt: KeyboardEvent| {
-                    if matches!(evt.key(), Key::Named(NamedKey::Escape)) && !loading_sig() {
-                        evt.stop_propagation();
-                        if let Some(handler) = *on_cancel_sig.peek() {
-                            handler.call(());
-                        }
-                    }
+                    handle_confirm_escape_fallback(&evt, loading_sig, on_cancel_sig);
                 },
                 ..merged_attrs,
                 h2 { id: title_id, "data-slot": "confirm-dialog-title", {title} }
@@ -149,6 +144,22 @@ pub fn ConfirmDialog(
             }
         }
     }
+}
+
+fn handle_confirm_escape_fallback(
+    evt: &KeyboardEvent,
+    loading_sig: Signal<bool>,
+    on_cancel_sig: Signal<Option<EventHandler<()>>>,
+) {
+    #[cfg(not(target_arch = "wasm32"))]
+    if matches!(evt.key(), Key::Named(NamedKey::Escape)) && !loading_sig() {
+        evt.stop_propagation();
+        if let Some(handler) = *on_cancel_sig.peek() {
+            handler.call(());
+        }
+    }
+    #[cfg(target_arch = "wasm32")]
+    let _ = (evt, loading_sig, on_cancel_sig);
 }
 
 fn render_confirm_actions(

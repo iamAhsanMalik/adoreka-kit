@@ -1,7 +1,9 @@
 //! Accessible chat message scroller primitives (`role="log"`, scroll tracking, jump-to-bottom).
 
 use dioxus::prelude::*;
+use dioxus_vdom::use_drop;
 
+use crate::core::attributes::use_sync_explicit_id;
 use crate::core::{aria_bool, dom, merge_attributes, use_unique_id};
 
 /// Returns `true` when scroll position is within `threshold` pixels of the bottom edge.
@@ -102,6 +104,7 @@ pub struct ViewportProps {
 #[component]
 pub fn Viewport(props: ViewportProps) -> Element {
     let mut ctx = use_context::<ScrollerCtx>();
+    use_sync_explicit_id(ctx.viewport_id, &props.attributes);
     let vid = ctx.viewport_id.read().clone();
     let merged = merge_attributes(vec![
         vec![Attribute::new("style", "overflow-y: auto;", None, false)],
@@ -150,21 +153,25 @@ pub fn List(props: ListProps) -> Element {
         let id = ctx.viewport_id.read().clone();
         if bottom {
             scroll_element_to_bottom(&id);
+            if !id.is_empty()
+                && let Some(guard) = dom::schedule_timeout(0, move || {
+                    if ctx.at_bottom.try_peek().is_ok_and(|pinned| *pinned) {
+                        scroll_element_to_bottom(&id);
+                    }
+                })
+                && let Ok(mut slot) = pending_scroll.try_write()
+            {
+                *slot = Some(guard);
+            }
+        } else if let Ok(mut slot) = pending_scroll.try_write() {
+            drop(slot.take());
         }
     });
-    if ctx.at_bottom.try_peek().is_ok_and(|pinned| *pinned) {
-        let id = ctx.viewport_id.try_peek().map_or_else(|_| String::new(), |v| v.clone());
-        if !id.is_empty()
-            && let Some(guard) = dom::schedule_timeout(0, move || {
-                if ctx.at_bottom.try_peek().is_ok_and(|pinned| *pinned) {
-                    scroll_element_to_bottom(&id);
-                }
-            })
-            && let Ok(mut slot) = pending_scroll.try_write()
-        {
-            *slot = Some(guard);
+    use_drop(move || {
+        if let Ok(mut slot) = pending_scroll.try_write() {
+            drop(slot.take());
         }
-    }
+    });
     rsx! {
         div {
             role: "log",

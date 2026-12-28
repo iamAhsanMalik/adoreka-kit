@@ -20,7 +20,25 @@ pub struct DropdownProps {
 /// Search suggestion listbox (`role="listbox"`).
 #[component]
 pub fn Dropdown(props: DropdownProps) -> Element {
-    let ctx = use_context::<SearchFieldCtx>();
+    let mut ctx = use_context::<SearchFieldCtx>();
+    let mut registered = use_hook(|| CopyValue::new(false));
+    use_effect(move || {
+        if !*registered.peek() {
+            registered.set(true);
+            let next = ctx.dropdown_count.peek().saturating_add(1);
+            ctx.dropdown_count.set(next);
+        }
+    });
+    use_drop(move || {
+        if registered.try_peek().is_ok_and(|v| *v)
+            && let Ok(mut reg) = registered.try_write()
+        {
+            *reg = false;
+            if let Ok(mut count) = ctx.dropdown_count.try_write() {
+                *count = count.saturating_sub(1);
+            }
+        }
+    });
     let lid = ctx.list_id.read().clone();
     let is_open = *ctx.open.read();
     rsx! {
@@ -93,10 +111,11 @@ pub fn OptionItem(props: OptionProps) -> Element {
     let val_sync = props.value.clone();
     let on_select = props.on_select;
     let mut registered_id = use_hook(|| CopyValue::new(None::<String>));
+    let order = use_hook(|| ctx.alloc_order());
 
     use_effect(use_reactive!(|(val_sync, on_select)| {
         let oid = opt_id.read().clone();
-        let entry = SearchOptionEntry { id: oid.clone(), value: val_sync, on_select };
+        let entry = SearchOptionEntry { id: oid.clone(), order, value: val_sync, on_select };
         let prev = registered_id.peek().clone();
         if prev.as_deref() != Some(oid.as_str()) {
             registered_id.set(Some(oid.clone()));
@@ -114,6 +133,7 @@ pub fn OptionItem(props: OptionProps) -> Element {
         } else {
             list.push(entry);
         }
+        list.sort_by_key(|e| e.order);
     }));
 
     use_drop(move || {
@@ -144,6 +164,7 @@ pub fn OptionItem(props: OptionProps) -> Element {
         button {
             r#type: "button",
             role: "option",
+            tabindex: "-1",
             aria_selected: aria_bool(is_active),
             "data-slot": "search-field-option",
             "data-highlighted": data_flag(is_active),
@@ -151,6 +172,7 @@ pub fn OptionItem(props: OptionProps) -> Element {
                 ctx.set_query.call(val.clone());
                 on_select.call(val.clone());
                 ctx.close();
+                ctx.focus_input();
             },
             ..merged,
             {props.children}

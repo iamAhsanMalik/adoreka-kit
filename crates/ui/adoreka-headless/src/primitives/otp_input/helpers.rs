@@ -82,7 +82,7 @@ pub(super) fn apply_chars_from(
             *slot = ch;
         }
     }
-    chars.into_iter().collect::<String>().trim_end().to_string()
+    chars.into_iter().filter(|c| !c.is_whitespace()).collect()
 }
 
 pub(super) fn slot_display_string(value: &str, index: usize) -> String {
@@ -146,5 +146,8 @@ mod tests {
         assert_eq!(apply_chars_from("12", 4, 10, &['9']), "12");
         assert_eq!(apply_chars_from("123456", 4, 0, &[]), "1234");
         assert_eq!(apply_chars_from("", 0, 0, &['7']), "7");
+        assert_eq!(apply_chars_from("1234", 4, 1, &[' ']), "134");
+        assert_eq!(apply_chars_from("", 4, 2, &['5']), "5");
+        assert_eq!(apply_chars_from("1 34", 4, 0, &['9']), "934");
     }
 }

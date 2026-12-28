@@ -320,15 +320,14 @@ pub fn render_code128_svg(
     let bg = crate::core::sanitize::escape_xml_attr(bg_color);
     let quiet = 10usize;
     let total_w = code_w + quiet * 2;
+    let h = height.max(1);
     let mut svg = format!(
-        "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 {total_w} {height}\" shape-rendering=\"crispEdges\"><rect width=\"{total_w}\" height=\"{height}\" fill=\"{bg}\"/>"
+        "<svg xmlns=\"http://www.w3.org/2000/svg\" viewBox=\"0 0 {total_w} {h}\" shape-rendering=\"crispEdges\"><rect width=\"{total_w}\" height=\"{h}\" fill=\"{bg}\"/>"
     );
     for (x, w) in bars {
         let bx = x + quiet;
-        let _ = write!(
-            svg,
-            "<rect x=\"{bx}\" y=\"0\" width=\"{w}\" height=\"{height}\" fill=\"{fg}\"/>"
-        );
+        let _ =
+            write!(svg, "<rect x=\"{bx}\" y=\"0\" width=\"{w}\" height=\"{h}\" fill=\"{fg}\"/>");
     }
     svg.push_str("</svg>");
     Ok(svg)

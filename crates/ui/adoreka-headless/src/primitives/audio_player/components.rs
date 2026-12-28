@@ -2,7 +2,9 @@
 
 use dioxus::prelude::*;
 
-use super::context::{AudioPlayerContext, AudioTrack, RepeatMode, use_audio_player};
+use super::context::{
+    AudioPlayerContext, AudioTrack, RepeatMode, ended_next_track, use_audio_player,
+};
 use crate::core::sanitize::sanitize_resource_url;
 use crate::core::{aria_bool, use_unique_id};
 
@@ -13,12 +15,61 @@ fn audio_element_by_id(id: &str) -> Option<web_sys::HtmlAudioElement> {
 }
 
 #[cfg(target_arch = "wasm32")]
-fn sync_audio_playback(id: &str, playing: bool, muted: bool, volume: f32) {
+fn catch_play_rejection(
+    res: Result<js_sys::Promise, wasm_bindgen::JsValue>,
+    mut playing: Signal<bool>,
+) {
+    use std::cell::{Cell, RefCell};
+    use std::rc::Rc;
+    use wasm_bindgen::JsValue;
+    use wasm_bindgen::closure::Closure;
+
+    type PendingEntry = (Rc<Cell<bool>>, Closure<dyn FnMut(JsValue)>, Closure<dyn FnMut(JsValue)>);
+    thread_local! {
+        static PENDING: RefCell<Vec<PendingEntry>> = const { RefCell::new(Vec::new()) };
+    }
+    let _ = PENDING
+        .with(|cell| cell.try_borrow_mut().map(|mut list| list.retain(|(done, _, _)| !done.get())));
+    let mut revert = move || {
+        if playing.try_peek().is_ok_and(|p| *p)
+            && let Ok(mut slot) = playing.try_write()
+        {
+            *slot = false;
+        }
+    };
+    let Ok(promise) = res else {
+        revert();
+        return;
+    };
+    let done = Rc::new(Cell::new(false));
+    let (done_ok, done_err) = (Rc::clone(&done), Rc::clone(&done));
+    let on_ok = Closure::<dyn FnMut(JsValue)>::new(move |_| done_ok.set(true));
+    let mut on_fail = revert;
+    let on_err = Closure::<dyn FnMut(JsValue)>::new(move |_| {
+        done_err.set(true);
+        on_fail();
+    });
+    let _ = promise.then2(&on_ok, &on_err);
+    PENDING.with(|cell| {
+        if let Ok(mut list) = cell.try_borrow_mut() {
+            list.push((done, on_ok, on_err));
+        }
+    });
+}
+
+#[cfg(target_arch = "wasm32")]
+fn sync_audio_playback(
+    id: &str,
+    playing: bool,
+    muted: bool,
+    volume: f32,
+    playing_sig: Signal<bool>,
+) {
     if let Some(audio) = audio_element_by_id(id) {
         audio.set_muted(muted);
         audio.set_volume(f64::from(volume.clamp(0.0, 1.0)));
         if playing && audio.paused() {
-            let _ = audio.play();
+            catch_play_rejection(audio.play(), playing_sig);
         } else if !playing && !audio.paused() {
             let _ = audio.pause();
         }
@@ -26,13 +77,19 @@ fn sync_audio_playback(id: &str, playing: bool, muted: bool, volume: f32) {
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn sync_audio_playback(_id: &str, _playing: bool, _muted: bool, _volume: f32) {}
+fn sync_audio_playback(
+    _id: &str,
+    _playing: bool,
+    _muted: bool,
+    _volume: f32,
+    _playing_sig: Signal<bool>,
+) {
+}
 
 #[cfg(target_arch = "wasm32")]
 fn seek_audio_element(id: &str, current_time: f64) {
     if current_time.is_finite()
         && let Some(audio) = audio_element_by_id(id)
-        && (audio.current_time() - current_time).abs() > 0.5
     {
         audio.set_current_time(current_time.max(0.0));
     }
@@ -42,15 +99,15 @@ fn seek_audio_element(id: &str, current_time: f64) {
 fn seek_audio_element(_id: &str, _current_time: f64) {}
 
 #[cfg(target_arch = "wasm32")]
-fn replay_audio_element(id: &str) {
+fn replay_audio_element(id: &str, playing_sig: Signal<bool>) {
     if let Some(audio) = audio_element_by_id(id) {
         audio.set_current_time(0.0);
-        let _ = audio.play();
+        catch_play_rejection(audio.play(), playing_sig);
     }
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn replay_audio_element(_id: &str) {}
+fn replay_audio_element(_id: &str, _playing_sig: Signal<bool>) {}
 
 #[cfg(target_arch = "wasm32")]
 fn is_audio_ended(id: &str) -> bool {
@@ -63,12 +120,13 @@ fn is_audio_ended(_id: &str) -> bool {
 }
 
 #[cfg(target_arch = "wasm32")]
-fn read_audio_current_time(id: &str) -> Option<f64> {
-    Some(audio_element_by_id(id)?.current_time())
+fn read_audio_metrics(id: &str) -> Option<(f64, f64)> {
+    let audio = audio_element_by_id(id)?;
+    Some((audio.current_time(), audio.duration()))
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn read_audio_current_time(_id: &str) -> Option<f64> {
+fn read_audio_metrics(_id: &str) -> Option<(f64, f64)> {
     None
 }
 
@@ -89,13 +147,16 @@ pub struct RootProps {
 #[component]
 pub fn Root(props: RootProps) -> Element {
     let tracks_prop = props.tracks;
+    let initial_dur = tracks_prop.first().map_or(0.0, |t| t.duration_secs as f64);
     let mut tracks = use_signal(|| tracks_prop.clone());
     let mut current_index = use_signal(|| 0usize);
     let mut playing = use_signal(|| false);
     let muted = use_signal(|| false);
     let volume = use_signal(|| 0.8f32);
-    let mut current_time = use_signal(|| 0.0f64);
-    let mut last_dom_time = use_signal(|| 0.0f64);
+    let current_time = use_signal(|| 0.0f64);
+    let mut duration = use_signal(|| initial_dur);
+    let seek_nonce = use_signal(|| 0u64);
+    let mut last_seek_nonce = use_signal(|| 0u64);
     let repeat = use_signal(RepeatMode::default);
     let shuffle = use_signal(|| false);
     let audio_id = use_unique_id();
@@ -106,19 +167,22 @@ pub fn Root(props: RootProps) -> Element {
             tracks.set(tracks_prop);
             if len == 0 {
                 current_index.set(0);
+                duration.set(0.0);
             } else if *current_index.peek() >= len {
                 current_index.set(len - 1);
             }
         }
     }));
 
-    let mut ctx = use_context_provider(|| AudioPlayerContext {
+    let ctx = use_context_provider(|| AudioPlayerContext {
         tracks,
         current_index,
         playing,
         muted,
         volume,
         current_time,
+        duration,
+        seek_nonce,
         repeat,
         shuffle,
     });
@@ -127,14 +191,15 @@ pub fn Root(props: RootProps) -> Element {
     use_effect(move || {
         let id = audio_id.read().clone();
         let _idx = *current_index.read();
-        sync_audio_playback(&id, *playing.read(), *muted.read(), *volume.read());
+        sync_audio_playback(&id, *playing.read(), *muted.read(), *volume.read(), playing);
     });
 
-    // Sync only programmatic seeks where `current_time` diverges from the DOM clock.
+    // Sync only explicit programmatic seeks signalled via `seek_nonce`.
     use_effect(move || {
-        let target = *current_time.read();
-        if (target - *last_dom_time.peek()).abs() > 0.5 {
-            last_dom_time.set(target.max(0.0));
+        let nonce = *seek_nonce.read();
+        if nonce != *last_seek_nonce.peek() {
+            last_seek_nonce.set(nonce);
+            let target = *current_time.peek();
             let id = audio_id.peek().clone();
             seek_audio_element(&id, target);
         }
@@ -166,40 +231,43 @@ pub fn Root(props: RootProps) -> Element {
                         playing.set(false);
                     }
                 },
+                onloadedmetadata: move |_| sync_audio_metrics(&audio_id.peek(), None, duration),
                 ontimeupdate: move |_| {
-                    let id = audio_id.peek().clone();
-                    if let Some(cur) = read_audio_current_time(&id) && cur.is_finite() {
-                        let safe = cur.max(0.0);
-                        last_dom_time.set(safe);
-                        if (*current_time.peek() - safe).abs() > 0.25 {
-                            current_time.set(safe);
-                        }
-                    }
+                    sync_audio_metrics(&audio_id.peek(), Some(current_time), duration);
                 },
-                onended: move |_| {
-                    let id = audio_id.peek().clone();
-                    match *repeat.read() {
-                        RepeatMode::One => {
-                            last_dom_time.set(0.0);
-                            current_time.set(0.0);
-                            playing.set(true);
-                            replay_audio_element(&id);
-                        }
-                        RepeatMode::All => {
-                            let single = tracks.read().len() <= 1;
-                            ctx.next_track();
-                            last_dom_time.set(0.0);
-                            playing.set(true);
-                            if single {
-                                replay_audio_element(&id);
-                            }
-                        }
-                        RepeatMode::Off => playing.set(false),
-                    }
-                },
+                onended: move |_| handle_audio_ended(&audio_id.peek(), ctx),
             }
             {props.children}
         }
+    }
+}
+
+fn sync_audio_metrics(id: &str, cur_sig: Option<Signal<f64>>, mut dur_sig: Signal<f64>) {
+    let Some((cur, dur)) = read_audio_metrics(id) else { return };
+    if let Some(mut c) = cur_sig
+        && cur.is_finite()
+        && (*c.peek() - cur.max(0.0)).abs() > 0.25
+    {
+        c.set(cur.max(0.0));
+    }
+    if dur.is_finite() && dur > 0.0 && (*dur_sig.peek() - dur).abs() > 0.25 {
+        dur_sig.set(dur);
+    }
+}
+
+fn handle_audio_ended(id: &str, mut ctx: AudioPlayerContext) {
+    let cur = *ctx.current_index.peek();
+    let len = ctx.tracks.peek().len();
+    let next = ended_next_track(cur, len, *ctx.repeat.peek(), *ctx.shuffle.peek());
+    match next {
+        Some(next_idx) => {
+            ctx.select_track(next_idx);
+            ctx.playing.set(true);
+            if next_idx == cur || len <= 1 {
+                replay_audio_element(id, ctx.playing);
+            }
+        }
+        None => ctx.playing.set(false),
     }
 }
 

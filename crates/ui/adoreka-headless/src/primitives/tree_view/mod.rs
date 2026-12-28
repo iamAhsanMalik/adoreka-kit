@@ -87,6 +87,9 @@ impl TreeCtx {
     }
 
     pub(super) fn register_visible(mut self, node: TreeNodeMeta) {
+        if self.visible_nodes.peek().iter().any(|n| n == &node) {
+            return;
+        }
         let mut nodes = self.visible_nodes.write();
         if let Some(pos) = nodes.iter().position(|n| n.id == node.id) {
             if let Some(existing) = nodes.get_mut(pos) {
@@ -136,6 +139,16 @@ impl TreeCtx {
                 pos.saturating_sub(1)
             };
             nodes.get(next_pos).map(|n| n.id.clone())
+        };
+        if let Some(id) = target {
+            self.focus_node(&id);
+        }
+    }
+
+    pub(super) fn focus_first_child(self, parent_id: &str) {
+        let target = {
+            let nodes = self.visible_nodes.peek();
+            nodes.iter().find(|n| n.parent_id.as_deref() == Some(parent_id)).map(|n| n.id.clone())
         };
         if let Some(id) = target {
             self.focus_node(&id);

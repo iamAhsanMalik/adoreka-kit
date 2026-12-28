@@ -63,7 +63,9 @@ pub struct TopbarFrameProps {
 pub fn TopbarFrame(props: TopbarFrameProps) -> Element {
     let shell_ctx = try_use_context::<AppShellCtx>();
     let mobile_open = shell_ctx.is_some_and(|s| *s.mobile_menu_open.read());
-    let mobile_controls = shell_ctx.map(|s| s.sidebar_id.read().clone());
+    let mobile_controls = shell_ctx
+        .and_then(|s| (*s.has_sidebar.read()).then_some(s.sidebar_id).flatten())
+        .map(|id| id.read().clone());
 
     rsx! {
         header {

@@ -220,10 +220,41 @@ impl Grid {
                 }
             }
         }
+        score += self.penalty_rule_3();
         let dark = self.modules.iter().filter(|&&m| m).count();
         let total = s * s;
         let k = (dark * 20).abs_diff(total * 10) / total;
         score + k * 10
+    }
+
+    fn penalty_rule_3(&self) -> usize {
+        const P1: [bool; 11] =
+            [true, false, true, true, true, false, true, false, false, false, false];
+        const P2: [bool; 11] =
+            [false, false, false, false, true, false, true, true, true, false, true];
+        let s = self.size;
+        if s < 11 {
+            return 0;
+        }
+        let get = |x: usize, y: usize| self.modules.get(y * s + x).copied().unwrap_or(false);
+        let mut score = 0usize;
+        for y in 0..s {
+            for x in 0..=s - 11 {
+                let row: [bool; 11] = std::array::from_fn(|k| get(x + k, y));
+                if row == P1 || row == P2 {
+                    score += 40;
+                }
+            }
+        }
+        for x in 0..s {
+            for y in 0..=s - 11 {
+                let col: [bool; 11] = std::array::from_fn(|k| get(x, y + k));
+                if col == P1 || col == P2 {
+                    score += 40;
+                }
+            }
+        }
+        score
     }
 }
 
@@ -288,5 +319,19 @@ mod tests {
         assert_eq!(SPECS[39][1].max_byte_capacity(), 2331);
         assert_eq!(SPECS[39][2].max_byte_capacity(), 1663);
         assert_eq!(SPECS[39][3].max_byte_capacity(), 1273);
+    }
+
+    #[test]
+    fn penalty_rule_3_scores_row_col_and_both_quiet_sides() {
+        let mut g = Grid::new(15);
+        let both = [
+            false, false, false, false, true, false, true, true, true, false, true, false, false,
+            false, false,
+        ];
+        for (i, dark) in both.into_iter().enumerate() {
+            g.set_fn(i, 0, dark);
+            g.set_fn(14, i, dark);
+        }
+        assert_eq!(g.penalty_rule_3(), 160);
     }
 }

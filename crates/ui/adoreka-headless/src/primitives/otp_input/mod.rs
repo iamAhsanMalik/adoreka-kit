@@ -37,11 +37,15 @@ impl OtpCtx {
         self.mounted.peek().get(idx).cloned().flatten()
     }
 
-    fn set_chars_from(&self, start: usize, chars_in: &[char]) -> String {
+    fn set_chars_from(&self, start: usize, chars_in: &[char]) {
         let len = *self.length.peek();
         let next = apply_chars_from(&self.value.read(), len, start, chars_in);
-        self.set_value.call(next.clone());
-        next
+        self.set_value.call(next);
+    }
+
+    fn sync_slot_dom(&self, idx: usize) {
+        let actual = self.value.read().clone();
+        sync_input_dom_value(self.slot_mounted(idx), &slot_display_string(&actual, idx));
     }
 
     fn register_mounted(&mut self, idx: usize, data: Rc<MountedData>) {
@@ -167,18 +171,18 @@ fn handle_slot_input(ctx: OtpCtx, index: usize, raw: &str) {
     let max_idx = len.saturating_sub(1);
     match resolve_otp_input(raw, cur_ch, cur_pat) {
         OtpInputAction::Clear => {
-            let next = ctx.set_chars_from(index, &[' ']);
-            sync_input_dom_value(ctx.slot_mounted(index), &slot_display_string(&next, index));
+            ctx.set_chars_from(index, &[' ']);
+            ctx.sync_slot_dom(index);
         }
         OtpInputAction::Replace(ch) => {
-            let next = ctx.set_chars_from(index, &[ch]);
-            sync_input_dom_value(ctx.slot_mounted(index), &slot_display_string(&next, index));
+            ctx.set_chars_from(index, &[ch]);
+            ctx.sync_slot_dom(index);
             ctx.focus_slot(index.saturating_add(1).min(max_idx));
         }
         OtpInputAction::Distribute(valid) => {
             let count = valid.len();
-            let next = ctx.set_chars_from(index, &valid);
-            sync_input_dom_value(ctx.slot_mounted(index), &slot_display_string(&next, index));
+            ctx.set_chars_from(index, &valid);
+            ctx.sync_slot_dom(index);
             ctx.focus_slot(index.saturating_add(count).min(max_idx));
         }
         OtpInputAction::Ignore => {
@@ -210,8 +214,8 @@ fn handle_slot_paste(ctx: OtpCtx, index: usize, evt: &ClipboardEvent) {
     }
     let max_idx = (*ctx.length.peek()).saturating_sub(1);
     let count = valid.len();
-    let next = ctx.set_chars_from(index, &valid);
-    sync_input_dom_value(ctx.slot_mounted(index), &slot_display_string(&next, index));
+    ctx.set_chars_from(index, &valid);
+    ctx.sync_slot_dom(index);
     ctx.focus_slot(index.saturating_add(count).min(max_idx));
 }
 
@@ -249,7 +253,12 @@ pub fn Slot(props: SlotProps) -> Element {
                         && props.index > 0 =>
                 {
                     evt.prevent_default();
-                    ctx.focus_slot(props.index - 1);
+                    let prev = props.index - 1;
+                    if !(ctx.disabled)() {
+                        ctx.set_chars_from(prev, &[' ']);
+                        ctx.sync_slot_dom(prev);
+                    }
+                    ctx.focus_slot(prev);
                 }
                 Key::Named(NamedKey::ArrowLeft) if props.index > 0 => {
                     evt.prevent_default();

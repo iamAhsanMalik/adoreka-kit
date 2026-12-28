@@ -135,6 +135,38 @@ pub const fn prev_track_index(current: usize, len: usize, shuffle: bool) -> Opti
     Some((cur + len - (step % len)) % len)
 }
 
+/// Determines whether playback should advance or stop when the current track finishes.
+///
+/// Returns `Some(next_index)` to continue playing that track, or `None` to stop playback.
+#[must_use]
+pub const fn ended_next_track(
+    current: usize,
+    len: usize,
+    repeat: RepeatMode,
+    shuffle: bool,
+) -> Option<usize> {
+    if len == 0 {
+        return None;
+    }
+    match repeat {
+        RepeatMode::One => {
+            if current < len {
+                Some(current)
+            } else {
+                Some(len - 1)
+            }
+        }
+        RepeatMode::All => next_track_index(current, len, shuffle),
+        RepeatMode::Off => {
+            if current + 1 < len {
+                Some(current + 1)
+            } else {
+                None
+            }
+        }
+    }
+}
+
 /// Reactive audio controller exposed by [`use_audio_player`].
 #[derive(Clone, Copy)]
 pub struct AudioPlayerContext {
@@ -150,6 +182,10 @@ pub struct AudioPlayerContext {
     pub volume: Signal<f32>,
     /// Current playback time in seconds.
     pub current_time: Signal<f64>,
+    /// Live track duration in seconds (synced from `<audio>` metadata when available).
+    pub duration: Signal<f64>,
+    /// Monotonic counter incremented on every explicit [`Self::seek`] request.
+    pub seek_nonce: Signal<u64>,
     /// Repeat policy.
     pub repeat: Signal<RepeatMode>,
     /// Shuffle toggle flag.
@@ -186,9 +222,11 @@ impl AudioPlayerContext {
 
     /// Selects track at `index` if in range and resets playback time to `0.0`.
     pub fn select_track(&mut self, index: usize) {
-        if index < self.tracks.read().len() {
+        let next_dur = self.tracks.read().get(index).map(|t| t.duration_secs as f64);
+        if let Some(dur) = next_dur {
             self.current_index.set(index);
             self.current_time.set(0.0);
+            self.duration.set(dur);
         }
     }
 
@@ -224,16 +262,29 @@ impl AudioPlayerContext {
         self.shuffle.set(next);
     }
 
-    /// Seeks to `secs` clamped to `[0.0, track.duration_secs]`.
+    /// Returns the effective track duration in seconds, preferring live DOM metadata.
+    pub fn effective_duration(&self) -> f64 {
+        let live = *self.duration.read();
+        if live.is_finite() && live > 0.0 {
+            live
+        } else {
+            self.current_track().map_or(0.0, |t| t.duration_secs as f64)
+        }
+    }
+
+    /// Seeks to `secs` clamped to `[0.0, effective_duration]`, incrementing [`Self::seek_nonce`].
     pub fn seek(&mut self, secs: f64) {
-        let max = self.current_track().map_or(0.0, |t| t.duration_secs as f64);
+        let max = self.effective_duration();
         let safe = if secs.is_finite() { secs.clamp(0.0, max.max(0.0)) } else { 0.0 };
         self.current_time.set(safe);
+        let next_nonce = (*self.seek_nonce.peek()).wrapping_add(1);
+        self.seek_nonce.set(next_nonce);
     }
 
     /// Formats the current playback position as `MM:SS`.
     pub fn formatted_time(&self) -> String {
-        let total = (*self.current_time.read()).max(0.0) as u64;
+        let raw = *self.current_time.read();
+        let total = if raw.is_finite() { raw.max(0.0) as u64 } else { 0 };
         format!("{:02}:{:02}", total / 60, total % 60)
     }
 }
