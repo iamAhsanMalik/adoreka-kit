@@ -58,7 +58,14 @@ pub fn PasswordInput(
 ) -> Element {
     let mut visible = use_signal(|| false);
     let mut local_val = use_signal(String::new);
-    let current = value.clone().unwrap_or_else(|| local_val.read().clone());
+    let is_controlled = value.is_some();
+    let mut controlled_sig = use_signal(|| is_controlled);
+    use_effect(use_reactive!(|(is_controlled,)| {
+        if *controlled_sig.peek() != is_controlled {
+            controlled_sig.set(is_controlled);
+        }
+    }));
+    let current = value.unwrap_or_else(|| local_val.read().clone());
     let score = evaluate_password_strength(&current);
     let strength_label = match score {
         0 => "Empty",
@@ -89,7 +96,7 @@ pub fn PasswordInput(
                     "data-slot": "password-input-control",
                     oninput: move |evt| {
                         let next = evt.value();
-                        if value.is_none() {
+                        if !*controlled_sig.peek() {
                             local_val.set(next.clone());
                         }
                         if let Some(handler) = on_input {
@@ -102,13 +109,13 @@ pub fn PasswordInput(
                     disabled,
                     "data-slot": "password-input-toggle",
                     aria_pressed: aria_bool(visible()),
-                    "aria-label": if visible() { "Hide value" } else { "Show value" },
+                    "aria-label": "Show password",
                     onclick: move |_| {
                         if !disabled {
                             visible.set(!visible());
                         }
                     },
-                    if visible() { "Hide" } else { "Show" }
+                    "Show"
                 }
             }
             if show_strength {

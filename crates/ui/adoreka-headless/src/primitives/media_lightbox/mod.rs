@@ -5,12 +5,33 @@ mod item;
 use dioxus::prelude::keyboard_types::{Key, NamedKey};
 use dioxus::prelude::*;
 
+use crate::core::attributes::use_sync_explicit_id;
 use crate::core::sanitize::sanitize_resource_url;
 use crate::core::{
-    aria_bool, use_escape_layer, use_focus_trap, use_outside_scroll_lock, use_unique_id,
+    aria_bool, merge_attributes, use_escape_layer, use_focus_trap, use_outside_scroll_lock,
+    use_unique_id,
 };
 
 pub use item::{LightboxItem, LightboxMediaKind};
+
+#[cfg(target_arch = "wasm32")]
+fn is_native_media_or_input_focused() -> bool {
+    let Some(el) = web_sys::window().and_then(|w| w.document()).and_then(|d| d.active_element())
+    else {
+        return false;
+    };
+    let tag = el.tag_name();
+    tag.eq_ignore_ascii_case("VIDEO")
+        || tag.eq_ignore_ascii_case("AUDIO")
+        || tag.eq_ignore_ascii_case("INPUT")
+        || tag.eq_ignore_ascii_case("TEXTAREA")
+        || tag.eq_ignore_ascii_case("SELECT")
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+const fn is_native_media_or_input_focused() -> bool {
+    false
+}
 
 /// Modal media viewer supporting images, video, audio, PDFs, archives, and code snippets.
 #[component]
@@ -37,6 +58,7 @@ pub fn MediaLightbox(
     let is_active = open && !items.is_empty();
     let mut open_sig = use_signal(|| is_active);
     let mut on_close_sig = use_signal(|| on_close);
+    use_sync_explicit_id(dialog_id, &attributes);
     use_effect(use_reactive!(|(is_active, on_close)| {
         if *open_sig.peek() != is_active {
             open_sig.set(is_active);
@@ -57,72 +79,47 @@ pub fn MediaLightbox(
     if !is_active {
         return rsx! {};
     }
-    let did = dialog_id.read().clone();
-
     let count = items.len();
     let idx = active_index.min(count - 1);
     let Some(item) = items.get(idx).cloned() else {
         return rsx! {};
     };
-    let title_text = item.title.clone().unwrap_or_else(|| "Media preview".to_owned());
-    let has_prev = idx > 0;
-    let has_next = idx + 1 < count;
+    let did = dialog_id.read().clone();
+    let (has_prev, has_next) = (idx > 0, idx + 1 < count);
+    let base_attrs = vec![
+        Attribute::new("id", did, None, false),
+        Attribute::new("role", "dialog", None, false),
+        Attribute::new("aria-modal", aria_bool(true), None, false),
+        Attribute::new("aria-labelledby", title_id.clone(), None, false),
+        Attribute::new("data-kind", item.kind.as_str(), None, false),
+    ];
+    let merged_attrs = merge_attributes(vec![base_attrs, attributes]);
 
     rsx! {
         div {
             "data-slot": "media-lightbox-portal",
-            onkeydown: move |evt| match evt.key() {
-                Key::Named(NamedKey::ArrowLeft) if has_prev => {
-                    evt.prevent_default();
-                    if let Some(handler) = on_change_index {
-                        handler.call(idx - 1);
-                    }
-                }
-                Key::Named(NamedKey::ArrowRight) if has_next => {
-                    evt.prevent_default();
-                    if let Some(handler) = on_change_index {
-                        handler.call(idx + 1);
-                    }
-                }
-                _ => {}
-            },
+            onkeydown: move |evt| handle_nav_key(&evt, has_prev, has_next, idx, on_change_index),
             div {
                 role: "presentation",
                 "data-slot": "media-lightbox-backdrop",
-                onclick: move |_| {
-                    if let Some(handler) = on_close {
-                        handler.call(());
-                    }
-                },
-                // Escape dismissal is handled once by `use_escape_layer`.
+                onclick: move |_| { if let Some(handler) = on_close { handler.call(()); } },
+                // Escape dismissal is handled by dialog container and `use_escape_layer`.
                 onkeydown: move |_| {},
             }
             div {
-                id: "{did}",
-                role: "dialog",
-                aria_modal: aria_bool(true),
-                aria_labelledby: title_id.clone(),
                 "data-slot": "media-lightbox",
-                "data-kind": item.kind.as_str(),
-                ..attributes,
-                div {
-                    "data-slot": "media-lightbox-header",
-                    h2 { id: title_id, "data-slot": "media-lightbox-title", {title_text} }
-                    if let Some(href) = item.download_href.as_deref().and_then(sanitize_resource_url) {
-                        a { href, download: "", "data-slot": "media-lightbox-download", "Download" }
+                onkeydown: move |evt: KeyboardEvent| {
+                    // Desktop/Blitz fallback (`use_escape_layer` is wasm32-only).
+                    if evt.key() == Key::Named(NamedKey::Escape) {
+                        evt.prevent_default();
+                        evt.stop_propagation();
+                        if let Some(handler) = on_close {
+                            handler.call(());
+                        }
                     }
-                    button {
-                        r#type: "button",
-                        "aria-label": "Close preview",
-                        "data-slot": "media-lightbox-close",
-                        onclick: move |_| {
-                            if let Some(handler) = on_close {
-                                handler.call(());
-                            }
-                        },
-                        "×"
-                    }
-                }
+                },
+                ..merged_attrs,
+                {render_lightbox_header(&item, title_id, on_close)}
                 {render_lightbox_stage(&item)}
                 if count > 1 {
                     {render_lightbox_nav(idx, count, has_prev, has_next, on_change_index)}
@@ -130,6 +127,63 @@ pub fn MediaLightbox(
                 if let Some(caption) = item.caption {
                     p { "data-slot": "media-lightbox-caption", {caption} }
                 }
+            }
+        }
+    }
+}
+
+fn handle_nav_key(
+    evt: &KeyboardEvent,
+    has_prev: bool,
+    has_next: bool,
+    idx: usize,
+    on_change_index: Option<EventHandler<usize>>,
+) {
+    let mods = evt.modifiers();
+    // Never hijack Space or arrow keys when native media controls or form inputs hold focus.
+    if is_native_media_or_input_focused() || mods.ctrl() || mods.meta() || mods.alt() {
+        return;
+    }
+    match evt.key() {
+        Key::Named(NamedKey::ArrowLeft) if has_prev => {
+            evt.prevent_default();
+            if let Some(handler) = on_change_index {
+                handler.call(idx - 1);
+            }
+        }
+        Key::Named(NamedKey::ArrowRight) if has_next => {
+            evt.prevent_default();
+            if let Some(handler) = on_change_index {
+                handler.call(idx + 1);
+            }
+        }
+        _ => {}
+    }
+}
+
+fn render_lightbox_header(
+    item: &LightboxItem,
+    title_id: String,
+    on_close: Option<EventHandler<()>>,
+) -> Element {
+    let title_text = item.title.clone().unwrap_or_else(|| "Media preview".to_owned());
+    rsx! {
+        div {
+            "data-slot": "media-lightbox-header",
+            h2 { id: title_id, "data-slot": "media-lightbox-title", {title_text} }
+            if let Some(href) = item.download_href.as_deref().and_then(sanitize_resource_url) {
+                a { href, download: "", "data-slot": "media-lightbox-download", "Download" }
+            }
+            button {
+                r#type: "button",
+                "aria-label": "Close preview",
+                "data-slot": "media-lightbox-close",
+                onclick: move |_| {
+                    if let Some(handler) = on_close {
+                        handler.call(());
+                    }
+                },
+                "×"
             }
         }
     }

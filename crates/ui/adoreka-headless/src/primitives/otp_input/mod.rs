@@ -7,35 +7,12 @@ use dioxus::prelude::*;
 
 use crate::core::{data_flag, dom, use_controlled, use_unique_id};
 
-/// Allowed character set for OTP input slots.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum OtpPattern {
-    /// ASCII digits `0..=9` only.
-    #[default]
-    Numeric,
-    /// ASCII digits and letters.
-    Alphanumeric,
-    /// ASCII letters only.
-    Alphabetic,
-}
+mod helpers;
 
-impl OtpPattern {
-    /// Returns `true` when `ch` satisfies this pattern.
-    pub const fn matches_char(self, ch: char) -> bool {
-        match self {
-            Self::Numeric => ch.is_ascii_digit(),
-            Self::Alphanumeric => ch.is_ascii_alphanumeric(),
-            Self::Alphabetic => ch.is_ascii_alphabetic(),
-        }
-    }
-
-    const fn input_mode(self) -> &'static str {
-        match self {
-            Self::Numeric => "numeric",
-            Self::Alphanumeric | Self::Alphabetic => "text",
-        }
-    }
-}
+pub use helpers::OtpPattern;
+use helpers::{
+    OtpInputAction, apply_chars_from, resolve_otp_input, slot_display_string, sync_input_dom_value,
+};
 
 #[derive(Clone, Copy)]
 struct OtpCtx {
@@ -50,23 +27,21 @@ struct OtpCtx {
 
 impl OtpCtx {
     fn slot_char(&self, idx: usize) -> Option<char> {
+        if idx >= *self.length.read() {
+            return None;
+        }
         self.value.read().chars().nth(idx)
     }
 
-    fn set_chars_from(&self, start: usize, chars_in: &[char]) {
+    fn slot_mounted(&self, idx: usize) -> Option<Rc<MountedData>> {
+        self.mounted.peek().get(idx).cloned().flatten()
+    }
+
+    fn set_chars_from(&self, start: usize, chars_in: &[char]) -> String {
         let len = *self.length.peek();
-        let mut chars: Vec<char> = self.value.read().chars().collect();
-        while chars.len() < len {
-            chars.push(' ');
-        }
-        chars.truncate(len);
-        for (offset, &ch) in chars_in.iter().enumerate() {
-            if let Some(slot) = chars.get_mut(start + offset) {
-                *slot = ch;
-            }
-        }
-        let next: String = chars.into_iter().collect::<String>().trim_end().to_string();
-        self.set_value.call(next);
+        let next = apply_chars_from(&self.value.read(), len, start, chars_in);
+        self.set_value.call(next.clone());
+        next
     }
 
     fn register_mounted(&mut self, idx: usize, data: Rc<MountedData>) {
@@ -74,13 +49,15 @@ impl OtpCtx {
         if slots.len() <= idx {
             slots.resize_with(idx + 1, || None);
         }
-        slots[idx] = Some(data);
+        if let Some(slot) = slots.get_mut(idx) {
+            *slot = Some(data);
+        }
     }
 
     fn focus_slot(&self, idx: usize) {
         let len = *self.length.peek();
         if idx < len {
-            let mounted = self.mounted.peek().get(idx).cloned().flatten();
+            let mounted = self.slot_mounted(idx);
             let base = self.base_id.peek().clone();
             dom::focus_mounted(mounted, &format!("{base}-slot-{idx}"));
         }
@@ -180,29 +157,62 @@ pub struct SlotProps {
     pub attributes: Vec<Attribute>,
 }
 
-enum OtpInputAction {
-    Clear,
-    Replace(char),
-    Distribute(Vec<char>),
-    Ignore,
+fn handle_slot_input(ctx: OtpCtx, index: usize, raw: &str) {
+    let len = *ctx.length.peek();
+    if (ctx.disabled)() || index >= len {
+        return;
+    }
+    let cur_ch = ctx.slot_char(index).filter(|c| *c != ' ');
+    let cur_pat = *ctx.pattern.peek();
+    let max_idx = len.saturating_sub(1);
+    match resolve_otp_input(raw, cur_ch, cur_pat) {
+        OtpInputAction::Clear => {
+            let next = ctx.set_chars_from(index, &[' ']);
+            sync_input_dom_value(ctx.slot_mounted(index), &slot_display_string(&next, index));
+        }
+        OtpInputAction::Replace(ch) => {
+            let next = ctx.set_chars_from(index, &[ch]);
+            sync_input_dom_value(ctx.slot_mounted(index), &slot_display_string(&next, index));
+            ctx.focus_slot(index.saturating_add(1).min(max_idx));
+        }
+        OtpInputAction::Distribute(valid) => {
+            let count = valid.len();
+            let next = ctx.set_chars_from(index, &valid);
+            sync_input_dom_value(ctx.slot_mounted(index), &slot_display_string(&next, index));
+            ctx.focus_slot(index.saturating_add(count).min(max_idx));
+        }
+        OtpInputAction::Ignore => {
+            let expected = cur_ch.map(|c| c.to_string()).unwrap_or_default();
+            sync_input_dom_value(ctx.slot_mounted(index), &expected);
+        }
+    }
 }
 
-fn resolve_otp_input(raw: &str, cur_ch: Option<char>, pat: OtpPattern) -> OtpInputAction {
-    if raw.is_empty() {
-        return OtpInputAction::Clear;
+fn handle_slot_paste(ctx: OtpCtx, index: usize, evt: &ClipboardEvent) {
+    let len = *ctx.length.peek();
+    if (ctx.disabled)() || index >= len {
+        return;
     }
-    let valid: Vec<char> = raw.chars().filter(|c| pat.matches_char(*c)).collect();
+    let Some(text) = evt.data_transfer().get_as_text() else {
+        return;
+    };
+    if text.is_empty() {
+        return;
+    }
+    evt.prevent_default();
+    let cur_pat = *ctx.pattern.peek();
+    let valid: Vec<char> = text.chars().filter(|c| cur_pat.matches_char(*c)).collect();
     if valid.is_empty() {
-        return OtpInputAction::Ignore;
+        let cur = ctx.slot_char(index).filter(|c| *c != ' ');
+        let expected = cur.map(|c| c.to_string()).unwrap_or_default();
+        sync_input_dom_value(ctx.slot_mounted(index), &expected);
+        return;
     }
-    if valid.len() == 2
-        && let Some(existing) = cur_ch
-        && (valid[0] == existing || valid[1] == existing)
-    {
-        let next = if valid[0] == existing { valid[1] } else { valid[0] };
-        return OtpInputAction::Replace(next);
-    }
-    OtpInputAction::Distribute(valid)
+    let max_idx = (*ctx.length.peek()).saturating_sub(1);
+    let count = valid.len();
+    let next = ctx.set_chars_from(index, &valid);
+    sync_input_dom_value(ctx.slot_mounted(index), &slot_display_string(&next, index));
+    ctx.focus_slot(index.saturating_add(count).min(max_idx));
 }
 
 /// Single-character OTP input slot with auto-advance, paste distribution, and backspace retreat.
@@ -216,7 +226,7 @@ pub fn Slot(props: SlotProps) -> Element {
     let is_disabled = (ctx.disabled)();
     let len = *ctx.length.read();
     let pat = *ctx.pattern.read();
-    let label = format!("Digit {} of {len}", props.index + 1);
+    let label = format!("Digit {} of {len}", props.index.saturating_add(1));
 
     rsx! {
         input {
@@ -231,30 +241,14 @@ pub fn Slot(props: SlotProps) -> Element {
             "data-filled": data_flag(ch.is_some()),
             "data-disabled": data_flag(is_disabled),
             onmounted: move |evt| ctx.register_mounted(props.index, evt.data()),
-            oninput: move |evt| {
-                if (ctx.disabled)() {
-                    return;
-                }
-                let raw = evt.value();
-                let cur_ch = ctx.slot_char(props.index).filter(|c| *c != ' ');
-                let cur_pat = *ctx.pattern.peek();
-                let max_idx = (*ctx.length.peek()).saturating_sub(1);
-                match resolve_otp_input(&raw, cur_ch, cur_pat) {
-                    OtpInputAction::Clear => ctx.set_chars_from(props.index, &[' ']),
-                    OtpInputAction::Replace(next) => {
-                        ctx.set_chars_from(props.index, &[next]);
-                        ctx.focus_slot((props.index + 1).min(max_idx));
-                    }
-                    OtpInputAction::Distribute(valid) => {
-                        let count = valid.len();
-                        ctx.set_chars_from(props.index, &valid);
-                        ctx.focus_slot((props.index + count).min(max_idx));
-                    }
-                    OtpInputAction::Ignore => {}
-                }
-            },
+            oninput: move |evt| handle_slot_input(ctx, props.index, &evt.value()),
+            onpaste: move |evt| handle_slot_paste(ctx, props.index, &evt),
             onkeydown: move |evt: KeyboardEvent| match evt.key() {
-                Key::Named(NamedKey::Backspace) if display.is_empty() && props.index > 0 => {
+                Key::Named(NamedKey::Backspace)
+                    if ctx.slot_char(props.index).is_none_or(|c| c == ' ')
+                        && props.index > 0 =>
+                {
+                    evt.prevent_default();
                     ctx.focus_slot(props.index - 1);
                 }
                 Key::Named(NamedKey::ArrowLeft) if props.index > 0 => {
@@ -263,7 +257,7 @@ pub fn Slot(props: SlotProps) -> Element {
                 }
                 Key::Named(NamedKey::ArrowRight) => {
                     evt.prevent_default();
-                    ctx.focus_slot(props.index + 1);
+                    ctx.focus_slot(props.index.saturating_add(1));
                 }
                 Key::Named(NamedKey::Home) => {
                     evt.prevent_default();
@@ -301,33 +295,6 @@ pub fn Separator(props: SeparatorProps) -> Element {
             "data-slot": "otp-separator",
             ..props.attributes,
             {props.children}
-        }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::{OtpInputAction, OtpPattern, resolve_otp_input};
-
-    #[test]
-    fn resolve_otp_input_handles_clear_paste_and_overtype() {
-        assert!(matches!(
-            resolve_otp_input("", Some('1'), OtpPattern::Numeric),
-            OtpInputAction::Clear
-        ));
-        match resolve_otp_input("123456", None, OtpPattern::Numeric) {
-            OtpInputAction::Distribute(chars) => {
-                assert_eq!(chars, vec!['1', '2', '3', '4', '5', '6']);
-            }
-            _ => panic!("expected paste distribution"),
-        }
-        match resolve_otp_input("19", Some('1'), OtpPattern::Numeric) {
-            OtpInputAction::Replace(ch) => assert_eq!(ch, '9'),
-            _ => panic!("expected replace on overtype"),
-        }
-        match resolve_otp_input("91", Some('1'), OtpPattern::Numeric) {
-            OtpInputAction::Replace(ch) => assert_eq!(ch, '9'),
-            _ => panic!("expected replace when new char prepended"),
         }
     }
 }

@@ -20,7 +20,7 @@ pub fn end_line_col(text: &str) -> (usize, usize) {
 struct EditorCtx {
     value: Memo<String>,
     set_value: Callback<String>,
-    read_only: bool,
+    read_only: Signal<bool>,
 }
 
 /// Props for [`Root`].
@@ -49,7 +49,14 @@ pub struct RootProps {
 pub fn Root(props: RootProps) -> Element {
     let (value, set_value) =
         use_controlled(props.value, props.default_value, props.on_value_change);
-    use_context_provider(|| EditorCtx { value, set_value, read_only: props.read_only });
+    let ro_prop = props.read_only;
+    let mut read_only = use_signal(|| ro_prop);
+    use_effect(use_reactive!(|(ro_prop,)| {
+        if *read_only.peek() != ro_prop {
+            read_only.set(ro_prop);
+        }
+    }));
+    use_context_provider(|| EditorCtx { value, set_value, read_only });
     rsx! { div { "data-slot": "editor", ..props.attributes, {props.children} } }
 }
 
@@ -97,7 +104,8 @@ pub struct GutterProps {
 #[component]
 pub fn Gutter(props: GutterProps) -> Element {
     let ctx = use_context::<EditorCtx>();
-    let total = count_lines(&ctx.value.read());
+    let line_count = use_memo(move || count_lines(&ctx.value.read()));
+    let total = line_count();
     rsx! {
         div {
             aria_hidden: "true",
@@ -129,7 +137,7 @@ pub fn Input(props: InputProps) -> Element {
     rsx! {
         textarea {
             aria_label: "{props.aria_label}",
-            readonly: ctx.read_only,
+            readonly: *ctx.read_only.read(),
             value: "{text}",
             spellcheck: "false",
             "data-slot": "editor-input",
@@ -147,14 +155,13 @@ pub struct StatusProps {
     pub attributes: Vec<Attribute>,
 }
 
-/// Displays current end-of-buffer line/column summary (`role="status"`).
+/// Displays current end-of-buffer line/column summary without live-region spam on keystrokes.
 #[component]
 pub fn Status(props: StatusProps) -> Element {
     let ctx = use_context::<EditorCtx>();
     let (ln, col) = end_line_col(&ctx.value.read());
     rsx! {
         div {
-            role: "status",
             "data-slot": "editor-status",
             ..props.attributes,
             "Ln {ln}, Col {col}"

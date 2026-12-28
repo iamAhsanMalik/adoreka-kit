@@ -31,7 +31,9 @@ pub fn CodeBlock(
 ) -> Element {
     let has_header = title.is_some() || language.is_some() || copyable;
     let lang_attr = language.clone().unwrap_or_default();
-    let lines: Vec<String> = code.lines().map(ToOwned::to_owned).collect();
+    let lines: Vec<String> =
+        code.split('\n').map(|line| line.strip_suffix('\r').unwrap_or(line).to_owned()).collect();
+    let last_line_idx = lines.len().saturating_sub(1);
 
     rsx! {
         div {
@@ -58,6 +60,7 @@ pub fn CodeBlock(
                 }
             }
             pre {
+                tabindex: "0",
                 "data-slot": "code-block-pre",
                 if show_line_numbers {
                     code {
@@ -69,9 +72,12 @@ pub fn CodeBlock(
                                 span {
                                     "data-slot": "code-block-line-number",
                                     aria_hidden: "true",
-                                    "{idx + 1}"
+                                    "{idx.saturating_add(1)}"
                                 }
                                 span { "data-slot": "code-block-line-text", {line} }
+                                if idx < last_line_idx {
+                                    "\n"
+                                }
                             }
                         }
                     }

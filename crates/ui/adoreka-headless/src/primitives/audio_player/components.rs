@@ -1,6 +1,5 @@
 //! Accessible RSX controls for `audio_player` primitives with native `<audio>` playback sync.
 
-use dioxus::prelude::keyboard_types::{Key, NamedKey};
 use dioxus::prelude::*;
 
 use super::context::{AudioPlayerContext, AudioTrack, RepeatMode, use_audio_player};
@@ -8,17 +7,16 @@ use crate::core::sanitize::sanitize_resource_url;
 use crate::core::{aria_bool, use_unique_id};
 
 #[cfg(target_arch = "wasm32")]
-fn sync_audio_element(id: &str, playing: bool, muted: bool, volume: f32, current_time: f64) {
+fn audio_element_by_id(id: &str) -> Option<web_sys::HtmlAudioElement> {
     use wasm_bindgen::JsCast;
-    if let Some(doc) = web_sys::window().and_then(|w| w.document())
-        && let Some(el) = doc.get_element_by_id(id)
-        && let Ok(audio) = el.dyn_into::<web_sys::HtmlAudioElement>()
-    {
+    web_sys::window()?.document()?.get_element_by_id(id)?.dyn_into().ok()
+}
+
+#[cfg(target_arch = "wasm32")]
+fn sync_audio_playback(id: &str, playing: bool, muted: bool, volume: f32) {
+    if let Some(audio) = audio_element_by_id(id) {
         audio.set_muted(muted);
         audio.set_volume(f64::from(volume.clamp(0.0, 1.0)));
-        if current_time.is_finite() && (audio.current_time() - current_time).abs() > 0.5 {
-            audio.set_current_time(current_time.max(0.0));
-        }
         if playing && audio.paused() {
             let _ = audio.play();
         } else if !playing && !audio.paused() {
@@ -28,17 +26,45 @@ fn sync_audio_element(id: &str, playing: bool, muted: bool, volume: f32, current
 }
 
 #[cfg(not(target_arch = "wasm32"))]
-fn sync_audio_element(_id: &str, _playing: bool, _muted: bool, _volume: f32, _current_time: f64) {}
+fn sync_audio_playback(_id: &str, _playing: bool, _muted: bool, _volume: f32) {}
+
+#[cfg(target_arch = "wasm32")]
+fn seek_audio_element(id: &str, current_time: f64) {
+    if current_time.is_finite()
+        && let Some(audio) = audio_element_by_id(id)
+        && (audio.current_time() - current_time).abs() > 0.5
+    {
+        audio.set_current_time(current_time.max(0.0));
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn seek_audio_element(_id: &str, _current_time: f64) {}
+
+#[cfg(target_arch = "wasm32")]
+fn replay_audio_element(id: &str) {
+    if let Some(audio) = audio_element_by_id(id) {
+        audio.set_current_time(0.0);
+        let _ = audio.play();
+    }
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn replay_audio_element(_id: &str) {}
+
+#[cfg(target_arch = "wasm32")]
+fn is_audio_ended(id: &str) -> bool {
+    audio_element_by_id(id).is_some_and(|audio| audio.ended())
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+fn is_audio_ended(_id: &str) -> bool {
+    false
+}
 
 #[cfg(target_arch = "wasm32")]
 fn read_audio_current_time(id: &str) -> Option<f64> {
-    use wasm_bindgen::JsCast;
-    let audio = web_sys::window()?
-        .document()?
-        .get_element_by_id(id)?
-        .dyn_into::<web_sys::HtmlAudioElement>()
-        .ok()?;
-    Some(audio.current_time())
+    Some(audio_element_by_id(id)?.current_time())
 }
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -69,6 +95,7 @@ pub fn Root(props: RootProps) -> Element {
     let muted = use_signal(|| false);
     let volume = use_signal(|| 0.8f32);
     let mut current_time = use_signal(|| 0.0f64);
+    let mut last_dom_time = use_signal(|| 0.0f64);
     let repeat = use_signal(RepeatMode::default);
     let shuffle = use_signal(|| false);
     let audio_id = use_unique_id();
@@ -96,15 +123,21 @@ pub fn Root(props: RootProps) -> Element {
         shuffle,
     });
 
+    // Sync playback controls independently of `current_time` ticks to avoid effect churn.
     use_effect(move || {
         let id = audio_id.read().clone();
-        sync_audio_element(
-            &id,
-            *playing.read(),
-            *muted.read(),
-            *volume.read(),
-            *current_time.read(),
-        );
+        let _idx = *current_index.read();
+        sync_audio_playback(&id, *playing.read(), *muted.read(), *volume.read());
+    });
+
+    // Sync only programmatic seeks where `current_time` diverges from the DOM clock.
+    use_effect(move || {
+        let target = *current_time.read();
+        if (target - *last_dom_time.peek()).abs() > 0.5 {
+            last_dom_time.set(target.max(0.0));
+            let id = audio_id.peek().clone();
+            seek_audio_element(&id, target);
+        }
     });
 
     let active_src = ctx.current_track().and_then(|t| sanitize_resource_url(&t.src));
@@ -126,20 +159,41 @@ pub fn Root(props: RootProps) -> Element {
                 preload: "metadata",
                 "data-slot": "audio-element",
                 onplay: move |_| playing.set(true),
-                onpause: move |_| playing.set(false),
+                onpause: move |_| {
+                    // Ignore the synthetic `pause` event browsers emit right before `ended`.
+                    let id = audio_id.peek().clone();
+                    if !is_audio_ended(&id) {
+                        playing.set(false);
+                    }
+                },
                 ontimeupdate: move |_| {
                     let id = audio_id.peek().clone();
-                    if let Some(cur) = read_audio_current_time(&id)
-                        && cur.is_finite()
-                        && (*current_time.peek() - cur).abs() > 0.25
-                    {
-                        current_time.set(cur.max(0.0));
+                    if let Some(cur) = read_audio_current_time(&id) && cur.is_finite() {
+                        let safe = cur.max(0.0);
+                        last_dom_time.set(safe);
+                        if (*current_time.peek() - safe).abs() > 0.25 {
+                            current_time.set(safe);
+                        }
                     }
                 },
                 onended: move |_| {
+                    let id = audio_id.peek().clone();
                     match *repeat.read() {
-                        RepeatMode::One => current_time.set(0.0),
-                        RepeatMode::All => ctx.next_track(),
+                        RepeatMode::One => {
+                            last_dom_time.set(0.0);
+                            current_time.set(0.0);
+                            playing.set(true);
+                            replay_audio_element(&id);
+                        }
+                        RepeatMode::All => {
+                            let single = tracks.read().len() <= 1;
+                            ctx.next_track();
+                            last_dom_time.set(0.0);
+                            playing.set(true);
+                            if single {
+                                replay_audio_element(&id);
+                            }
+                        }
                         RepeatMode::Off => playing.set(false),
                     }
                 },
@@ -204,105 +258,4 @@ pub fn RepeatTrigger(props: TriggerProps) -> Element {
     let mut ctx = use_audio_player();
     let mode = ctx.repeat.read().as_str();
     rsx! { button { r#type: "button", aria_label: "Repeat mode: {mode}", "data-slot": "audio-repeat", "data-repeat": mode, onclick: move |_| ctx.cycle_repeat(), ..props.attributes, {props.children} } }
-}
-
-/// Props for [`SeekBar`].
-#[derive(Props, Clone, PartialEq)]
-pub struct SeekBarProps {
-    /// Additional HTML attributes.
-    #[props(extends = GlobalAttributes)]
-    pub attributes: Vec<Attribute>,
-}
-
-/// Keyboard-accessible playback seek slider (`role="slider"`).
-#[component]
-pub fn SeekBar(props: SeekBarProps) -> Element {
-    let mut ctx = use_audio_player();
-    let max = ctx.current_track().map_or(0, |t| t.duration_secs);
-    let cur = (*ctx.current_time.read()).round() as u64;
-    rsx! {
-        button {
-            r#type: "button",
-            role: "slider",
-            aria_label: "Seek",
-            aria_valuemin: "0",
-            aria_valuemax: "{max}",
-            aria_valuenow: "{cur}",
-            "data-slot": "audio-seek",
-            onkeydown: move |evt: KeyboardEvent| {
-                match evt.key() {
-                    Key::Named(NamedKey::ArrowRight) => {
-                        evt.prevent_default();
-                        let next = *ctx.current_time.read() + 5.0;
-                        ctx.seek(next);
-                    }
-                    Key::Named(NamedKey::ArrowLeft) => {
-                        evt.prevent_default();
-                        let next = *ctx.current_time.read() - 5.0;
-                        ctx.seek(next);
-                    }
-                    Key::Named(NamedKey::Home) => {
-                        evt.prevent_default();
-                        ctx.seek(0.0);
-                    }
-                    Key::Named(NamedKey::End) => {
-                        evt.prevent_default();
-                        ctx.seek(max as f64);
-                    }
-                    _ => {}
-                }
-            },
-            ..props.attributes,
-        }
-    }
-}
-
-/// Props for [`VolumeSlider`].
-#[derive(Props, Clone, PartialEq)]
-pub struct VolumeSliderProps {
-    /// Additional HTML attributes.
-    #[props(extends = GlobalAttributes)]
-    pub attributes: Vec<Attribute>,
-}
-
-/// Keyboard-accessible volume slider (`role="slider"`, `0..=100`).
-#[component]
-pub fn VolumeSlider(props: VolumeSliderProps) -> Element {
-    let mut ctx = use_audio_player();
-    let pct = ((*ctx.volume.read()) * 100.0).round() as i32;
-    rsx! {
-        button {
-            r#type: "button",
-            role: "slider",
-            aria_label: "Volume",
-            aria_valuemin: "0",
-            aria_valuemax: "100",
-            aria_valuenow: "{pct}",
-            "data-slot": "audio-volume",
-            onkeydown: move |evt: KeyboardEvent| {
-                match evt.key() {
-                    Key::Named(NamedKey::ArrowRight | NamedKey::ArrowUp) => {
-                        evt.prevent_default();
-                        let next = *ctx.volume.read() + 0.05f32;
-                        ctx.set_volume(next);
-                    }
-                    Key::Named(NamedKey::ArrowLeft | NamedKey::ArrowDown) => {
-                        evt.prevent_default();
-                        let next = *ctx.volume.read() - 0.05f32;
-                        ctx.set_volume(next);
-                    }
-                    Key::Named(NamedKey::Home) => {
-                        evt.prevent_default();
-                        ctx.set_volume(0.0);
-                    }
-                    Key::Named(NamedKey::End) => {
-                        evt.prevent_default();
-                        ctx.set_volume(1.0);
-                    }
-                    _ => {}
-                }
-            },
-            ..props.attributes,
-        }
-    }
 }

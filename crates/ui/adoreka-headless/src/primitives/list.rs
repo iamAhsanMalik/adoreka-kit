@@ -1,19 +1,28 @@
 //! Searchable, sectioned list primitives.
 
-use dioxus::prelude::*;
+use std::collections::HashSet;
 
-use crate::core::use_controlled;
+use dioxus::prelude::*;
+use dioxus_vdom::use_drop;
+
+use crate::core::{use_controlled, use_unique_id};
 
 /// Returns `true` when `haystack` matches `query` case-insensitively.
 pub fn matches_list_query(query: &str, haystack: &str) -> bool {
-    let q = query.trim().to_ascii_lowercase();
-    q.is_empty() || haystack.to_ascii_lowercase().contains(&q)
+    let q = query.trim().to_lowercase();
+    q.is_empty() || haystack.to_lowercase().contains(&q)
 }
 
 #[derive(Clone, Copy)]
 struct ListCtx {
     query: Memo<String>,
     set_query: Callback<String>,
+    matched_items: Signal<HashSet<String>>,
+}
+
+#[derive(Clone, Copy)]
+struct SectionCtx {
+    matched_items: Signal<HashSet<String>>,
 }
 
 /// Props for [`Root`].
@@ -39,7 +48,8 @@ pub struct RootProps {
 pub fn Root(props: RootProps) -> Element {
     let (query, set_query) =
         use_controlled(props.query, props.default_query, props.on_query_change);
-    use_context_provider(|| ListCtx { query, set_query });
+    let matched_items = use_signal(HashSet::new);
+    use_context_provider(|| ListCtx { query, set_query, matched_items });
     rsx! { div { "data-slot": "list", ..props.attributes, {props.children} } }
 }
 
@@ -104,7 +114,20 @@ pub struct SectionProps {
 /// Logical list section (`role="group"`).
 #[component]
 pub fn Section(props: SectionProps) -> Element {
-    rsx! { section { role: "group", "data-slot": "list-section", ..props.attributes, {props.children} } }
+    let list = use_context::<ListCtx>();
+    let matched_items = use_signal(HashSet::new);
+    use_context_provider(|| SectionCtx { matched_items });
+    let has_query = !list.query.read().trim().is_empty();
+    let is_empty = has_query && matched_items.read().is_empty();
+    rsx! {
+        section {
+            role: "group",
+            hidden: is_empty,
+            "data-slot": "list-section",
+            ..props.attributes,
+            {props.children}
+        }
+    }
 }
 
 /// Props for [`SectionHeader`].
@@ -155,13 +178,48 @@ pub struct ItemProps {
 /// Filterable list entry.
 #[component]
 pub fn Item(props: ItemProps) -> Element {
-    let ctx = use_context::<ListCtx>();
-    if let Some(haystack) = &props.filter_text
-        && !matches_list_query(&ctx.query.read(), haystack)
-    {
+    let mut ctx = use_context::<ListCtx>();
+    let section = try_use_context::<SectionCtx>();
+    let item_id = use_unique_id();
+    let is_match = props
+        .filter_text
+        .as_deref()
+        .is_none_or(|haystack| matches_list_query(&ctx.query.read(), haystack));
+
+    use_effect(use_reactive!(|(is_match,)| {
+        let id = item_id.peek().clone();
+        sync_match_set(ctx.matched_items, &id, is_match);
+        if let Some(sec) = section {
+            sync_match_set(sec.matched_items, &id, is_match);
+        }
+    }));
+    use_drop(move || {
+        let Some(id) = item_id.try_peek().ok().map(|g| g.clone()) else {
+            return;
+        };
+        if let Ok(mut set) = ctx.matched_items.try_write() {
+            set.remove(&id);
+        }
+        if let Some(mut sec) = section
+            && let Ok(mut set) = sec.matched_items.try_write()
+        {
+            set.remove(&id);
+        }
+    });
+
+    if !is_match {
         return rsx! {};
     }
     rsx! { div { "data-slot": "list-item", ..props.attributes, {props.children} } }
+}
+
+fn sync_match_set(mut set_sig: Signal<HashSet<String>>, id: &str, matched: bool) {
+    let contains = set_sig.peek().contains(id);
+    if matched && !contains {
+        set_sig.write().insert(id.to_owned());
+    } else if !matched && contains {
+        set_sig.write().remove(id);
+    }
 }
 
 /// Props for [`Empty`].
@@ -177,5 +235,9 @@ pub struct EmptyProps {
 /// Empty-state placeholder when zero list items match.
 #[component]
 pub fn Empty(props: EmptyProps) -> Element {
+    let ctx = use_context::<ListCtx>();
+    if !ctx.matched_items.read().is_empty() {
+        return rsx! {};
+    }
     rsx! { div { "data-slot": "list-empty", ..props.attributes, {props.children} } }
 }

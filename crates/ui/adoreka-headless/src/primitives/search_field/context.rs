@@ -62,6 +62,13 @@ impl ScopeStyle {
     }
 }
 
+#[derive(Clone, PartialEq)]
+pub(crate) struct SearchOptionEntry {
+    pub id: String,
+    pub value: String,
+    pub on_select: Callback<String>,
+}
+
 #[derive(Clone, Copy)]
 pub(crate) struct SearchFieldCtx {
     pub query: Memo<String>,
@@ -69,4 +76,25 @@ pub(crate) struct SearchFieldCtx {
     pub open: Signal<bool>,
     pub disabled: ReadSignal<bool>,
     pub list_id: Signal<String>,
+    pub active_index: Signal<Option<usize>>,
+    pub options: Signal<Vec<SearchOptionEntry>>,
+}
+
+impl SearchFieldCtx {
+    pub(crate) fn close(mut self) {
+        if *self.open.peek() {
+            self.open.set(false);
+        }
+        if self.active_index.peek().is_some() {
+            self.active_index.set(None);
+        }
+    }
+
+    pub(crate) fn active_option_id(self) -> Option<String> {
+        if !*self.open.read() {
+            return None;
+        }
+        let idx = (*self.active_index.read())?;
+        self.options.read().get(idx).map(|entry| entry.id.clone())
+    }
 }

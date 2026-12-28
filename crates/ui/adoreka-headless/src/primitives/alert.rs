@@ -5,16 +5,16 @@ use dioxus::prelude::*;
 /// Semantic severity variant emitted as `data-variant`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum AlertVariant {
-    /// Neutral informational banner.
+    /// Neutral informational banner (`role="status"`).
     #[default]
     Default,
     /// Error or destructive action banner (`role="alert"`).
     Destructive,
-    /// Warning banner.
+    /// Warning banner (`role="alert"`).
     Warning,
-    /// Success confirmation banner.
+    /// Success confirmation banner (`role="status"`).
     Success,
-    /// Informational callout banner.
+    /// Informational callout banner (`role="status"`).
     Info,
 }
 
@@ -27,6 +27,14 @@ impl AlertVariant {
             Self::Warning => "warning",
             Self::Success => "success",
             Self::Info => "info",
+        }
+    }
+
+    /// Returns `"alert"` for urgent severities and `"status"` for non-urgent variants.
+    pub const fn aria_role(self) -> &'static str {
+        match self {
+            Self::Destructive | Self::Warning => "alert",
+            Self::Default | Self::Success | Self::Info => "status",
         }
     }
 }
@@ -49,7 +57,7 @@ pub struct RootProps {
 pub fn Root(props: RootProps) -> Element {
     rsx! {
         div {
-            role: "alert",
+            role: props.variant.aria_role(),
             "data-slot": "alert",
             "data-variant": props.variant.as_str(),
             ..props.attributes,

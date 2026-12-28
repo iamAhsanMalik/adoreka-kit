@@ -3,6 +3,7 @@
 use dioxus::prelude::*;
 
 use crate::core::{aria_bool, data_flag};
+use crate::primitives::app_shell::AppShellCtx;
 
 /// Props for [`TopbarFrame`].
 #[derive(Props, Clone, PartialEq)]
@@ -60,6 +61,10 @@ pub struct TopbarFrameProps {
 /// Semantic application header banner with sidebar, search, and mobile controls.
 #[component]
 pub fn TopbarFrame(props: TopbarFrameProps) -> Element {
+    let shell_ctx = try_use_context::<AppShellCtx>();
+    let mobile_open = shell_ctx.is_some_and(|s| *s.mobile_menu_open.read());
+    let mobile_controls = shell_ctx.map(|s| s.sidebar_id.read().clone());
+
     rsx! {
         header {
             role: "banner",
@@ -72,11 +77,19 @@ pub fn TopbarFrame(props: TopbarFrameProps) -> Element {
                 if props.show_mobile_menu_button {
                     button {
                         r#type: "button",
-                        "aria-label": "Open menu",
+                        aria_expanded: shell_ctx.map(|_| aria_bool(mobile_open)),
+                        aria_controls: mobile_controls,
+                        "aria-label": "Navigation menu",
                         "data-slot": "topbar-frame-mobile-menu",
                         onclick: move |_| {
                             if let Some(handler) = props.on_open_mobile_menu {
                                 handler.call(());
+                            } else if let Some(shell) = shell_ctx {
+                                if *shell.mobile_menu_open.peek() {
+                                    shell.request_close_mobile_menu.call(());
+                                } else {
+                                    shell.request_open_mobile_menu.call(());
+                                }
                             }
                         },
                         "Menu"
@@ -94,15 +107,11 @@ pub fn TopbarFrame(props: TopbarFrameProps) -> Element {
                 if let Some(on_toggle) = props.on_toggle_sidebar {
                     button {
                         r#type: "button",
-                        aria_pressed: aria_bool(props.sidebar_collapsed),
-                        "aria-label": if props.sidebar_collapsed {
-                            "Expand sidebar"
-                        } else {
-                            "Collapse sidebar"
-                        },
+                        aria_expanded: aria_bool(!props.sidebar_collapsed),
+                        "aria-label": "Toggle sidebar",
                         "data-slot": "topbar-frame-sidebar-toggle",
                         onclick: move |_| on_toggle.call(()),
-                        if props.sidebar_collapsed { "Expand" } else { "Collapse" }
+                        "Sidebar"
                     }
                 }
                 if let Some(brand) = props.mobile_brand {

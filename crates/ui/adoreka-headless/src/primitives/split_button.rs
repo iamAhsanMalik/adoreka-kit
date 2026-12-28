@@ -1,9 +1,15 @@
 //! Headless split-button primitive with primary action and menu popup.
 
+use std::rc::Rc;
+
 use dioxus::prelude::keyboard_types::{Key, NamedKey};
 use dioxus::prelude::*;
 
-use crate::core::{ContentAlign, aria_bool, data_flag, use_unique_id};
+use crate::core::attributes::use_sync_explicit_id;
+use crate::core::{
+    ContentAlign, RovingState, aria_bool, data_flag, dom, merge_attributes, use_escape_layer,
+    use_outside_dismiss_when, use_roving_state, use_unique_id,
+};
 
 /// Single secondary action rendered inside a [`SplitButton`] menu.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -28,6 +34,104 @@ impl SplitButtonItem {
     pub const fn disabled(mut self, disabled: bool) -> Self {
         self.disabled = disabled;
         self
+    }
+}
+
+fn close_and_restore(
+    mut open: Signal<bool>,
+    trigger_mounted: CopyValue<Option<Rc<MountedData>>>,
+    trigger_id: Signal<String>,
+) {
+    open.set(false);
+    let mounted = trigger_mounted.try_peek().ok().and_then(|g| g.clone());
+    let tid = trigger_id.try_peek().ok().map(|s| s.clone()).unwrap_or_default();
+    dom::focus_mounted(mounted, &tid);
+}
+
+fn handle_menu_item_keydown(
+    idx: usize,
+    evt: &KeyboardEvent,
+    roving: RovingState,
+    mut open: Signal<bool>,
+    trigger_mounted: CopyValue<Option<Rc<MountedData>>>,
+    trigger_id: Signal<String>,
+) {
+    match evt.key() {
+        Key::Named(NamedKey::ArrowDown) => {
+            evt.prevent_default();
+            roving.focus_move(idx, 1, true);
+        }
+        Key::Named(NamedKey::ArrowUp) => {
+            evt.prevent_default();
+            roving.focus_move(idx, -1, true);
+        }
+        Key::Named(NamedKey::Home) => {
+            evt.prevent_default();
+            roving.focus_first();
+        }
+        Key::Named(NamedKey::End) => {
+            evt.prevent_default();
+            roving.focus_last();
+        }
+        Key::Named(NamedKey::Escape) => {
+            evt.prevent_default();
+            close_and_restore(open, trigger_mounted, trigger_id);
+        }
+        Key::Named(NamedKey::Tab) => open.set(false),
+        _ => {}
+    }
+}
+
+fn render_split_menu(
+    menu_id: &str,
+    align_attr: &'static str,
+    items: Vec<SplitButtonItem>,
+    roving: RovingState,
+    open: Signal<bool>,
+    trigger_mounted: CopyValue<Option<Rc<MountedData>>>,
+    trigger_id: Signal<String>,
+    on_select: Option<EventHandler<String>>,
+) -> Element {
+    rsx! {
+        div {
+            id: menu_id.to_owned(),
+            role: "menu",
+            "data-slot": "split-button-menu",
+            "data-align": align_attr,
+            for (idx, item) in items.into_iter().enumerate() {
+                {
+                    let item_id = item.id.clone();
+                    let item_dom_id = format!("{menu_id}-item-{idx}");
+                    let item_disabled = item.disabled;
+                    let tab_index = if roving.is_tab_stop(idx) { "0" } else { "-1" };
+                    rsx! {
+                        button {
+                            key: "{item_id}",
+                            id: item_dom_id,
+                            r#type: "button",
+                            role: "menuitem",
+                            disabled: item_disabled,
+                            tabindex: tab_index,
+                            "data-slot": "split-button-item",
+                            onmounted: move |evt| roving.register_mounted(idx, evt.data()),
+                            onfocus: move |_| roving.set_focused(idx),
+                            onclick: move |_| {
+                                if !item_disabled {
+                                    close_and_restore(open, trigger_mounted, trigger_id);
+                                    if let Some(handler) = on_select {
+                                        handler.call(item_id.clone());
+                                    }
+                                }
+                            },
+                            onkeydown: move |evt: KeyboardEvent| {
+                                handle_menu_item_keydown(idx, &evt, roving, open, trigger_mounted, trigger_id);
+                            },
+                            {item.label}
+                        }
+                    }
+                }
+            }
+        }
     }
 }
 
@@ -62,87 +166,73 @@ pub fn SplitButton(
     attributes: Vec<Attribute>,
 ) -> Element {
     let mut open = use_signal(|| false);
+    let mut disabled_sig = use_signal(|| disabled);
+    use_effect(use_reactive!(|(disabled,)| {
+        if *disabled_sig.peek() != disabled {
+            disabled_sig.set(disabled);
+        }
+    }));
+    let is_open = use_memo(move || open() && !disabled_sig());
+    let root_id = use_unique_id();
+    use_sync_explicit_id(root_id, &attributes);
+    let trigger_id = use_unique_id();
+    let trigger_mounted = use_hook(|| CopyValue::new(None::<Rc<MountedData>>));
     let menu_id = use_unique_id()();
-    let align_attr = match align {
-        ContentAlign::Start => "start",
-        ContentAlign::Center => "center",
-        ContentAlign::End => "end",
-    };
+    let roving = use_roving_state(0);
+    let entries: Vec<(String, bool)> = items
+        .iter()
+        .enumerate()
+        .map(|(i, it)| (format!("{menu_id}-item-{i}"), it.disabled))
+        .collect();
+    roving.sync_items(entries);
+    use_escape_layer(is_open, move || close_and_restore(open, trigger_mounted, trigger_id));
+    use_outside_dismiss_when(root_id, is_open, move || open.set(false));
+
+    let align_attr = align.as_str();
+    let merged = merge_attributes(vec![
+        vec![Attribute::new("id", root_id.read().clone(), None, false)],
+        attributes,
+    ]);
+
+    let controls_id = is_open().then_some(menu_id.clone());
 
     rsx! {
         div {
             role: "group",
             "data-slot": "split-button",
-            "data-open": data_flag(open()),
+            "data-open": data_flag(is_open()),
             "data-align": align_attr,
             "data-disabled": data_flag(disabled),
-            onkeydown: move |evt| {
-                if evt.key() == Key::Named(NamedKey::Escape) && open() {
-                    evt.prevent_default();
-                    open.set(false);
-                }
-            },
-            ..attributes,
+            ..merged,
             button {
-                r#type: "button",
-                disabled,
-                "data-slot": "split-button-primary",
-                onclick: move |_| {
-                    if !disabled && let Some(handler) = on_click {
-                        handler.call(());
-                    }
-                },
+                r#type: "button", disabled, "data-slot": "split-button-primary",
+                onclick: move |_| if !disabled && let Some(handler) = on_click { handler.call(()); },
                 if let Some(icon) = left_icon {
                     span { "data-slot": "split-button-icon", aria_hidden: "true", {icon} }
                 }
                 {label}
             }
             button {
-                r#type: "button",
-                disabled,
+                id: trigger_id.read().clone(), r#type: "button", disabled,
                 "data-slot": "split-button-trigger",
-                "aria-label": menu_aria_label,
-                aria_haspopup: "menu",
-                aria_expanded: aria_bool(open() && !disabled),
-                aria_controls: menu_id.clone(),
-                onclick: move |_| {
-                    if !disabled {
-                        open.set(!open());
+                "aria-label": menu_aria_label, aria_haspopup: "menu",
+                aria_expanded: aria_bool(is_open()),
+                aria_controls: controls_id,
+                onmounted: move |evt| { let mut tm = trigger_mounted; tm.set(Some(evt.data())); },
+                onclick: move |_| if !disabled { open.set(!open()); },
+                onkeydown: move |evt: KeyboardEvent| {
+                    if disabled { return; }
+                    match evt.key() {
+                        Key::Named(NamedKey::ArrowDown) => { evt.prevent_default(); open.set(true); roving.focus_first(); }
+                        Key::Named(NamedKey::ArrowUp) => { evt.prevent_default(); open.set(true); roving.focus_last(); }
+                        Key::Named(NamedKey::Escape) if is_open() => { evt.prevent_default(); open.set(false); }
+                        _ => {}
                     }
                 },
                 "▾"
             }
-            if open() && !disabled {
-                div {
-                    id: menu_id.clone(),
-                    role: "menu",
-                    "data-slot": "split-button-menu",
-                    "data-align": align_attr,
-                    for item in items {
-                        {
-                            let item_id = item.id.clone();
-                            let item_disabled = item.disabled;
-                            rsx! {
-                                button {
-                                    key: "{item_id}",
-                                    r#type: "button",
-                                    role: "menuitem",
-                                    disabled: item_disabled,
-                                    "data-slot": "split-button-item",
-                                    onclick: move |_| {
-                                        if !item_disabled {
-                                            open.set(false);
-                                            if let Some(handler) = on_select {
-                                                handler.call(item_id.clone());
-                                            }
-                                        }
-                                    },
-                                    {item.label}
-                                }
-                            }
-                        }
-                    }
-                }
+            if is_open() {
+                {render_split_menu(&menu_id, align_attr, items, roving, open, trigger_mounted, trigger_id, on_select)}
             }
         }
     }

@@ -1,8 +1,8 @@
 //! Headless primitive invariants for `crates/ui/adoreka-headless/src/`.
 //!
 //! Guards against inverted `merge_attributes` argument ordering (where base attrs overwrite
-//! caller-supplied attrs) and panicking signal borrows inside `use_drop` closures in `core/`
-//! and `primitives/portal.rs`.
+//! caller-supplied attrs) and panicking signal borrows inside `use_drop` closures across all
+//! files under `crates/ui/adoreka-headless/src/`.
 
 const UNSAFE_DROP_METHODS: &[&str] = &["write", "set", "peek"];
 
@@ -15,11 +15,7 @@ pub fn check_headless_file(
 ) {
     let _ = raw_lines;
     check_merge_attributes_order(rel, code_lines, errors);
-    if rel.starts_with("crates/ui/adoreka-headless/src/core/")
-        || rel == "crates/ui/adoreka-headless/src/primitives/portal.rs"
-    {
-        check_use_drop_safety(rel, code_lines, errors);
-    }
+    check_use_drop_safety(rel, code_lines, errors);
 }
 
 fn check_merge_attributes_order(rel: &str, code_lines: &[&str], errors: &mut Vec<String>) {
@@ -154,10 +150,11 @@ mod tests {
     }
 
     #[test]
-    fn enforces_use_drop_safety_in_core_and_portal_only() {
+    fn enforces_use_drop_safety_across_all_headless_files() {
         let core = "crates/ui/adoreka-headless/src/core/roving.rs";
         let portal = "crates/ui/adoreka-headless/src/primitives/portal.rs";
         let tree = "crates/ui/adoreka-headless/src/primitives/tree_view.rs";
+        let any_prim = "crates/ui/adoreka-headless/src/primitives/dock.rs";
         let bad = vec![
             "use_drop(move || {",
             "    ctx.portals.write().remove(&id);",
@@ -165,7 +162,7 @@ mod tests {
             "    let _ = last.peek();",
             "});",
         ];
-        for path in [core, portal] {
+        for path in [core, portal, tree, any_prim] {
             let mut e = Vec::new();
             check_headless_file(path, &bad, &bad, &mut e);
             for m in [".write(...)", ".set(...)", ".peek(...)"] {
@@ -178,11 +175,10 @@ mod tests {
             "    let _ = last.try_peek();",
             "});",
         ];
-        let mut safe_e = Vec::new();
-        check_headless_file(portal, &safe, &safe, &mut safe_e);
-        assert_eq!(safe_e, Vec::<String>::new());
-        let mut tree_e = Vec::new();
-        check_headless_file(tree, &bad, &bad, &mut tree_e);
-        assert_eq!(tree_e, Vec::<String>::new());
+        for path in [portal, tree] {
+            let mut safe_e = Vec::new();
+            check_headless_file(path, &safe, &safe, &mut safe_e);
+            assert_eq!(safe_e, Vec::<String>::new());
+        }
     }
 }

@@ -2,11 +2,14 @@
 
 mod components;
 mod context;
+mod dropdown;
 
 pub use components::{
-    Clear, ClearProps, Control, ControlProps, Dropdown, DropdownProps, Empty, EmptyProps, Group,
-    GroupLabel, GroupLabelProps, GroupProps, Input, InputProps, OptionItem as Option, OptionItem,
-    OptionProps, Root, RootProps, Scope, ScopeCombobox, ScopeComboboxProps, ScopeProps, Shortcut,
-    ShortcutProps, Spinner, SpinnerProps,
+    Clear, ClearProps, Control, ControlProps, Input, InputProps, Root, RootProps, Scope,
+    ScopeCombobox, ScopeComboboxProps, ScopeProps, Shortcut, ShortcutProps, Spinner, SpinnerProps,
 };
 pub use context::{FilterPosition, IconPosition, ScopeStyle};
+pub use dropdown::{
+    Dropdown, DropdownProps, Empty, EmptyProps, Group, GroupLabel, GroupLabelProps, GroupProps,
+    OptionItem as Option, OptionItem, OptionProps,
+};

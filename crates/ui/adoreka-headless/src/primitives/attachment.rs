@@ -2,6 +2,8 @@
 
 use dioxus::prelude::*;
 
+use crate::core::merge_attributes;
+
 /// Upload or readiness state emitted as `data-status`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum AttachmentStatus {
@@ -135,6 +137,9 @@ pub fn Meta(props: MetaProps) -> Element {
 pub struct ProgressProps {
     /// Upload percentage (`0..=100`).
     pub value: f64,
+    /// Accessible label for the progress bar.
+    #[props(default = "Upload progress".to_string())]
+    pub aria_label: String,
     /// Additional HTML attributes.
     #[props(extends = GlobalAttributes)]
     pub attributes: Vec<Attribute>,
@@ -144,6 +149,8 @@ pub struct ProgressProps {
 #[component]
 pub fn Progress(props: ProgressProps) -> Element {
     let pct = if props.value.is_finite() { props.value.clamp(0.0, 100.0) } else { 0.0 };
+    let base_attrs = vec![Attribute::new("aria-label", props.aria_label, None, false)];
+    let merged = merge_attributes(vec![base_attrs, props.attributes]);
     rsx! {
         div {
             role: "progressbar",
@@ -151,7 +158,7 @@ pub fn Progress(props: ProgressProps) -> Element {
             aria_valuemax: "100",
             aria_valuenow: "{pct:.0}",
             "data-slot": "attachment-progress",
-            ..props.attributes,
+            ..merged,
             div { style: "width: {pct:.1}%;" }
         }
     }

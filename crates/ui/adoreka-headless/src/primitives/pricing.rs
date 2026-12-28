@@ -1,8 +1,9 @@
 //! Headless pricing billing-toggle and tier-card primitives.
 
+use dioxus::prelude::keyboard_types::{Key, NamedKey};
 use dioxus::prelude::*;
 
-use crate::core::{aria_bool, data_flag};
+use crate::core::{RovingState, aria_bool, data_flag, use_roving_state};
 
 /// Billing cadence selected for pricing displays.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -148,6 +149,15 @@ pub fn BillingToggle(
 ) -> Element {
     let monthly = period == BillingPeriod::Monthly;
     let annual = period == BillingPeriod::Annual;
+    let roving = use_roving_state(usize::from(annual));
+    let monthly_id = roving.item_id(0);
+    let annual_id = roving.item_id(1);
+    roving.sync_items(vec![(monthly_id.clone(), false), (annual_id.clone(), false)]);
+    use_effect(use_reactive!(|(period,)| {
+        roving.set_focused(usize::from(period == BillingPeriod::Annual));
+    }));
+    let monthly_tab = if roving.is_tab_stop(0) { "0" } else { "-1" };
+    let annual_tab = if roving.is_tab_stop(1) { "0" } else { "-1" };
 
     rsx! {
         div {
@@ -157,13 +167,19 @@ pub fn BillingToggle(
             "data-period": period.as_str(),
             ..attributes,
             button {
+                id: "{monthly_id}",
                 r#type: "button",
                 role: "radio",
                 aria_checked: aria_bool(monthly),
+                tabindex: "{monthly_tab}",
                 "data-slot": "billing-toggle-option",
                 "data-period": "monthly",
                 "data-active": data_flag(monthly),
+                onmounted: move |evt| roving.register_mounted(0, evt.data()),
+                onfocus: move |_| roving.set_focused(0),
+                onkeydown: move |evt| handle_billing_key(&evt, 0, roving, on_change),
                 onclick: move |_| {
+                    roving.set_focused(0);
                     if let Some(handler) = on_change {
                         handler.call(BillingPeriod::Monthly);
                     }
@@ -171,13 +187,19 @@ pub fn BillingToggle(
                 {monthly_label}
             }
             button {
+                id: "{annual_id}",
                 r#type: "button",
                 role: "radio",
                 aria_checked: aria_bool(annual),
+                tabindex: "{annual_tab}",
                 "data-slot": "billing-toggle-option",
                 "data-period": "annual",
                 "data-active": data_flag(annual),
+                onmounted: move |evt| roving.register_mounted(1, evt.data()),
+                onfocus: move |_| roving.set_focused(1),
+                onkeydown: move |evt| handle_billing_key(&evt, 1, roving, on_change),
                 onclick: move |_| {
+                    roving.set_focused(1);
                     if let Some(handler) = on_change {
                         handler.call(BillingPeriod::Annual);
                     }
@@ -188,6 +210,25 @@ pub fn BillingToggle(
                 }
             }
         }
+    }
+}
+
+fn handle_billing_key(
+    evt: &KeyboardEvent,
+    index: usize,
+    roving: RovingState,
+    on_change: Option<EventHandler<BillingPeriod>>,
+) {
+    let target = match evt.key() {
+        Key::Named(NamedKey::ArrowRight | NamedKey::ArrowDown) => roving.focus_move(index, 1, true),
+        Key::Named(NamedKey::ArrowLeft | NamedKey::ArrowUp) => roving.focus_move(index, -1, true),
+        Key::Named(NamedKey::Home) => roving.focus_first(),
+        Key::Named(NamedKey::End) => roving.focus_last(),
+        _ => return,
+    };
+    evt.prevent_default();
+    if let Some(handler) = on_change {
+        handler.call(if target == 1 { BillingPeriod::Annual } else { BillingPeriod::Monthly });
     }
 }
 

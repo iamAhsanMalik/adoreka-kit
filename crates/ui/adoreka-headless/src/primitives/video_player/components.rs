@@ -1,7 +1,7 @@
 //! Accessible RSX components for `video_player` primitives with full `<video>` DOM sync.
 
-use dioxus::prelude::keyboard_types::{Key, NamedKey};
 use dioxus::prelude::*;
+use dioxus_vdom::use_drop;
 
 use super::context::{
     VideoPlayerContext, VideoSubtitleTrack, format_media_time, sanitize_media_url, use_video_player,
@@ -61,6 +61,8 @@ pub fn Root(props: RootProps) -> Element {
             "data-playing": aria_bool(*playing.read()),
             "data-muted": aria_bool(*muted.read()),
             "data-fullscreen": aria_bool(*fullscreen.read()),
+            "data-pip": aria_bool(*pip.read()),
+            "data-subtitles": aria_bool(*subtitles_enabled.read()),
             ..props.attributes,
             {props.children}
         }
@@ -87,26 +89,71 @@ pub struct ViewportProps {
     pub attributes: Vec<Attribute>,
 }
 
-/// Native `<video>` viewport with sanitized URLs, subtitle tracks, and reactive DOM sync.
-#[component]
-pub fn Viewport(props: ViewportProps) -> Element {
-    let mut ctx = use_video_player();
-    let video_id = use_unique_id();
-    let src = props.src.as_deref().and_then(sanitize_media_url);
-    let poster = props.poster.as_deref().and_then(sanitize_media_url);
+fn use_viewport_sync(
+    video_id: Signal<String>,
+    mut ctx: VideoPlayerContext,
+    mut last_dom_time: Signal<f64>,
+) {
+    let mut fs_guard = use_hook(|| CopyValue::new(None::<sync::FullscreenListenerGuard>));
 
     use_effect(move || {
         let id = video_id.read().clone();
-        sync::sync_video_element(
+        sync::sync_video_playback(
             &id,
             *ctx.playing.read(),
             *ctx.muted.read(),
             *ctx.volume.read(),
             *ctx.playback_rate.read(),
-            *ctx.fullscreen.read(),
-            *ctx.current_time.read(),
         );
     });
+    use_effect(move || {
+        let id = video_id.read().clone();
+        sync::sync_fullscreen(&id, *ctx.fullscreen.read());
+    });
+    use_effect(move || {
+        let id = video_id.read().clone();
+        sync::sync_pip(&id, *ctx.pip.read());
+    });
+    use_effect(move || {
+        let id = video_id.read().clone();
+        sync::sync_subtitles(&id, *ctx.subtitles_enabled.read());
+    });
+    use_effect(move || {
+        let target = *ctx.current_time.read();
+        if (target - *last_dom_time.peek()).abs() > 0.5 {
+            last_dom_time.set(target.max(0.0));
+            let id = video_id.peek().clone();
+            sync::seek_video_element(&id, target);
+        }
+    });
+    use_effect(move || {
+        let id = video_id.read().clone();
+        let guard = sync::add_fullscreen_change_listener(id, move |active| {
+            if let Ok(mut fs) = ctx.fullscreen.try_write()
+                && *fs != active
+            {
+                *fs = active;
+            }
+        });
+        fs_guard.set(guard);
+    });
+    use_drop(move || {
+        if let Ok(mut slot) = fs_guard.try_write() {
+            drop(slot.take());
+        }
+    });
+}
+
+/// Native `<video>` viewport with sanitized URLs, subtitle tracks, and reactive DOM sync.
+#[component]
+pub fn Viewport(props: ViewportProps) -> Element {
+    let mut ctx = use_video_player();
+    let video_id = use_unique_id();
+    let mut last_dom_time = use_signal(|| 0.0f64);
+    let src = props.src.as_deref().and_then(sanitize_media_url);
+    let poster = props.poster.as_deref().and_then(sanitize_media_url);
+
+    use_viewport_sync(video_id, ctx, last_dom_time);
 
     let vid = video_id.read().clone();
     let subs_on = *ctx.subtitles_enabled.read();
@@ -122,14 +169,20 @@ pub fn Viewport(props: ViewportProps) -> Element {
             "data-slot": "video-viewport",
             "data-playing": aria_bool(*ctx.playing.read()),
             "data-rate": "{*ctx.playback_rate.read()}",
+            "data-pip": aria_bool(*ctx.pip.read()),
+            "data-subtitles": aria_bool(subs_on),
             onplay: move |_| ctx.playing.set(true),
             onpause: move |_| ctx.playing.set(false),
             onended: move |_| ctx.playing.set(false),
             ontimeupdate: move |_| {
                 let id = video_id.peek().clone();
                 if let Some((cur, dur)) = sync::read_video_metrics(&id) {
-                    if cur.is_finite() && (*ctx.current_time.peek() - cur).abs() > 0.25 {
-                        ctx.current_time.set(cur.max(0.0));
+                    if cur.is_finite() {
+                        let safe = cur.max(0.0);
+                        last_dom_time.set(safe);
+                        if (*ctx.current_time.peek() - safe).abs() > 0.25 {
+                            ctx.current_time.set(safe);
+                        }
                     }
                     if dur.is_finite() && dur > 0.0 && (*ctx.duration.peek() - dur).abs() > 0.25 {
                         ctx.duration.set(dur);
@@ -212,106 +265,6 @@ pub fn PipTrigger(props: TriggerProps) -> Element {
     let mut ctx = use_video_player();
     let pip = *ctx.pip.read();
     rsx! { button { r#type: "button", aria_label: "Toggle picture-in-picture", aria_pressed: aria_bool(pip), "data-slot": "video-pip", onclick: move |_| ctx.toggle_pip(), ..props.attributes, {props.children} } }
-}
-
-/// Props for [`SeekBar`].
-#[derive(Props, Clone, PartialEq)]
-pub struct SeekBarProps {
-    /// Additional HTML attributes.
-    #[props(extends = GlobalAttributes)]
-    pub attributes: Vec<Attribute>,
-}
-
-/// Keyboard-accessible seek slider (`role="slider"`).
-#[component]
-pub fn SeekBar(props: SeekBarProps) -> Element {
-    let mut ctx = use_video_player();
-    let max = (*ctx.duration.read()).round() as u64;
-    let cur = (*ctx.current_time.read()).round() as u64;
-    rsx! {
-        button {
-            r#type: "button",
-            role: "slider",
-            aria_label: "Seek video",
-            aria_valuemin: "0",
-            aria_valuemax: "{max}",
-            aria_valuenow: "{cur}",
-            "data-slot": "video-seek",
-            onkeydown: move |evt: KeyboardEvent| {
-                match evt.key() {
-                    Key::Named(NamedKey::ArrowRight) => {
-                        evt.prevent_default();
-                        ctx.seek_by(5.0);
-                    }
-                    Key::Named(NamedKey::ArrowLeft) => {
-                        evt.prevent_default();
-                        ctx.seek_by(-5.0);
-                    }
-                    Key::Named(NamedKey::Home) => {
-                        evt.prevent_default();
-                        ctx.seek(0.0);
-                    }
-                    Key::Named(NamedKey::End) => {
-                        evt.prevent_default();
-                        let dur = *ctx.duration.read();
-                        ctx.seek(dur);
-                    }
-                    _ => {}
-                }
-            },
-            ..props.attributes,
-        }
-    }
-}
-
-/// Props for [`VolumeSlider`].
-#[derive(Props, Clone, PartialEq)]
-pub struct VolumeSliderProps {
-    /// Additional HTML attributes.
-    #[props(extends = GlobalAttributes)]
-    pub attributes: Vec<Attribute>,
-}
-
-/// Keyboard-accessible volume slider (`role="slider"`).
-#[component]
-pub fn VolumeSlider(props: VolumeSliderProps) -> Element {
-    let mut ctx = use_video_player();
-    let pct = ((*ctx.volume.read()) * 100.0).round() as i32;
-    rsx! {
-        button {
-            r#type: "button",
-            role: "slider",
-            aria_label: "Volume",
-            aria_valuemin: "0",
-            aria_valuemax: "100",
-            aria_valuenow: "{pct}",
-            "data-slot": "video-volume",
-            onkeydown: move |evt: KeyboardEvent| {
-                match evt.key() {
-                    Key::Named(NamedKey::ArrowRight | NamedKey::ArrowUp) => {
-                        evt.prevent_default();
-                        let next = *ctx.volume.read() + 0.05f32;
-                        ctx.set_volume(next);
-                    }
-                    Key::Named(NamedKey::ArrowLeft | NamedKey::ArrowDown) => {
-                        evt.prevent_default();
-                        let next = *ctx.volume.read() - 0.05f32;
-                        ctx.set_volume(next);
-                    }
-                    Key::Named(NamedKey::Home) => {
-                        evt.prevent_default();
-                        ctx.set_volume(0.0);
-                    }
-                    Key::Named(NamedKey::End) => {
-                        evt.prevent_default();
-                        ctx.set_volume(1.0);
-                    }
-                    _ => {}
-                }
-            },
-            ..props.attributes,
-        }
-    }
 }
 
 /// Props for [`TimeDisplay`].

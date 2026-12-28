@@ -1,4 +1,4 @@
-//! Accessible application status bar primitives (`role="status"`).
+//! Accessible application status bar primitives.
 
 use dioxus::prelude::*;
 
@@ -38,12 +38,11 @@ pub struct RootProps {
     pub children: Element,
 }
 
-/// Top-level bottom status bar container (`role="status"`).
+/// Top-level bottom status bar container (`<footer>` contentinfo landmark).
 #[component]
 pub fn Root(props: RootProps) -> Element {
     rsx! {
         footer {
-            role: "status",
             aria_label: "{props.aria_label}",
             "data-slot": "status-bar",
             ..props.attributes,

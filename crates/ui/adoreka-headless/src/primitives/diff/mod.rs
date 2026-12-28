@@ -46,12 +46,14 @@ pub struct SplitDiffRow {
     pub right: Option<DiffLine>,
 }
 
+const SR_ONLY_STYLE: &str = "position:absolute;width:1px;height:1px;padding:0;margin:-1px;\
+    overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0;";
+
 /// Pairs unified [`DiffLine`] entries into side-by-side [`SplitDiffRow`] rows.
 pub fn pair_split_rows(lines: &[DiffLine]) -> Vec<SplitDiffRow> {
     let mut rows = Vec::with_capacity(lines.len());
     let mut i = 0usize;
-    while i < lines.len() {
-        let line = &lines[i];
+    while let Some(line) = lines.get(i) {
         match line.kind {
             DiffLineKind::Context => {
                 rows.push(SplitDiffRow { left: Some(line.clone()), right: Some(line.clone()) });
@@ -239,18 +241,41 @@ pub struct BodyProps {
     pub attributes: Vec<Attribute>,
 }
 
+fn render_diff_line_content(line: &DiffLine) -> Element {
+    rsx! {
+        span { aria_hidden: "true", "{line.kind.prefix()}" }
+        if let Some(prefix) = line.kind.aria_prefix() {
+            span { style: SR_ONLY_STYLE, "{prefix}: " }
+        }
+        code { "{line.text}" }
+    }
+}
+
 /// Accessible diff output body rendering unified or side-by-side split lines.
 #[component]
 pub fn Body(props: BodyProps) -> Element {
     let ctx = try_use_context::<DiffCtx>();
     let mode = ctx.map_or(DiffMode::Unified, |c| (c.mode)());
-    let resolved_lines = if props.lines.is_empty() {
-        ctx.map_or_else(Vec::new, |c| c.lines.read().clone())
-    } else {
-        props.lines
-    };
+    let lines_prop = props.lines;
+    let mut explicit_lines = use_signal(|| lines_prop.clone());
+    use_effect(use_reactive!(|(lines_prop,)| {
+        if *explicit_lines.peek() != lines_prop {
+            explicit_lines.set(lines_prop);
+        }
+    }));
+    let split_rows = use_memo(move || {
+        if ctx.map_or(DiffMode::Unified, |c| (c.mode)()) != DiffMode::Split {
+            return Vec::new();
+        }
+        let explicit = explicit_lines.read();
+        if explicit.is_empty() {
+            ctx.map_or_else(Vec::new, |c| pair_split_rows(&c.lines.read()))
+        } else {
+            pair_split_rows(&explicit)
+        }
+    });
     if mode == DiffMode::Split {
-        let rows = pair_split_rows(&resolved_lines);
+        let rows = split_rows.read();
         return rsx! {
             div {
                 role: "region",
@@ -266,16 +291,14 @@ pub fn Body(props: BodyProps) -> Element {
                             "data-slot": "diff-split-left",
                             "data-kind": row.left.as_ref().map_or("empty", |l| l.kind.as_str()),
                             if let Some(left) = &row.left {
-                                span { aria_hidden: "true", "{left.kind.prefix()}" }
-                                code { "{left.text}" }
+                                {render_diff_line_content(left)}
                             }
                         }
                         div {
                             "data-slot": "diff-split-right",
                             "data-kind": row.right.as_ref().map_or("empty", |l| l.kind.as_str()),
                             if let Some(right) = &row.right {
-                                span { aria_hidden: "true", "{right.kind.prefix()}" }
-                                code { "{right.text}" }
+                                {render_diff_line_content(right)}
                             }
                         }
                     }
@@ -283,6 +306,14 @@ pub fn Body(props: BodyProps) -> Element {
             }
         };
     }
+    let resolved_lines = {
+        let explicit = explicit_lines.read();
+        if explicit.is_empty() {
+            ctx.map_or_else(Vec::new, |c| c.lines.read().clone())
+        } else {
+            explicit.clone()
+        }
+    };
     rsx! {
         div {
             role: "region",
@@ -295,11 +326,7 @@ pub fn Body(props: BodyProps) -> Element {
                     key: "{idx}",
                     "data-slot": "diff-line",
                     "data-kind": line.kind.as_str(),
-                    span { aria_hidden: "true", "{line.kind.prefix()}" }
-                    if let Some(prefix) = line.kind.aria_prefix() {
-                        span { style: "position:absolute;width:1px;height:1px;overflow:hidden;", "{prefix}: " }
-                    }
-                    code { "{line.text}" }
+                    {render_diff_line_content(line)}
                 }
             }
         }
