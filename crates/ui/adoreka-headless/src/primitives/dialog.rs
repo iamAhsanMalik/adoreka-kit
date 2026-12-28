@@ -1,7 +1,36 @@
 //! Accessible modal dialog primitives with focus trap, Escape stack, and scroll lock.
 
 use dioxus::prelude::*;
-use dioxus_vdom::use_drop;
+use dioxus_vdom::{AttributeValue, use_drop};
+
+fn use_sync_explicit_id(mut id_sig: Signal<String>, attrs: &[Attribute]) {
+    let custom_id = attrs.iter().rev().find_map(|a| {
+        if a.name == "id"
+            && a.namespace.is_none()
+            && let AttributeValue::Text(s) = &a.value
+            && !s.is_empty()
+        {
+            Some(s.clone())
+        } else {
+            None
+        }
+    });
+    let orig_id = use_hook(|| id_sig.peek().clone());
+    let orig_drop = orig_id.clone();
+    use_effect(use_reactive!(|(custom_id,)| {
+        let target = custom_id.as_deref().unwrap_or(orig_id.as_str());
+        if id_sig.peek().as_str() != target {
+            id_sig.set(target.to_owned());
+        }
+    }));
+    use_drop(move || {
+        if id_sig.try_peek().is_ok_and(|cur| cur.as_str() != orig_drop.as_str())
+            && let Ok(mut id) = id_sig.try_write()
+        {
+            id.clone_from(&orig_drop);
+        }
+    });
+}
 
 use crate::core::{
     aria_bool, data_flag, merge_attributes, use_controlled, use_escape_layer, use_focus_trap,
@@ -141,6 +170,7 @@ pub struct PopupProps {
 #[component]
 pub fn Popup(props: PopupProps) -> Element {
     let ctx = use_context::<DialogCtx>();
+    use_sync_explicit_id(ctx.popup_id, &props.attributes);
     let is_open = (ctx.open)();
     let modal_open = use_memo(move || *ctx.is_modal.read() && (ctx.open)());
 
@@ -167,7 +197,7 @@ pub fn Popup(props: PopupProps) -> Element {
     let describedby = (*ctx.has_desc.read()).then_some(did);
     let is_modal = *ctx.is_modal.read();
     let merged =
-        merge_attributes(vec![props.attributes, vec![Attribute::new("id", pid, None, false)]]);
+        merge_attributes(vec![vec![Attribute::new("id", pid, None, false)], props.attributes]);
 
     rsx! {
         div {
@@ -199,19 +229,22 @@ pub struct TitleProps {
 #[component]
 pub fn Title(props: TitleProps) -> Element {
     let mut ctx = use_context::<DialogCtx>();
+    use_sync_explicit_id(ctx.title_id, &props.attributes);
     use_effect(move || {
         if !*ctx.has_title.peek() {
             ctx.has_title.set(true);
         }
     });
     use_drop(move || {
-        if *ctx.has_title.peek() {
-            ctx.has_title.set(false);
+        if ctx.has_title.try_peek().is_ok_and(|v| *v)
+            && let Ok(mut has) = ctx.has_title.try_write()
+        {
+            *has = false;
         }
     });
     let tid = ctx.title_id.read().clone();
     let merged =
-        merge_attributes(vec![props.attributes, vec![Attribute::new("id", tid, None, false)]]);
+        merge_attributes(vec![vec![Attribute::new("id", tid, None, false)], props.attributes]);
     rsx! {
         h2 {
             "data-slot": "dialog-title",
@@ -235,19 +268,22 @@ pub struct DescriptionProps {
 #[component]
 pub fn Description(props: DescriptionProps) -> Element {
     let mut ctx = use_context::<DialogCtx>();
+    use_sync_explicit_id(ctx.desc_id, &props.attributes);
     use_effect(move || {
         if !*ctx.has_desc.peek() {
             ctx.has_desc.set(true);
         }
     });
     use_drop(move || {
-        if *ctx.has_desc.peek() {
-            ctx.has_desc.set(false);
+        if ctx.has_desc.try_peek().is_ok_and(|v| *v)
+            && let Ok(mut has) = ctx.has_desc.try_write()
+        {
+            *has = false;
         }
     });
     let did = ctx.desc_id.read().clone();
     let merged =
-        merge_attributes(vec![props.attributes, vec![Attribute::new("id", did, None, false)]]);
+        merge_attributes(vec![vec![Attribute::new("id", did, None, false)], props.attributes]);
     rsx! {
         p {
             "data-slot": "dialog-description",

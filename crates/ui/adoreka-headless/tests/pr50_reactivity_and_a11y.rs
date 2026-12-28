@@ -266,7 +266,7 @@ fn media_lightbox_empty_items_renders_empty() {
 }
 
 #[test]
-fn avatar_unsupported_status_marks_loaded_and_command_palette_sets_activedescendant() {
+fn avatar_unsupported_status_stays_loading_and_command_palette_sets_activedescendant() {
     let av_html = render_after_ticks(
         VirtualDom::new(|| {
             rsx! {
@@ -278,7 +278,11 @@ fn avatar_unsupported_status_marks_loaded_and_command_palette_sets_activedescend
         }),
         3,
     );
-    assert!(av_html.contains("data-state=\"loaded\""), "expected avatar loaded in: {av_html}");
+    assert!(
+        av_html.contains("data-state=\"loading\"")
+            && av_html.contains("data-slot=\"avatar-fallback\""),
+        "expected avatar to stay loading with fallback visible on non-WASM targets: {av_html}"
+    );
 
     let cp_html = render_after_ticks(
         VirtualDom::new(|| {

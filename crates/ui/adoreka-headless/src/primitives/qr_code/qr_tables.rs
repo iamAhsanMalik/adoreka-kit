@@ -117,14 +117,19 @@ pub(super) const fn format_ec_bits(level: QrErrorCorrection) -> u32 {
 pub(super) fn select_spec(len: usize, level: QrErrorCorrection) -> VersionSpec {
     let li = level_index(level);
     for row in &SPECS {
-        let spec = row[li];
-        let count_bits = if spec.version <= 9 { 8 } else { 16 };
-        let needed_bytes = (4 + count_bits + len * 8).div_ceil(8);
-        if needed_bytes <= spec.total_data_codewords() {
-            return spec;
+        if let Some(&spec) = row.get(li) {
+            let count_bits = if spec.version <= 9 { 8 } else { 16 };
+            let needed_bytes = (4 + count_bits + len * 8).div_ceil(8);
+            if needed_bytes <= spec.total_data_codewords() {
+                return spec;
+            }
         }
     }
-    SPECS[9][li]
+    SPECS
+        .last()
+        .and_then(|row| row.get(li).or_else(|| row.first()))
+        .copied()
+        .unwrap_or(vs(10, 26, 4, 43, 1, 44))
 }
 
 fn gf_mul(mut a: u8, mut b: u8) -> u8 {
@@ -176,7 +181,7 @@ pub(super) fn encode_data_codewords(data: &[u8], spec: VersionSpec) -> Vec<u8> {
     let cap = spec.total_data_codewords();
     let count_bits = if spec.version <= 9 { 8 } else { 16 };
     let max_payload = cap.saturating_sub(if count_bits == 8 { 2 } else { 3 });
-    let payload = &data[..data.len().min(max_payload)];
+    let payload = data.get(..data.len().min(max_payload)).unwrap_or(data);
     let mut bits = Vec::with_capacity(cap * 8);
     let push_bits = |out: &mut Vec<bool>, val: usize, count: usize| {
         for i in (0..count).rev() {
@@ -201,10 +206,9 @@ pub(super) fn encode_data_codewords(data: &[u8], spec: VersionSpec) -> Vec<u8> {
         }
         codewords.push(byte);
     }
-    let pads = [0xECu8, 0x11u8];
     let mut pi = 0usize;
     while codewords.len() < cap {
-        codewords.push(pads[pi & 1]);
+        codewords.push(if (pi & 1) == 0 { 0xEC } else { 0x11 });
         pi += 1;
     }
     codewords
@@ -217,7 +221,7 @@ pub(super) fn interleave_blocks(data_cw: &[u8], spec: VersionSpec) -> Vec<u8> {
     for (count, len) in [(spec.blocks_g1, spec.data_g1), (spec.blocks_g2, spec.data_g2)] {
         for _ in 0..count {
             let end = (offset + len).min(data_cw.len());
-            let block = &data_cw[offset..end];
+            let block = data_cw.get(offset..end).unwrap_or(&[]);
             data_blocks.push(block.to_vec());
             ec_blocks.push(rs_remainder(block, spec.ec_per_block));
             offset = end;

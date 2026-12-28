@@ -131,9 +131,11 @@ pub struct LinkProps {
 #[component]
 pub fn Link(props: LinkProps) -> Element {
     if let Some(href) = props.href {
+        let safe_href =
+            (!props.disabled).then(|| crate::core::sanitize::sanitize_href(&href)).flatten();
         rsx! {
             a {
-                href: (!props.disabled).then_some(href),
+                href: safe_href,
                 tabindex: props.disabled.then_some("-1"),
                 aria_current: props.active.then_some("page"),
                 aria_disabled: props.disabled.then_some("true"),

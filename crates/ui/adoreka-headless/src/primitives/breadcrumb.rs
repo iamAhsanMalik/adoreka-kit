@@ -88,9 +88,10 @@ pub struct LinkProps {
 /// Anchor element pointing to an ancestor route.
 #[component]
 pub fn Link(props: LinkProps) -> Element {
+    let safe_href = crate::core::sanitize::sanitize_href(&props.href);
     rsx! {
         a {
-            href: "{props.href}",
+            href: safe_href,
             "data-slot": "breadcrumb-link",
             ..props.attributes,
             {props.children}

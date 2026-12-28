@@ -33,15 +33,21 @@ pub fn use_portal() -> PortalId {
             provide_root_context(PortalCtx { portals })
         });
         let sig = Signal::new_in_scope(VNode::empty(), ScopeId::ROOT);
-        ctx.portals.write().insert(id, sig);
+        if let Ok(mut map) = ctx.portals.try_write() {
+            map.insert(id, sig);
+        }
         (sig, PortalId(id))
     });
 
     use_drop(move || {
-        if let Some(mut ctx) = try_consume_context::<PortalCtx>() {
-            ctx.portals.write().remove(&id.0);
+        if let Some(mut ctx) = try_consume_context::<PortalCtx>()
+            && let Ok(mut map) = ctx.portals.try_write()
+        {
+            map.remove(&id.0);
         }
-        sig.manually_drop();
+        if sig.try_peek().is_ok() {
+            sig.manually_drop();
+        }
     });
 
     id
@@ -64,23 +70,34 @@ pub fn PortalIn(props: PortalInProps) -> Element {
     let ctx = try_use_context::<PortalCtx>();
     let mut last_portal = use_hook(|| CopyValue::new(portal_id));
 
-    let prev_id = *last_portal.peek();
+    let prev_id = last_portal.try_peek().ok().map_or(portal_id, |v| *v);
     if prev_id != portal_id {
-        if let Some(mut prev_slot) = ctx.and_then(|c| c.portals.peek().get(&prev_id).copied()) {
-            prev_slot.set(VNode::empty());
+        if let Some(mut prev_slot) =
+            ctx.and_then(|c| c.portals.try_peek().ok().and_then(|m| m.get(&prev_id).copied()))
+            && let Ok(mut slot) = prev_slot.try_write()
+        {
+            *slot = VNode::empty();
         }
-        last_portal.set(portal_id);
+        if let Ok(mut last) = last_portal.try_write() {
+            *last = portal_id;
+        }
     }
-    if let Some(mut slot) = ctx.and_then(|c| c.portals.peek().get(&portal_id).copied()) {
-        slot.set(children);
+    if let Some(mut slot_sig) =
+        ctx.and_then(|c| c.portals.try_peek().ok().and_then(|m| m.get(&portal_id).copied()))
+        && let Ok(mut slot) = slot_sig.try_write()
+    {
+        *slot = children;
     }
 
     use_drop(move || {
-        let prev_id = *last_portal.peek();
-        if let Some(mut slot) = try_consume_context::<PortalCtx>()
-            .and_then(|ctx| ctx.portals.peek().get(&prev_id).copied())
+        let Some(prev_id) = last_portal.try_peek().ok().map(|v| *v) else {
+            return;
+        };
+        if let Some(mut slot_sig) = try_consume_context::<PortalCtx>()
+            .and_then(|ctx| ctx.portals.try_peek().ok().and_then(|m| m.get(&prev_id).copied()))
+            && let Ok(mut slot) = slot_sig.try_write()
         {
-            slot.set(VNode::empty());
+            *slot = VNode::empty();
         }
     });
     rsx! {}
@@ -97,9 +114,12 @@ pub struct PortalOutProps {
 #[component]
 pub fn PortalOut(props: PortalOutProps) -> Element {
     let slot = try_use_context::<PortalCtx>()
-        .and_then(|ctx| ctx.portals.peek().get(&props.portal.0).copied());
+        .and_then(|ctx| ctx.portals.try_read().ok().and_then(|m| m.get(&props.portal.0).copied()));
     match slot {
-        Some(slot) => rsx! { {slot} },
+        Some(slot) => match slot.try_read() {
+            Ok(el) => el.clone(),
+            Err(_) => rsx! {},
+        },
         None => rsx! {},
     }
 }

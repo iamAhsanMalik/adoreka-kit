@@ -13,8 +13,15 @@ fn render(app: fn() -> Element) -> String {
     dioxus_ssr::render(&dom)
 }
 
+fn render_with_effects(app: fn() -> Element) -> String {
+    let mut dom = VirtualDom::new(app);
+    dom.rebuild_in_place();
+    dom.render_immediate(&mut dioxus::core::NoOpMutations);
+    dioxus_ssr::render(&dom)
+}
+
 #[test]
-fn dialog_and_alert_dialog_emit_state_and_preserve_generated_ids() {
+fn dialog_and_alert_dialog_emit_state_and_sync_caller_ids() {
     #[component]
     fn DialogApp() -> Element {
         rsx! {
@@ -48,10 +55,11 @@ fn dialog_and_alert_dialog_emit_state_and_preserve_generated_ids() {
         }
     }
 
-    let d = render(DialogApp);
+    let d = render_with_effects(DialogApp);
     assert!(d.contains("role=\"dialog\""));
     assert!(d.contains("data-state=\"open\""));
-    assert!(!d.contains("id=\"caller-id\""));
+    assert!(d.contains("id=\"caller-id\""));
+    assert!(d.contains("aria-controls=\"caller-id\""));
 
     let a = render(AlertApp);
     assert!(a.contains("role=\"alertdialog\""));

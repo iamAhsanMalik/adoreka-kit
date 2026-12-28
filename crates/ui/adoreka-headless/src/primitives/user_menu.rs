@@ -130,6 +130,8 @@ pub fn UserMenu(
     let mut open = use_signal(|| default_open);
     let menu_id = use_unique_id()();
     let initials = profile.resolved_initials();
+    let safe_avatar_url =
+        profile.avatar_url.as_deref().and_then(crate::core::sanitize::sanitize_resource_url);
 
     rsx! {
         div {
@@ -149,8 +151,8 @@ pub fn UserMenu(
                 aria_controls: menu_id.clone(),
                 "data-slot": "user-menu-trigger",
                 onclick: move |_| open.set(!open()),
-                if let Some(url) = profile.avatar_url.clone() {
-                    img { src: url, alt: profile.name.clone(), "data-slot": "user-menu-avatar" }
+                if let Some(url) = safe_avatar_url {
+                    img { src: url, alt: "", "data-slot": "user-menu-avatar" }
                 } else {
                     span { "data-slot": "user-menu-initials", aria_hidden: "true", {initials} }
                 }

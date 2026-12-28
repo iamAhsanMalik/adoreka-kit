@@ -24,11 +24,26 @@ pub fn use_unique_id() -> Signal<String> {
     use_signal(|| initial)
 }
 
-/// Prefers a caller-provided ID when present, falling back to `gen_id` without mutating it.
+/// Prefers a caller-provided ID when present, syncing `gen_id` so peer ARIA references match.
 pub fn use_id_or<T: Clone + PartialEq + 'static>(
-    gen_id: Signal<T>,
+    mut gen_id: Signal<T>,
     user_id: ReadSignal<Option<T>>,
 ) -> Memo<T> {
+    let original = use_hook(|| gen_id.peek().clone());
+    let original_effect = original.clone();
+    use_effect(move || {
+        let next = user_id().unwrap_or_else(|| original_effect.clone());
+        if *gen_id.peek() != next {
+            gen_id.set(next);
+        }
+    });
+    use_drop(move || {
+        if let Ok(mut guard) = gen_id.try_write()
+            && *guard != original
+        {
+            *guard = original;
+        }
+    });
     use_memo(move || user_id().unwrap_or_else(|| gen_id.read().clone()))
 }
 
@@ -76,7 +91,8 @@ where
         cleanup.set(Some(effect()));
     });
     use_drop(move || {
-        if let Some(prev) = cleanup.take() {
+        let prev = cleanup.try_write().ok().and_then(|mut guard| guard.take());
+        if let Some(prev) = prev {
             prev();
         }
     });
@@ -88,8 +104,15 @@ pub fn use_global_escape_listener(on_escape: impl FnMut() + Clone + 'static) {
     use_escape_layer(active, on_escape);
 }
 
-thread_local! {
-    static DISMISS_STACK: RefCell<Vec<usize>> = const { RefCell::new(Vec::new()) };
+#[derive(Clone)]
+struct DismissStack(Rc<RefCell<Vec<usize>>>);
+
+fn use_dismiss_stack() -> DismissStack {
+    use_hook(|| {
+        try_consume_context::<DismissStack>().unwrap_or_else(|| {
+            provide_root_context(DismissStack(Rc::new(RefCell::new(Vec::new()))))
+        })
+    })
 }
 
 fn next_layer_id() -> usize {
@@ -103,19 +126,20 @@ pub fn use_escape_layer(
     on_escape: impl FnMut() + Clone + 'static,
 ) {
     let layer_id = use_hook(next_layer_id);
+    let stack = use_dismiss_stack();
+    let mut cb_ref = use_hook(|| CopyValue::new(on_escape.clone()));
+    cb_ref.set(on_escape);
     use_effect_with_cleanup(move || {
+        let stack_cb = stack.clone();
+        let stack_exit = stack.clone();
         let guard = if active.cloned() {
-            DISMISS_STACK.with(|stack| {
-                if let Ok(mut list) = stack.try_borrow_mut() {
-                    list.push(layer_id);
-                }
-            });
-            let mut handler = on_escape.clone();
+            if let Ok(mut list) = stack.0.try_borrow_mut() {
+                list.push(layer_id);
+            }
             dom::add_document_keydown_listener("Escape", move || {
-                let is_top = DISMISS_STACK.with(|stack| {
-                    stack.try_borrow().ok().and_then(|v| v.last().copied()) == Some(layer_id)
-                });
-                if is_top {
+                let is_top =
+                    stack_cb.0.try_borrow().ok().and_then(|v| v.last().copied()) == Some(layer_id);
+                if is_top && let Ok(mut handler) = cb_ref.try_write() {
                     handler();
                 }
             })
@@ -123,11 +147,9 @@ pub fn use_escape_layer(
             None
         };
         move || {
-            DISMISS_STACK.with(|stack| {
-                if let Ok(mut list) = stack.try_borrow_mut() {
-                    list.retain(|&id| id != layer_id);
-                }
-            });
+            if let Ok(mut list) = stack_exit.0.try_borrow_mut() {
+                list.retain(|&id| id != layer_id);
+            }
             drop(guard);
         }
     });
@@ -135,8 +157,14 @@ pub fn use_escape_layer(
 
 /// Registers a document-level `keydown` listener for `key` (zero `document::eval`).
 pub fn use_global_keydown_listener(key: &'static str, on_match: impl FnMut() + Clone + 'static) {
+    let mut cb_ref = use_hook(|| CopyValue::new(on_match.clone()));
+    cb_ref.set(on_match);
     use_effect_with_cleanup(move || {
-        let guard = dom::add_document_keydown_listener(key, on_match.clone());
+        let guard = dom::add_document_keydown_listener(key, move || {
+            if let Ok(mut handler) = cb_ref.try_write() {
+                handler();
+            }
+        });
         move || drop(guard)
     });
 }
@@ -147,8 +175,14 @@ pub fn use_global_shortcut(
     require_ctrl_or_meta: bool,
     on_match: impl FnMut() + Clone + 'static,
 ) {
+    let mut cb_ref = use_hook(|| CopyValue::new(on_match.clone()));
+    cb_ref.set(on_match);
     use_effect_with_cleanup(move || {
-        let guard = dom::add_window_shortcut_listener(key, require_ctrl_or_meta, on_match.clone());
+        let guard = dom::add_window_shortcut_listener(key, require_ctrl_or_meta, move || {
+            if let Ok(mut handler) = cb_ref.try_write() {
+                handler();
+            }
+        });
         move || drop(guard)
     });
 }
@@ -171,9 +205,15 @@ pub fn use_outside_dismiss_when(
     active: impl Readable<Target = bool> + Copy + 'static,
     on_dismiss: impl FnMut() + Clone + 'static,
 ) {
+    let mut cb_ref = use_hook(|| CopyValue::new(on_dismiss.clone()));
+    cb_ref.set(on_dismiss);
     use_effect_with_cleanup(move || {
         let guard = if active.cloned() {
-            dom::add_outside_dismiss_listener(id.cloned(), on_dismiss.clone())
+            dom::add_outside_dismiss_listener(id.cloned(), move || {
+                if let Ok(mut handler) = cb_ref.try_write() {
+                    handler();
+                }
+            })
         } else {
             None
         };

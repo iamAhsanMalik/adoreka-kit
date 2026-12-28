@@ -92,12 +92,17 @@ pub struct FrameProps {
     pub attributes: Vec<Attribute>,
 }
 
+const QR_QUIET_ZONE: usize = 4;
+const BARCODE_QUIET_ZONE: usize = 10;
+
 /// Pure RSX SVG QR matrix frame (`role="img"`).
 #[component]
 pub fn Frame(props: FrameProps) -> Element {
     let ctx = use_context::<QrCtx>();
-    let matrix = encode_qr_matrix(ctx.value.read().as_bytes(), *ctx.level.read());
-    let s = matrix.size;
+    let matrix = use_memo(move || encode_qr_matrix(ctx.value.read().as_bytes(), *ctx.level.read()));
+    let mat = matrix.read();
+    let s = mat.size;
+    let total = s + QR_QUIET_ZONE * 2;
     let rx = match *ctx.shape.read() {
         QrShape::Square => "0",
         QrShape::Rounded => "0.25",
@@ -110,12 +115,19 @@ pub fn Frame(props: FrameProps) -> Element {
             svg {
                 role: "img",
                 "aria-label": "{props.aria_label}",
-                view_box: "0 0 {s} {s}",
+                view_box: "0 0 {total} {total}",
                 fill: "currentColor",
                 for y in 0..s {
                     for x in 0..s {
-                        if matrix.get(x, y) {
-                            rect { key: "{x}-{y}", x: "{x}", y: "{y}", width: "1", height: "1", rx: "{rx}" }
+                        if mat.get(x, y) {
+                            rect {
+                                key: "{x}-{y}",
+                                x: "{x + QR_QUIET_ZONE}",
+                                y: "{y + QR_QUIET_ZONE}",
+                                width: "1",
+                                height: "1",
+                                rx: "{rx}",
+                            }
                         }
                     }
                 }
@@ -225,17 +237,34 @@ pub struct BarcodeProps {
 /// Pure RSX SVG barcode strip rendered from [`encode_code128_bars`].
 #[component]
 pub fn Barcode(props: BarcodeProps) -> Element {
-    let (total_w, bars) = encode_code128_bars(&props.value);
+    let val = props.value;
+    let mut value_sig = use_signal(|| val.clone());
+    use_effect(use_reactive!(|(val,)| {
+        if *value_sig.peek() != val {
+            value_sig.set(val.clone());
+        }
+    }));
+    let encoded = use_memo(move || encode_code128_bars(&value_sig.read()));
+    let encoded_ref = encoded.read();
+    let total_w = encoded_ref.0;
+    let bars = &encoded_ref.1;
+    let view_w = total_w + BARCODE_QUIET_ZONE * 2;
     rsx! {
         svg {
             role: "img",
             "aria-label": "{props.aria_label}",
-            view_box: "0 0 {total_w} 32",
+            view_box: "0 0 {view_w} 32",
             "data-slot": "qr-barcode",
             fill: "currentColor",
             ..props.attributes,
-            for (idx, (x, w)) in bars.into_iter().enumerate() {
-                rect { key: "{idx}", x: "{x}", y: "0", width: "{w}", height: "32" }
+            for (idx, (x, w)) in bars.iter().copied().enumerate() {
+                rect {
+                    key: "{idx}",
+                    x: "{x + BARCODE_QUIET_ZONE}",
+                    y: "0",
+                    width: "{w}",
+                    height: "32",
+                }
             }
         }
     }

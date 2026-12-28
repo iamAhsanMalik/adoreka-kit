@@ -71,10 +71,17 @@ pub struct ImgProps {
 #[component]
 pub fn Img(props: ImgProps) -> Element {
     let mut ctx = use_context::<ImageCtx>();
-    let hidden = *ctx.status.read() == ImageStatus::Error;
+    let safe_src = crate::core::sanitize::sanitize_resource_url(&props.src);
+    let is_invalid = safe_src.is_none();
+    use_effect(use_reactive!(|(is_invalid,)| {
+        if is_invalid && *ctx.status.peek() != ImageStatus::Error {
+            ctx.status.set(ImageStatus::Error);
+        }
+    }));
+    let hidden = is_invalid || *ctx.status.read() == ImageStatus::Error;
     rsx! {
         img {
-            src: "{props.src}",
+            src: safe_src,
             alt: "{props.alt}",
             hidden: hidden,
             "data-slot": "image-img",

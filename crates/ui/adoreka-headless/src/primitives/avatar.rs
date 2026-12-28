@@ -1,6 +1,7 @@
 //! Accessible avatar primitives with cached image detection and fallback handling.
 
 use dioxus::prelude::*;
+use dioxus_vdom::use_drop;
 
 use crate::core::{ImageLoadStatus, dom, use_unique_id};
 
@@ -21,9 +22,9 @@ pub enum AvatarState {
 #[derive(Clone, Copy)]
 struct AvatarCtx {
     state: Signal<AvatarState>,
-    on_load: Option<Callback<()>>,
-    on_error: Option<Callback<()>>,
-    on_state_change: Option<Callback<AvatarState>>,
+    on_load: Signal<Option<Callback<()>>>,
+    on_error: Signal<Option<Callback<()>>>,
+    on_state_change: Signal<Option<Callback<AvatarState>>>,
 }
 
 impl AvatarCtx {
@@ -32,17 +33,17 @@ impl AvatarCtx {
             return;
         }
         self.state.set(next);
-        if let Some(cb) = self.on_state_change {
+        if let Some(cb) = *self.on_state_change.peek() {
             cb.call(next);
         }
         match next {
             AvatarState::Loaded => {
-                if let Some(cb) = self.on_load {
+                if let Some(cb) = *self.on_load.peek() {
                     cb.call(());
                 }
             }
             AvatarState::Error => {
-                if let Some(cb) = self.on_error {
+                if let Some(cb) = *self.on_error.peek() {
                     cb.call(());
                 }
             }
@@ -74,12 +75,24 @@ pub struct RootProps {
 #[component]
 pub fn Root(props: RootProps) -> Element {
     let state = use_signal(AvatarState::default);
-    use_context_provider(|| AvatarCtx {
-        state,
-        on_load: props.on_load,
-        on_error: props.on_error,
-        on_state_change: props.on_state_change,
-    });
+    let on_load_prop = props.on_load;
+    let on_error_prop = props.on_error;
+    let on_state_change_prop = props.on_state_change;
+    let mut on_load = use_signal(|| on_load_prop);
+    let mut on_error = use_signal(|| on_error_prop);
+    let mut on_state_change = use_signal(|| on_state_change_prop);
+    use_effect(use_reactive!(|(on_load_prop, on_error_prop, on_state_change_prop)| {
+        if *on_load.peek() != on_load_prop {
+            on_load.set(on_load_prop);
+        }
+        if *on_error.peek() != on_error_prop {
+            on_error.set(on_error_prop);
+        }
+        if *on_state_change.peek() != on_state_change_prop {
+            on_state_change.set(on_state_change_prop);
+        }
+    }));
+    use_context_provider(|| AvatarCtx { state, on_load, on_error, on_state_change });
 
     let state_token = match *state.read() {
         AvatarState::Loading => "loading",
@@ -131,13 +144,20 @@ pub fn Image(props: ImageProps) -> Element {
         }
         let status = dom::check_image_complete(&img_id.cloned(), &src);
         match status {
-            ImageLoadStatus::Loaded | ImageLoadStatus::Unsupported => {
-                ctx.transition(AvatarState::Loaded);
-            }
+            ImageLoadStatus::Loaded => ctx.transition(AvatarState::Loaded),
             ImageLoadStatus::Error => ctx.transition(AvatarState::Error),
-            ImageLoadStatus::Pending => {}
+            ImageLoadStatus::Pending | ImageLoadStatus::Unsupported => {}
         }
     }));
+
+    let mut state_sig = ctx.state;
+    use_drop(move || {
+        if state_sig.try_peek().is_ok_and(|s| *s != AvatarState::Empty)
+            && let Ok(mut st) = state_sig.try_write()
+        {
+            *st = AvatarState::Empty;
+        }
+    });
 
     if is_empty {
         return rsx! {};

@@ -93,25 +93,40 @@ fn insert_or_merge_attr(by_namespace: &mut Vec<Attribute>, attr: Attribute) {
     if let Some(existing) = by_namespace.iter_mut().find(|a| a.namespace == attr.namespace) {
         if attr.name == "class" || attr.name == "style" {
             let was_volatile = existing.volatile;
-            *existing = match (&existing.value, &attr.value) {
-                (Text(a), Text(b)) => Attribute {
-                    name: attr.name,
-                    namespace: attr.namespace,
-                    volatile: was_volatile || attr.volatile,
-                    value: Text(if attr.name == "class" {
-                        join_class(a, b)
-                    } else {
-                        join_style(a, b)
-                    }),
-                },
-                _ => attr,
-            };
+            match (&existing.value, &attr.value) {
+                (Text(a), Text(b)) => {
+                    *existing = Attribute {
+                        name: attr.name,
+                        namespace: attr.namespace,
+                        volatile: was_volatile || attr.volatile,
+                        value: Text(if attr.name == "class" {
+                            join_class(a, b)
+                        } else {
+                            join_style(a, b)
+                        }),
+                    };
+                }
+                (Text(_), dioxus_vdom::AttributeValue::None) => {
+                    existing.volatile |= attr.volatile;
+                }
+                _ => *existing = attr,
+            }
         } else {
             *existing = attr;
         }
     } else {
         by_namespace.push(attr);
     }
+}
+
+/// Returns the last text value assigned to the `"id"` attribute in `attrs`, if any.
+// Shared helper used by peer Wave 1 primitives for custom ID attribute extraction.
+#[allow(dead_code)]
+pub(crate) fn extract_id_attr(attrs: &[Attribute]) -> Option<String> {
+    attrs.iter().rev().find_map(|a| match &a.value {
+        Text(s) if a.name == "id" => Some(s.clone()),
+        _ => None,
+    })
 }
 
 fn join_class(a: &str, b: &str) -> String {
@@ -145,5 +160,17 @@ mod tests {
         assert_eq!(join_style("color: red;", "background: blue"), "color: red; background: blue");
         assert_eq!(join_style("", "margin: 0"), "margin: 0");
         assert_eq!(join_style("margin: 0", "   "), "margin: 0");
+    }
+
+    #[test]
+    fn extract_id_attr_returns_last_text_id() {
+        let attrs = vec![
+            Attribute::new("id", "first", None, false),
+            Attribute::new("class", "btn", None, false),
+            Attribute::new("id", "second", None, false),
+            Attribute::new("id", dioxus_vdom::AttributeValue::None, None, false),
+        ];
+        assert_eq!(extract_id_attr(&attrs).as_deref(), Some("second"));
+        assert_eq!(extract_id_attr(&[]), None);
     }
 }

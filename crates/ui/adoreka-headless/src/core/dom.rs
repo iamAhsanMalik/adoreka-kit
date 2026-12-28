@@ -23,7 +23,15 @@ pub fn clamp_point_to_viewport(
     viewport_h: f64,
     margin: i32,
 ) -> (i32, i32) {
-    if width <= 0.0 || height <= 0.0 || viewport_w <= 0.0 || viewport_h <= 0.0 {
+    if !width.is_finite()
+        || !height.is_finite()
+        || !viewport_w.is_finite()
+        || !viewport_h.is_finite()
+        || width <= 0.0
+        || height <= 0.0
+        || viewport_w <= 0.0
+        || viewport_h <= 0.0
+    {
         return (x, y);
     }
     let margin = margin.max(0);
@@ -78,11 +86,32 @@ pub(crate) use dom_stub::*;
 pub fn copy_text_to_clipboard(text: &str) -> bool {
     #[cfg(target_arch = "wasm32")]
     {
+        use wasm_bindgen::JsCast;
+        use wasm_bindgen::closure::Closure;
+
+        thread_local! {
+            static NOOP_CATCH: Closure<dyn FnMut(wasm_bindgen::JsValue)> = Closure::new(|_| {});
+        }
+
         let Some(window) = web_sys::window() else {
             return false;
         };
-        let clipboard = window.navigator().clipboard();
-        let _ = clipboard.write_text(text);
+        let Ok(raw) = js_sys::Reflect::get(
+            &window.navigator(),
+            &wasm_bindgen::JsValue::from_str("clipboard"),
+        ) else {
+            return false;
+        };
+        if raw.is_undefined() || raw.is_null() {
+            return false;
+        }
+        let Ok(clipboard) = raw.dyn_into::<web_sys::Clipboard>() else {
+            return false;
+        };
+        let promise = clipboard.write_text(text);
+        NOOP_CATCH.with(|cb| {
+            let _ = promise.catch(cb);
+        });
         true
     }
     #[cfg(not(target_arch = "wasm32"))]

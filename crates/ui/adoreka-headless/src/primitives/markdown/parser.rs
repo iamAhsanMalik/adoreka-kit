@@ -118,19 +118,9 @@ pub fn slugify_heading(text: &str) -> String {
     out.trim_end_matches('-').to_string()
 }
 
-/// Returns `true` for safe URLs (`https://`, `http://`, `mailto:`, `#`, single-slash `/`, `./`).
+/// Returns `true` for safe URLs (`https://`, `http://`, `mailto:`, `#`, and safe relative paths).
 pub fn is_safe_markdown_url(url: &str) -> bool {
-    let t = url.trim();
-    if t.is_empty() {
-        return false;
-    }
-    let lower = t.to_ascii_lowercase();
-    lower.starts_with("https://")
-        || lower.starts_with("http://")
-        || lower.starts_with("mailto:")
-        || t.starts_with('#')
-        || (t.starts_with('/') && !t.starts_with("//"))
-        || t.starts_with("./")
+    crate::core::sanitize::is_safe_url(url, false, true, true)
 }
 
 /// Parses Markdown source into structured [`MarkdownBlock`] entries.
@@ -224,38 +214,48 @@ pub fn parse_inline_spans(input: &str) -> Vec<InlineSpan> {
     let mut spans = Vec::new();
     let mut rest = input;
     while !rest.is_empty() {
-        if let Some(after) = rest.strip_prefix('`')
-            && let Some(end) = after.find('`')
-        {
-            spans.push(InlineSpan::Code(after[..end].to_string()));
-            rest = &after[end + 1..];
-        } else if let Some(after) = rest.strip_prefix("**")
-            && let Some(end) = after.find("**")
-        {
-            spans.push(InlineSpan::Bold(after[..end].to_string()));
-            rest = &after[end + 2..];
-        } else if let Some(after) = rest.strip_prefix('[')
-            && let Some(mid) = after.find("](")
-            && let Some(end) = after[mid + 2..].find(')')
-        {
-            let label = &after[..mid];
-            let url = &after[mid + 2..mid + 2 + end];
-            if is_safe_markdown_url(url) {
-                spans.push(InlineSpan::Link { label: label.to_string(), url: url.to_string() });
-            } else {
-                spans.push(InlineSpan::Text(label.to_string()));
-            }
-            rest = &after[mid + 2 + end + 1..];
+        if let Some((span, tail)) = parse_next_special_span(rest) {
+            spans.push(span);
+            rest = tail;
+        } else if let Some(ch) = rest.chars().next() {
+            push_inline_text(&mut spans, ch);
+            rest = rest.get(ch.len_utf8()..).unwrap_or("");
         } else {
-            let next_len = rest.chars().next().map_or(1, char::len_utf8);
-            let ch_slice = &rest[..next_len];
-            if let Some(InlineSpan::Text(buf)) = spans.last_mut() {
-                buf.push_str(ch_slice);
-            } else {
-                spans.push(InlineSpan::Text(ch_slice.to_string()));
-            }
-            rest = &rest[next_len..];
+            break;
         }
     }
     spans
+}
+
+fn parse_next_special_span(rest: &str) -> Option<(InlineSpan, &str)> {
+    if let Some(after) = rest.strip_prefix('`')
+        && let Some((code, tail)) = after.split_once('`')
+    {
+        return Some((InlineSpan::Code(code.to_string()), tail));
+    }
+    if let Some(after) = rest.strip_prefix("**")
+        && let Some((bold, tail)) = after.split_once("**")
+    {
+        return Some((InlineSpan::Bold(bold.to_string()), tail));
+    }
+    if let Some(after) = rest.strip_prefix('[')
+        && let Some((label, after_mid)) = after.split_once("](")
+        && let Some((url, tail)) = after_mid.split_once(')')
+    {
+        let span = if is_safe_markdown_url(url) {
+            InlineSpan::Link { label: label.to_string(), url: url.to_string() }
+        } else {
+            InlineSpan::Text(label.to_string())
+        };
+        return Some((span, tail));
+    }
+    None
+}
+
+fn push_inline_text(spans: &mut Vec<InlineSpan>, ch: char) {
+    if let Some(InlineSpan::Text(buf)) = spans.last_mut() {
+        buf.push(ch);
+    } else {
+        spans.push(InlineSpan::Text(ch.to_string()));
+    }
 }

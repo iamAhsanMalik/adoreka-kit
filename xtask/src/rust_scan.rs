@@ -3,7 +3,7 @@
 use std::fs;
 use std::path::{Path, PathBuf};
 
-use crate::{a11y_scan, component_scan, lexer};
+use crate::{a11y_scan, component_scan, headless_scan, lexer};
 
 const MAX_LINES: usize = 350;
 const MAX_CHARTS_PER_PAGE: usize = 3;
@@ -40,12 +40,14 @@ pub fn check_rust_file(
     let raw_lines: Vec<&str> = raw.lines().collect();
     let code = lexer::strip_comments_and_literals(&raw);
     let code_lines: Vec<&str> = code.lines().collect();
-
     check_forbidden_patterns(&rel, &code, errors);
     check_file_line_cap(&rel, &raw_lines, errors, notes);
     check_clippy_attributes(&rel, &raw_lines, &code_lines, errors);
     if !rel.contains("/tests/") && !rel.starts_with("tests/") {
         component_scan::check_component_line_cap(&rel, &raw_lines, &code_lines, errors);
+    }
+    if rel.starts_with("crates/ui/adoreka-headless/src/") {
+        headless_scan::check_headless_file(&rel, &raw_lines, &code_lines, errors);
     }
     a11y_scan::check_rust_a11y(root, path, &raw, &code, errors);
 }
@@ -55,14 +57,11 @@ pub fn check_docs_hub_page_cap(root: &Path, errors: &mut Vec<String>) {
     let mut pages = Vec::new();
     collect_rs_recursive(&root.join("preview").join("src").join("pages"), &mut pages);
     pages.sort();
-
     for path in pages {
-        let Ok(raw) = fs::read_to_string(&path) else {
-            continue;
-        };
+        let Ok(raw) = fs::read_to_string(&path) else { continue };
         let code = lexer::strip_comments_and_literals(&raw);
-        let count = count_component_mounts(&code, "chart::Root")
-            + count_component_mounts(&code, "world_map::Root");
+        let count = count_delimited(&code, "chart::Root", '{')
+            + count_delimited(&code, "world_map::Root", '{');
         if count > MAX_CHARTS_PER_PAGE {
             errors.push(format!(
                 "{} mounts {count} live charts/maps (max {MAX_CHARTS_PER_PAGE} per AGENTS.md).",
@@ -74,15 +73,10 @@ pub fn check_docs_hub_page_cap(root: &Path, errors: &mut Vec<String>) {
 
 /// Recursively collects `.rs` files under `dir`.
 pub fn collect_rs_recursive(dir: &Path, out: &mut Vec<PathBuf>) {
-    let Ok(entries) = fs::read_dir(dir) else {
-        return;
-    };
+    let Ok(entries) = fs::read_dir(dir) else { return };
     for entry in entries.flatten() {
         let path = entry.path();
-        if path.is_dir() {
-            if entry.file_name() == "target" {
-                continue;
-            }
+        if path.is_dir() && entry.file_name() != "target" {
             collect_rs_recursive(&path, out);
         } else if path.extension().and_then(|e| e.to_str()) == Some("rs") {
             out.push(path);
@@ -91,18 +85,42 @@ pub fn collect_rs_recursive(dir: &Path, out: &mut Vec<PathBuf>) {
 }
 
 fn check_forbidden_patterns(rel: &str, code: &str, errors: &mut Vec<String>) {
-    if code.contains("document::eval") || code.contains("dioxus_document::eval") {
+    if code.contains("document::eval")
+        || code.contains("dioxus_document::eval")
+        || has_document_eval_import(code)
+    {
         errors.push(format!("Forbidden document::eval found in {rel}"));
     }
     if code.contains("Box::leak")
         || code.contains("Vec::leak")
-        || contains_method_call(code, ".leak")
+        || count_delimited(code, ".leak", '(') > 0
     {
         errors.push(format!("Forbidden .leak()/Box::leak/Vec::leak found in {rel}"));
     }
     if contains_keyword(code, "unsafe") {
         errors.push(format!("Forbidden `unsafe` keyword found in {rel}"));
     }
+}
+
+fn has_document_eval_import(code: &str) -> bool {
+    let norm = code.split_whitespace().collect::<Vec<_>>().join(" ");
+    let norm = norm.replace(" ::", "::").replace(":: ", "::");
+    let mut rest = norm.as_str();
+    while let Some((before, after)) = rest.split_once("document::{") {
+        let left_ok = before.bytes().next_back().is_none_or(|b| !is_ident_byte(b));
+        let mut depth = 1usize;
+        let end = after.char_indices().find_map(|(i, c)| {
+            depth =
+                depth.saturating_add(usize::from(c == '{')).saturating_sub(usize::from(c == '}'));
+            (depth == 0).then_some(i)
+        });
+        let group = end.and_then(|i| after.get(..i)).unwrap_or(after);
+        if left_ok && contains_keyword(group, "eval") {
+            return true;
+        }
+        rest = after;
+    }
+    false
 }
 
 fn check_file_line_cap(
@@ -114,14 +132,13 @@ fn check_file_line_cap(
     if lines.len() <= MAX_LINES {
         return;
     }
-    let has_justification = lines.iter().take(10).any(|line| {
-        line.trim()
+    let justified = lines.iter().take(10).any(|l| {
+        l.trim()
             .strip_prefix("//")
-            .and_then(|rest| rest.trim().strip_prefix("ALLOW_LARGE_FILE:"))
-            .is_some_and(|reason| !reason.trim().is_empty())
+            .and_then(|r| r.trim().strip_prefix("ALLOW_LARGE_FILE:"))
+            .is_some_and(|s| !s.trim().is_empty())
     });
-
-    if has_justification {
+    if justified {
         notes.push(format!("{rel} has {} lines (justified via ALLOW_LARGE_FILE).", lines.len()));
     } else {
         errors.push(format!(
@@ -140,7 +157,8 @@ fn check_clippy_attributes(
     let mut idx = 0usize;
     while idx < code_lines.len() {
         let compact: String = code_lines[idx].chars().filter(|c| !c.is_whitespace()).collect();
-        if !has_lint_attr_start(&compact) {
+        if !["#[allow(", "#![allow(", "#[expect(", "#![expect("].iter().any(|p| compact.contains(p))
+        {
             idx += 1;
             continue;
         }
@@ -153,13 +171,6 @@ fn check_clippy_attributes(
         report_lint_suppressions(rel, start_idx, raw_lines, &joined, errors);
         idx += 1;
     }
-}
-
-fn has_lint_attr_start(compact: &str) -> bool {
-    compact.contains("#[allow(")
-        || compact.contains("#![allow(")
-        || compact.contains("#[expect(")
-        || compact.contains("#![expect(")
 }
 
 fn extract_lint_items(compact: &str) -> Vec<(&'static str, Vec<&str>)> {
@@ -213,9 +224,7 @@ fn report_lint_suppressions(
                     start_idx + 1
                 ));
             }
-            if item.starts_with("clippy::") {
-                needs_rationale = true;
-            }
+            needs_rationale |= item.starts_with("clippy::");
         }
         if needs_rationale && !prev.starts_with("//") {
             errors.push(format!(
@@ -226,29 +235,13 @@ fn report_lint_suppressions(
     }
 }
 
-fn count_component_mounts(code: &str, component: &str) -> usize {
-    let mut count = 0;
-    let mut rest = code;
-    while let Some(pos) = rest.find(component) {
-        let after = &rest[pos + component.len()..];
-        if after.trim_start().starts_with('{') {
-            count += 1;
-        }
+fn count_delimited(code: &str, needle: &str, delim: char) -> usize {
+    let (mut count, mut rest) = (0, code);
+    while let Some((_, after)) = rest.split_once(needle) {
+        count += usize::from(after.trim_start().starts_with(delim));
         rest = after;
     }
     count
-}
-
-fn contains_method_call(code: &str, method: &str) -> bool {
-    let mut rest = code;
-    while let Some(pos) = rest.find(method) {
-        let after = &rest[pos + method.len()..];
-        if after.trim_start().starts_with('(') {
-            return true;
-        }
-        rest = after;
-    }
-    false
 }
 
 fn contains_keyword(code: &str, keyword: &str) -> bool {
@@ -278,7 +271,31 @@ fn display_rel(root: &Path, path: &Path) -> String {
 
 #[cfg(test)]
 mod tests {
-    use super::{contains_keyword, count_component_mounts};
+    use super::{check_forbidden_patterns, contains_keyword, count_delimited};
+
+    #[test]
+    fn rejects_document_eval_imports_and_allows_other_items() {
+        for bad in [
+            "use dioxus::document::{self, eval};",
+            "use dioxus::document::{eval};",
+            "use dioxus::document::{\n    self,\n    eval as run,\n};",
+            "use dioxus::document :: { self, foo::{bar}, eval };",
+        ] {
+            let mut e = Vec::new();
+            check_forbidden_patterns("demo.rs", bad, &mut e);
+            assert!(e.iter().any(|s| s.contains("document::eval")), "{bad}");
+        }
+        for ok in [
+            "use dioxus::document::{self, title};",
+            "use dioxus::document::{self, evaluate};",
+            "use my_document::{eval};",
+            "use dioxus::document::{self, title}; use other::{eval};",
+        ] {
+            let mut e = Vec::new();
+            check_forbidden_patterns("demo.rs", ok, &mut e);
+            assert!(e.is_empty(), "{ok}: {e:?}");
+        }
+    }
 
     #[test]
     fn unsafe_keyword_ignores_forbid_unsafe_code_ident() {
@@ -290,8 +307,8 @@ mod tests {
     #[test]
     fn counts_chart_mounts_accurately() {
         let code = "chart::Root { a: 1 } world_map::Root\n{ b: 2 } chart::Root::default()";
-        assert_eq!(count_component_mounts(code, "chart::Root"), 1);
-        assert_eq!(count_component_mounts(code, "world_map::Root"), 1);
+        assert_eq!(count_delimited(code, "chart::Root", '{'), 1);
+        assert_eq!(count_delimited(code, "world_map::Root", '{'), 1);
     }
 
     #[test]
@@ -315,18 +332,17 @@ mod tests {
         assert!(errors.iter().any(|e| e.contains("allow(clippy::unwrap_used)")));
         assert!(errors.iter().any(|e| e.contains("demo.rs:1") && e.contains("rationale comment")));
         assert!(errors.iter().any(|e| e.contains("demo.rs:2") && e.contains("rationale comment")));
-
-        let justified = vec![
-            "// Intentional numeric cast for SVG viewBox.",
-            "#[allow(dead_code, clippy::cast_precision_loss)]",
-        ];
-        let mut ok_errors = Vec::new();
-        super::check_clippy_attributes("demo.rs", &justified, &justified, &mut ok_errors);
-        assert_eq!(ok_errors, Vec::<String>::new());
-
-        let expect_bad = vec!["#[expect(warnings)]"];
-        let mut expect_errors = Vec::new();
-        super::check_clippy_attributes("demo.rs", &expect_bad, &expect_bad, &mut expect_errors);
-        assert!(expect_errors.iter().any(|e| e.contains("expect(warnings)")));
+        let ok = vec!["// SVG cast.", "#[allow(dead_code, clippy::cast_precision_loss)]"];
+        let mut ok_e = Vec::new();
+        super::check_clippy_attributes("demo.rs", &ok, &ok, &mut ok_e);
+        assert_eq!(ok_e, Vec::<String>::new());
+        let mut exp_e = Vec::new();
+        super::check_clippy_attributes(
+            "demo.rs",
+            &["#[expect(warnings)]"],
+            &["#[expect(warnings)]"],
+            &mut exp_e,
+        );
+        assert!(exp_e.iter().any(|e| e.contains("expect(warnings)")));
     }
 }

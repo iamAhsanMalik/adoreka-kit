@@ -2,6 +2,36 @@
 
 use dioxus::prelude::keyboard_types::{Key, NamedKey};
 use dioxus::prelude::*;
+use dioxus_vdom::{AttributeValue, use_drop};
+
+fn use_sync_explicit_id(mut id_sig: Signal<String>, attrs: &[Attribute]) {
+    let custom_id = attrs.iter().rev().find_map(|a| {
+        if a.name == "id"
+            && a.namespace.is_none()
+            && let AttributeValue::Text(s) = &a.value
+            && !s.is_empty()
+        {
+            Some(s.clone())
+        } else {
+            None
+        }
+    });
+    let orig_id = use_hook(|| id_sig.peek().clone());
+    let orig_drop = orig_id.clone();
+    use_effect(use_reactive!(|(custom_id,)| {
+        let target = custom_id.as_deref().unwrap_or(orig_id.as_str());
+        if id_sig.peek().as_str() != target {
+            id_sig.set(target.to_owned());
+        }
+    }));
+    use_drop(move || {
+        if id_sig.try_peek().is_ok_and(|cur| cur.as_str() != orig_drop.as_str())
+            && let Ok(mut id) = id_sig.try_write()
+        {
+            id.clone_from(&orig_drop);
+        }
+    });
+}
 
 use super::context::{ComboboxBaseCtx, ComboboxValueCtx, fallback_label};
 use crate::core::{
@@ -236,6 +266,7 @@ pub struct PopupProps {
 #[component]
 pub fn Popup(props: PopupProps) -> Element {
     let ctx = use_context::<ComboboxBaseCtx>();
+    use_sync_explicit_id(ctx.popup_id, &props.attributes);
     let auto_pos_prop = props.auto_position;
     let mut auto_pos = use_signal(|| auto_pos_prop);
     use_effect(use_reactive!(|(auto_pos_prop,)| {
@@ -268,7 +299,7 @@ pub fn Popup(props: PopupProps) -> Element {
     if let Some(st) = style_attr {
         base_attrs.push(Attribute::new("style", st, None, false));
     }
-    let merged = merge_attributes(vec![props.attributes, base_attrs]);
+    let merged = merge_attributes(vec![base_attrs, props.attributes]);
     rsx! {
         div {
             role: "listbox",
