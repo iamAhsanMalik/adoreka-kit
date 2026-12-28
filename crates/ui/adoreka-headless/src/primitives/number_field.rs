@@ -5,27 +5,66 @@ use dioxus::prelude::*;
 
 use crate::core::{aria_bool, data_flag, use_controlled};
 
+fn normalize_bounds(raw_min: f64, raw_max: f64) -> (Option<f64>, Option<f64>) {
+    let min = raw_min.is_finite().then_some(raw_min);
+    let max = raw_max.is_finite().then_some(raw_max);
+    match (min, max) {
+        (Some(lo), Some(hi)) if lo > hi => (Some(hi), Some(lo)),
+        pair => pair,
+    }
+}
+
+fn clamp_opt(v: f64, min: Option<f64>, max: Option<f64>) -> f64 {
+    let out = if v.is_finite() { v } else { 0.0 };
+    let out = min.map_or(out, |lo| out.max(lo));
+    let out = max.map_or(out, |hi| out.min(hi));
+    if out.to_bits() == (-0.0_f64).to_bits() { 0.0 } else { out }
+}
+
+fn round_to_step_precision(value: f64, step: f64) -> f64 {
+    let s = format!("{step}");
+    let (mantissa, exp) = s.split_once(['e', 'E']).unwrap_or((&s, "0"));
+    let frac = mantissa.split_once('.').map_or(0_i32, |(_, f)| i32::try_from(f.len()).unwrap_or(0));
+    let places = (frac - exp.parse::<i32>().unwrap_or(0)).clamp(0, 12);
+    if places == 0 {
+        return value;
+    }
+    let factor = 10_f64.powi(places);
+    let rounded = (value * factor).round() / factor;
+    if rounded.is_finite() { rounded } else { value }
+}
+
+fn parse_finite(raw: &str) -> Option<f64> {
+    raw.trim().parse::<f64>().ok().filter(|n| n.is_finite())
+}
+
 #[derive(Clone, Copy)]
 struct NumberFieldCtx {
     value: Memo<f64>,
     set_value: Callback<f64>,
-    min: Signal<f64>,
-    max: Signal<f64>,
+    min: Signal<Option<f64>>,
+    max: Signal<Option<f64>>,
     step: Signal<f64>,
     disabled: ReadSignal<bool>,
 }
 
 impl NumberFieldCtx {
     fn clamp(&self, v: f64) -> f64 {
-        let (min, max) = (*self.min.peek(), *self.max.peek());
-        if v.is_finite() { v.clamp(min, max) } else { min.max(0.0).min(max) }
+        clamp_opt(v, *self.min.peek(), *self.max.peek())
+    }
+
+    fn adjust_from(&self, base: f64, delta: f64) -> Option<f64> {
+        if (self.disabled)() {
+            return None;
+        }
+        let step = *self.step.peek();
+        let next = self.clamp(round_to_step_precision(base + delta, step));
+        self.set_value.call(next);
+        Some(next)
     }
 
     fn adjust(&self, delta: f64) {
-        if !(self.disabled)() {
-            let next = self.clamp((self.value)() + delta);
-            self.set_value.call(next);
-        }
+        let _ = self.adjust_from((self.value)(), delta);
     }
 }
 
@@ -62,25 +101,24 @@ pub struct RootProps {
 /// Top-level numeric field container.
 #[component]
 pub fn Root(props: RootProps) -> Element {
-    let min = if props.min.is_finite() { props.min } else { -1_000_000.0 };
-    let max = if props.max.is_finite() && props.max >= min { props.max } else { min + 2_000_000.0 };
+    let (min, max) = normalize_bounds(props.min, props.max);
     let step = if props.step.is_finite() && props.step > 0.0 { props.step } else { 1.0 };
     let mut min_sig = use_signal(|| min);
     let mut max_sig = use_signal(|| max);
     let mut step_sig = use_signal(|| step);
     use_effect(use_reactive!(|(min, max, step)| {
-        if min_sig.peek().to_bits() != min.to_bits() {
+        if (*min_sig.peek()).map(f64::to_bits) != min.map(f64::to_bits) {
             min_sig.set(min);
         }
-        if max_sig.peek().to_bits() != max.to_bits() {
+        if (*max_sig.peek()).map(f64::to_bits) != max.map(f64::to_bits) {
             max_sig.set(max);
         }
         if step_sig.peek().to_bits() != step.to_bits() {
             step_sig.set(step);
         }
     }));
-    let (value, set_value) =
-        use_controlled(props.value, props.default_value.clamp(min, max), props.on_value_change);
+    let initial = clamp_opt(props.default_value, min, max);
+    let (value, set_value) = use_controlled(props.value, initial, props.on_value_change);
 
     use_context_provider(|| NumberFieldCtx {
         value,
@@ -137,6 +175,45 @@ pub struct InputProps {
     pub attributes: Vec<Attribute>,
 }
 
+fn handle_input_keydown(
+    evt: &KeyboardEvent,
+    ctx: NumberFieldCtx,
+    mut draft: Signal<String>,
+    editing: Signal<bool>,
+    mut commit_draft: impl FnMut(),
+) {
+    if (ctx.disabled)() {
+        return;
+    }
+    let (lo, hi, step) = (*ctx.min.peek(), *ctx.max.peek(), *ctx.step.peek());
+    let (mut delta, mut jump) = (None, None);
+    match evt.key() {
+        Key::Named(NamedKey::Enter) => return commit_draft(),
+        Key::Named(NamedKey::ArrowUp) => delta = Some(step),
+        Key::Named(NamedKey::ArrowDown) => delta = Some(-step),
+        Key::Named(NamedKey::PageUp) => delta = Some(step * 10.0),
+        Key::Named(NamedKey::PageDown) => delta = Some(-step * 10.0),
+        Key::Named(NamedKey::Home) => jump = lo,
+        Key::Named(NamedKey::End) => jump = hi,
+        _ => {}
+    }
+    if let Some(target) = jump {
+        evt.prevent_default();
+        ctx.set_value.call(target);
+        draft.set(format!("{target}"));
+    } else if let Some(d) = delta {
+        evt.prevent_default();
+        let base = if *editing.peek() {
+            parse_finite(&draft.peek()).unwrap_or_else(|| (ctx.value)())
+        } else {
+            (ctx.value)()
+        };
+        if let Some(next) = ctx.adjust_from(base, d) {
+            draft.set(format!("{next}"));
+        }
+    }
+}
+
 /// Numeric text input exposing `role="spinbutton"` and `aria-value*` attributes.
 #[component]
 pub fn Input(props: InputProps) -> Element {
@@ -145,59 +222,55 @@ pub fn Input(props: InputProps) -> Element {
     let min = *ctx.min.read();
     let max = *ctx.max.read();
     let is_disabled = (ctx.disabled)();
+    let mut draft = use_signal(|| format!("{cur}"));
+    let mut editing = use_signal(|| false);
+    let mut last_bits = use_signal(|| cur.to_bits());
+    use_effect(move || {
+        let next = (ctx.value)();
+        let bits = next.to_bits();
+        if *last_bits.peek() != bits {
+            last_bits.set(bits);
+            draft.set(format!("{next}"));
+        }
+    });
+    let mut commit_draft = move || {
+        if (ctx.disabled)() {
+            return;
+        }
+        let next = parse_finite(&draft.peek()).map_or_else(
+            || (ctx.value)(),
+            |n| {
+                let c = ctx.clamp(n);
+                ctx.set_value.call(c);
+                c
+            },
+        );
+        draft.set(format!("{next}"));
+    };
+    let display_value = if *editing.read() { draft.read().clone() } else { format!("{cur}") };
     rsx! {
         input {
             r#type: "text",
             inputmode: "decimal",
             role: "spinbutton",
             aria_label: props.aria_label,
-            aria_valuemin: "{min}",
-            aria_valuemax: "{max}",
+            aria_valuemin: min.map(|v| v.to_string()),
+            aria_valuemax: max.map(|v| v.to_string()),
             aria_valuenow: "{cur}",
             disabled: is_disabled,
-            value: "{cur}",
+            value: "{display_value}",
             "data-slot": "number-field-input",
             "data-disabled": data_flag(is_disabled),
-            oninput: move |evt| {
-                if !(ctx.disabled)()
-                    && let Ok(parsed) = evt.value().trim().parse::<f64>()
-                {
-                    ctx.set_value.call(ctx.clamp(parsed));
-                }
+            onfocus: move |_| {
+                editing.set(true);
+                draft.set(format!("{}", (ctx.value)()));
             },
-            onkeydown: move |evt: KeyboardEvent| {
-                if (ctx.disabled)() {
-                    return;
-                }
-                let (lo, hi, step) = (*ctx.min.peek(), *ctx.max.peek(), *ctx.step.peek());
-                match evt.key() {
-                    Key::Named(NamedKey::ArrowUp) => {
-                        evt.prevent_default();
-                        ctx.adjust(step);
-                    }
-                    Key::Named(NamedKey::ArrowDown) => {
-                        evt.prevent_default();
-                        ctx.adjust(-step);
-                    }
-                    Key::Named(NamedKey::PageUp) => {
-                        evt.prevent_default();
-                        ctx.adjust(step * 10.0);
-                    }
-                    Key::Named(NamedKey::PageDown) => {
-                        evt.prevent_default();
-                        ctx.adjust(-step * 10.0);
-                    }
-                    Key::Named(NamedKey::Home) => {
-                        evt.prevent_default();
-                        ctx.set_value.call(lo);
-                    }
-                    Key::Named(NamedKey::End) => {
-                        evt.prevent_default();
-                        ctx.set_value.call(hi);
-                    }
-                    _ => {}
-                }
+            oninput: move |evt| if !(ctx.disabled)() { draft.set(evt.value()); },
+            onblur: move |_| {
+                commit_draft();
+                editing.set(false);
             },
+            onkeydown: move |evt: KeyboardEvent| handle_input_keydown(&evt, ctx, draft, editing, commit_draft),
             ..props.attributes,
         }
     }
@@ -221,7 +294,7 @@ pub struct IncrementProps {
 #[component]
 pub fn Increment(props: IncrementProps) -> Element {
     let ctx = use_context::<NumberFieldCtx>();
-    let at_max = (ctx.value)() >= *ctx.max.read();
+    let at_max = ctx.max.read().is_some_and(|hi| (ctx.value)() >= hi);
     let is_disabled = (ctx.disabled)() || at_max;
     rsx! {
         button {
@@ -256,7 +329,7 @@ pub struct DecrementProps {
 #[component]
 pub fn Decrement(props: DecrementProps) -> Element {
     let ctx = use_context::<NumberFieldCtx>();
-    let at_min = (ctx.value)() <= *ctx.min.read();
+    let at_min = ctx.min.read().is_some_and(|lo| (ctx.value)() <= lo);
     let is_disabled = (ctx.disabled)() || at_min;
     rsx! {
         button {

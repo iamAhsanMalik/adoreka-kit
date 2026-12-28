@@ -100,7 +100,18 @@ const BARCODE_QUIET_ZONE: usize = 10;
 pub fn Frame(props: FrameProps) -> Element {
     let ctx = use_context::<QrCtx>();
     let matrix = use_memo(move || encode_qr_matrix(ctx.value.read().as_bytes(), *ctx.level.read()));
-    let mat = matrix.read();
+    let mat_ref = matrix.read();
+    let Ok(mat) = mat_ref.as_ref() else {
+        return rsx! {
+            div {
+                "data-slot": "qr-frame",
+                "data-error": "payload-too-large",
+                role: "alert",
+                ..props.attributes,
+                {props.children}
+            }
+        };
+    };
     let s = mat.size;
     let total = s + QR_QUIET_ZONE * 2;
     let rx = match *ctx.shape.read() {
@@ -246,9 +257,17 @@ pub fn Barcode(props: BarcodeProps) -> Element {
     }));
     let encoded = use_memo(move || encode_code128_bars(&value_sig.read()));
     let encoded_ref = encoded.read();
-    let total_w = encoded_ref.0;
-    let bars = &encoded_ref.1;
-    let view_w = total_w + BARCODE_QUIET_ZONE * 2;
+    let Ok((total_w, bars)) = encoded_ref.as_ref() else {
+        return rsx! {
+            div {
+                role: "alert",
+                "data-slot": "qr-barcode",
+                "data-error": "unsupported-character",
+                ..props.attributes,
+            }
+        };
+    };
+    let view_w = *total_w + BARCODE_QUIET_ZONE * 2;
     rsx! {
         svg {
             role: "img",

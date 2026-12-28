@@ -83,13 +83,14 @@ fn qr_and_barcode_svg_escape_xml_attribute_injection() {
     let fg = "\" onload=\"alert(1)";
     let bg = "'><script>alert(1)</script>";
 
-    let qr_svg = encode_qr_matrix(b"https://adoreka.dev", QrErrorCorrection::Medium).to_svg(fg, bg);
+    let qr_svg =
+        encode_qr_matrix(b"https://adoreka.dev", QrErrorCorrection::Medium).unwrap().to_svg(fg, bg);
     assert!(!qr_svg.contains("onload=\"alert(1)"));
     assert!(!qr_svg.contains("<script>"));
     assert!(qr_svg.contains("&quot;"));
     assert!(qr_svg.contains("&lt;script&gt;"));
 
-    let bar_svg = render_code128_svg("ADOREKA-123", 48, fg, bg);
+    let bar_svg = render_code128_svg("ADOREKA-123", 48, fg, bg).unwrap();
     assert!(!bar_svg.contains("onload=\"alert(1)"));
     assert!(!bar_svg.contains("<script>"));
     assert!(bar_svg.contains("&quot;"));

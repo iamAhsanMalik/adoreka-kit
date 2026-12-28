@@ -1,100 +1,7 @@
-//! Pure-Rust ISO/IEC 18004 QR Code encoder (Byte mode, Versions 1–10, EC L/M/Q/H).
+//! Pure-Rust ISO/IEC 18004 QR Code encoder helpers (Byte mode, Versions 1–40, EC L/M/Q/H).
 
-use super::matrix::QrErrorCorrection;
-
-#[derive(Clone, Copy)]
-pub(super) struct VersionSpec {
-    pub version: usize,
-    ec_per_block: usize,
-    blocks_g1: usize,
-    data_g1: usize,
-    blocks_g2: usize,
-    data_g2: usize,
-}
-
-impl VersionSpec {
-    const fn total_data_codewords(self) -> usize {
-        self.blocks_g1 * self.data_g1 + self.blocks_g2 * self.data_g2
-    }
-}
-
-const fn vs(
-    version: usize,
-    ec_per_block: usize,
-    blocks_g1: usize,
-    data_g1: usize,
-    blocks_g2: usize,
-    data_g2: usize,
-) -> VersionSpec {
-    VersionSpec { version, ec_per_block, blocks_g1, data_g1, blocks_g2, data_g2 }
-}
-
-// ISO/IEC 18004 Table 9: Versions 1..=10 for [Low, Medium, Quartile, High].
-const SPECS: [[VersionSpec; 4]; 10] = [
-    [vs(1, 7, 1, 19, 0, 0), vs(1, 10, 1, 16, 0, 0), vs(1, 13, 1, 13, 0, 0), vs(1, 17, 1, 9, 0, 0)],
-    [
-        vs(2, 10, 1, 34, 0, 0),
-        vs(2, 16, 1, 28, 0, 0),
-        vs(2, 22, 1, 22, 0, 0),
-        vs(2, 28, 1, 16, 0, 0),
-    ],
-    [
-        vs(3, 15, 1, 55, 0, 0),
-        vs(3, 26, 1, 44, 0, 0),
-        vs(3, 18, 2, 17, 0, 0),
-        vs(3, 22, 2, 13, 0, 0),
-    ],
-    [vs(4, 20, 1, 80, 0, 0), vs(4, 18, 2, 32, 0, 0), vs(4, 26, 2, 24, 0, 0), vs(4, 16, 4, 9, 0, 0)],
-    [
-        vs(5, 26, 1, 108, 0, 0),
-        vs(5, 24, 2, 43, 0, 0),
-        vs(5, 18, 2, 15, 2, 16),
-        vs(5, 22, 2, 11, 2, 12),
-    ],
-    [
-        vs(6, 18, 2, 68, 0, 0),
-        vs(6, 16, 4, 27, 0, 0),
-        vs(6, 24, 4, 19, 0, 0),
-        vs(6, 28, 4, 15, 0, 0),
-    ],
-    [
-        vs(7, 20, 2, 78, 0, 0),
-        vs(7, 18, 4, 31, 0, 0),
-        vs(7, 18, 2, 14, 4, 15),
-        vs(7, 26, 4, 13, 1, 14),
-    ],
-    [
-        vs(8, 24, 2, 97, 0, 0),
-        vs(8, 22, 2, 38, 2, 39),
-        vs(8, 22, 4, 18, 2, 19),
-        vs(8, 26, 4, 14, 2, 15),
-    ],
-    [
-        vs(9, 30, 2, 116, 0, 0),
-        vs(9, 22, 3, 36, 2, 37),
-        vs(9, 20, 4, 16, 4, 17),
-        vs(9, 24, 4, 12, 4, 13),
-    ],
-    [
-        vs(10, 18, 2, 68, 2, 69),
-        vs(10, 26, 4, 43, 1, 44),
-        vs(10, 24, 6, 19, 2, 20),
-        vs(10, 28, 6, 15, 2, 16),
-    ],
-];
-
-pub(super) const ALIGN_CENTERS: [&[usize]; 10] = [
-    &[],
-    &[6, 18],
-    &[6, 22],
-    &[6, 26],
-    &[6, 30],
-    &[6, 34],
-    &[6, 22, 38],
-    &[6, 24, 42],
-    &[6, 26, 46],
-    &[6, 28, 50],
-];
+use super::matrix::{QrEncodeError, QrErrorCorrection};
+use super::qr_versions::{SPECS, VersionSpec};
 
 const fn level_index(level: QrErrorCorrection) -> usize {
     match level {
@@ -114,22 +21,21 @@ pub(super) const fn format_ec_bits(level: QrErrorCorrection) -> u32 {
     }
 }
 
-pub(super) fn select_spec(len: usize, level: QrErrorCorrection) -> VersionSpec {
+pub(super) fn select_spec(
+    len: usize,
+    level: QrErrorCorrection,
+) -> Result<VersionSpec, QrEncodeError> {
     let li = level_index(level);
+    let mut max = 0usize;
     for row in &SPECS {
         if let Some(&spec) = row.get(li) {
-            let count_bits = if spec.version <= 9 { 8 } else { 16 };
-            let needed_bytes = (4 + count_bits + len * 8).div_ceil(8);
-            if needed_bytes <= spec.total_data_codewords() {
-                return spec;
+            max = spec.max_byte_capacity();
+            if len <= max {
+                return Ok(spec);
             }
         }
     }
-    SPECS
-        .last()
-        .and_then(|row| row.get(li).or_else(|| row.first()))
-        .copied()
-        .unwrap_or(vs(10, 26, 4, 43, 1, 44))
+    Err(QrEncodeError::PayloadTooLarge { len, max, level })
 }
 
 fn gf_mul(mut a: u8, mut b: u8) -> u8 {
@@ -177,11 +83,17 @@ fn rs_remainder(data: &[u8], ec_len: usize) -> Vec<u8> {
     rem
 }
 
-pub(super) fn encode_data_codewords(data: &[u8], spec: VersionSpec) -> Vec<u8> {
+pub(super) fn encode_data_codewords(
+    data: &[u8],
+    spec: VersionSpec,
+    level: QrErrorCorrection,
+) -> Result<Vec<u8>, QrEncodeError> {
+    let max_payload = spec.max_byte_capacity();
+    if data.len() > max_payload {
+        return Err(QrEncodeError::PayloadTooLarge { len: data.len(), max: max_payload, level });
+    }
     let cap = spec.total_data_codewords();
-    let count_bits = if spec.version <= 9 { 8 } else { 16 };
-    let max_payload = cap.saturating_sub(if count_bits == 8 { 2 } else { 3 });
-    let payload = data.get(..data.len().min(max_payload)).unwrap_or(data);
+    let count_bits = spec.count_bits();
     let mut bits = Vec::with_capacity(cap * 8);
     let push_bits = |out: &mut Vec<bool>, val: usize, count: usize| {
         for i in (0..count).rev() {
@@ -189,8 +101,8 @@ pub(super) fn encode_data_codewords(data: &[u8], spec: VersionSpec) -> Vec<u8> {
         }
     };
     push_bits(&mut bits, 0b0100, 4);
-    push_bits(&mut bits, payload.len(), count_bits);
-    for &b in payload {
+    push_bits(&mut bits, data.len(), count_bits);
+    for &b in data {
         push_bits(&mut bits, usize::from(b), 8);
     }
     let rem_bits = (cap * 8).saturating_sub(bits.len());
@@ -211,7 +123,7 @@ pub(super) fn encode_data_codewords(data: &[u8], spec: VersionSpec) -> Vec<u8> {
         codewords.push(if (pi & 1) == 0 { 0xEC } else { 0x11 });
         pi += 1;
     }
-    codewords
+    Ok(codewords)
 }
 
 pub(super) fn interleave_blocks(data_cw: &[u8], spec: VersionSpec) -> Vec<u8> {

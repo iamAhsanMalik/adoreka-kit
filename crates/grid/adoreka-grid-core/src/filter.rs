@@ -79,7 +79,16 @@ impl CompiledOperand {
         Self { raw: value.clone(), trimmed_text, num, bool_val }
     }
 
+    fn has_nan(&self, cell: &CellValue) -> bool {
+        matches!(cell, CellValue::Number(f) if f.is_nan())
+            || matches!(self.raw, CellValue::Number(t) if t.is_nan())
+            || self.num.is_some_and(f64::is_nan)
+    }
+
     fn matches_eq(&self, cell: &CellValue) -> bool {
+        if self.has_nan(cell) {
+            return false;
+        }
         let Some(target) = self.trimmed_text.as_deref() else {
             return cell == &self.raw;
         };
@@ -93,6 +102,9 @@ impl CompiledOperand {
     }
 
     fn cmp_cell(&self, cell: &CellValue) -> Option<Ordering> {
+        if self.has_nan(cell) || matches!(cell, CellValue::Empty) {
+            return None;
+        }
         let Some(target) = self.trimmed_text.as_deref() else {
             return Some(cell.cmp(&self.raw));
         };

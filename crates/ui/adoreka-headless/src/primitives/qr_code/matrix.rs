@@ -1,6 +1,35 @@
 //! Pure-Rust QR matrix, payload formatters, and barcode bar encoding helpers.
 
+pub use super::code128::BarcodeEncodeError;
 use super::{code128, qr_encode};
+
+/// Error returned when a QR payload cannot be encoded within ISO/IEC 18004 Versions 1–40.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum QrEncodeError {
+    /// Payload byte length exceeds Version 40 byte-mode capacity for `level`.
+    PayloadTooLarge {
+        /// Actual payload length in bytes.
+        len: usize,
+        /// Maximum supported Version 40 capacity in bytes for `level`.
+        max: usize,
+        /// Requested error-correction level.
+        level: QrErrorCorrection,
+    },
+}
+
+impl std::fmt::Display for QrEncodeError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::PayloadTooLarge { len, max, level } => write!(
+                f,
+                "QR payload of {len} bytes exceeds Version 40 capacity of {max} bytes for EC level {}",
+                level.as_str()
+            ),
+        }
+    }
+}
+
+impl std::error::Error for QrEncodeError {}
 
 /// QR error-correction level token.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -267,21 +296,28 @@ impl QrMatrix {
 }
 
 /// Encodes `data` into a standards-compliant ISO/IEC 18004 QR Code matrix.
-pub fn encode_qr_matrix(data: &[u8], level: QrErrorCorrection) -> QrMatrix {
+pub fn encode_qr_matrix(data: &[u8], level: QrErrorCorrection) -> Result<QrMatrix, QrEncodeError> {
     qr_encode::encode_qr(data, level)
 }
 
 /// Encodes `input` into standards-compliant ISO/IEC 15417 Code 128B `(total_width, bars)`.
-pub fn encode_code128_bars(input: &str) -> (usize, Vec<(usize, usize)>) {
+pub fn encode_code128_bars(
+    input: &str,
+) -> Result<(usize, Vec<(usize, usize)>), BarcodeEncodeError> {
     code128::encode_code128_b(input)
 }
 
 /// Renders a scannable SVG Code 128B barcode with 10-module quiet zones.
-pub fn render_code128_svg(input: &str, height: u32, fg_color: &str, bg_color: &str) -> String {
+pub fn render_code128_svg(
+    input: &str,
+    height: u32,
+    fg_color: &str,
+    bg_color: &str,
+) -> Result<String, BarcodeEncodeError> {
     use std::fmt::Write;
+    let (code_w, bars) = encode_code128_bars(input)?;
     let fg = crate::core::sanitize::escape_xml_attr(fg_color);
     let bg = crate::core::sanitize::escape_xml_attr(bg_color);
-    let (code_w, bars) = encode_code128_bars(input);
     let quiet = 10usize;
     let total_w = code_w + quiet * 2;
     let mut svg = format!(
@@ -295,5 +331,5 @@ pub fn render_code128_svg(input: &str, height: u32, fg_color: &str, bg_color: &s
         );
     }
     svg.push_str("</svg>");
-    svg
+    Ok(svg)
 }

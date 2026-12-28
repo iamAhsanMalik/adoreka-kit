@@ -47,13 +47,13 @@ fn pure_helpers_for_list_chat_media_markdown_sound_and_qr() {
     );
     let totp_sample: String = ('A'..='D').collect();
     assert!(QrPayload::totp("Adoreka", "dev", &totp_sample).starts_with("otpauth://totp/"));
-    let mat = encode_qr_matrix(b"hello", QrErrorCorrection::Medium);
+    let mat = encode_qr_matrix(b"hello", QrErrorCorrection::Medium).unwrap();
     assert_eq!(mat.size, 21);
     assert!(mat.get(0, 0));
     assert!(mat.to_svg("#000", "#fff").contains("<svg"));
-    let (w, bars) = encode_code128_bars("12345");
+    let (w, bars) = encode_code128_bars("12345").unwrap();
     assert!(w > 0 && !bars.is_empty());
-    assert!(render_code128_svg("123", 24, "#000", "#fff").contains("<rect"));
+    assert!(render_code128_svg("123", 24, "#000", "#fff").unwrap().contains("<rect"));
 }
 
 #[test]
