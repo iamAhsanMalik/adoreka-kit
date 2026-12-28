@@ -3,7 +3,11 @@
 use dioxus::prelude::keyboard_types::{Key, NamedKey};
 use dioxus::prelude::*;
 
-use crate::core::{aria_bool, data_flag, use_unique_id};
+use crate::core::attributes::use_sync_explicit_id;
+use crate::core::{
+    RovingState, aria_bool, data_flag, merge_attributes, use_escape_layer,
+    use_outside_dismiss_when, use_roving_state, use_unique_id,
+};
 
 /// Profile summary displayed on the [`UserMenu`] trigger and header.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -128,10 +132,29 @@ pub fn UserMenu(
     attributes: Vec<Attribute>,
 ) -> Element {
     let mut open = use_signal(|| default_open);
+    let root_id = use_unique_id();
+    use_sync_explicit_id(root_id, &attributes);
     let menu_id = use_unique_id()();
+    let roving = use_roving_state(0);
+    let has_items = !items.is_empty();
+    let sign_out_idx = items.len();
+    let total_items = sign_out_idx + usize::from(on_sign_out.is_some());
+    roving.sync_items((0..total_items).map(|i| (roving.item_id(i), false)).collect());
+    use_outside_dismiss_when(root_id, open, move || {
+        if open() {
+            open.set(false);
+        }
+    });
+    use_escape_layer(open, move || {
+        if open() {
+            open.set(false);
+        }
+    });
     let initials = profile.resolved_initials();
     let safe_avatar_url =
         profile.avatar_url.as_deref().and_then(crate::core::sanitize::sanitize_resource_url);
+    let rid = root_id.read().clone();
+    let merged = merge_attributes(vec![vec![Attribute::new("id", rid, None, false)], attributes]);
 
     rsx! {
         div {
@@ -143,7 +166,7 @@ pub fn UserMenu(
                     open.set(false);
                 }
             },
-            ..attributes,
+            ..merged,
             button {
                 r#type: "button",
                 aria_haspopup: "menu",
@@ -151,6 +174,21 @@ pub fn UserMenu(
                 aria_controls: menu_id.clone(),
                 "data-slot": "user-menu-trigger",
                 onclick: move |_| open.set(!open()),
+                onkeydown: move |evt| {
+                    if open() {
+                        match evt.key() {
+                            Key::Named(NamedKey::ArrowDown) => {
+                                evt.prevent_default();
+                                roving.focus_first();
+                            }
+                            Key::Named(NamedKey::ArrowUp) => {
+                                evt.prevent_default();
+                                roving.focus_last();
+                            }
+                            _ => {}
+                        }
+                    }
+                },
                 if let Some(url) = safe_avatar_url {
                     img { src: url, alt: "", "data-slot": "user-menu-avatar" }
                 } else {
@@ -160,9 +198,6 @@ pub fn UserMenu(
             }
             if open() {
                 div {
-                    id: menu_id.clone(),
-                    role: "menu",
-                    "aria-label": "User account",
                     "data-slot": "user-menu-popup",
                     div {
                         "data-slot": "user-menu-header",
@@ -172,46 +207,107 @@ pub fn UserMenu(
                             span { "data-slot": "user-menu-header-role", {role} }
                         }
                     }
-                    for item in items {
-                        {
-                            let item_id = item.id.clone();
-                            rsx! {
-                                button {
-                                    key: "{item_id}",
-                                    r#type: "button",
-                                    role: "menuitem",
-                                    "data-slot": "user-menu-item",
-                                    onclick: move |_| {
-                                        open.set(false);
-                                        if let Some(handler) = on_action {
-                                            handler.call(item_id.clone());
-                                        }
-                                    },
-                                    if let Some(icon) = item.icon {
-                                        span { aria_hidden: "true", {icon} }
-                                    }
-                                    span { {item.label} }
-                                    if let Some(badge) = item.badge {
-                                        span { "data-slot": "user-menu-badge", {badge} }
-                                    }
-                                }
-                            }
+                    div {
+                        id: menu_id.clone(),
+                        role: "menu",
+                        aria_orientation: "vertical",
+                        "aria-label": "User account",
+                        style: "display: flex; flex-direction: column;",
+                        for (idx, item) in items.into_iter().enumerate() {
+                            {render_menu_item(idx, item, open, roving, on_action)}
                         }
-                    }
-                    if let Some(handler) = on_sign_out {
-                        button {
-                            r#type: "button",
-                            role: "menuitem",
-                            "data-slot": "user-menu-sign-out",
-                            onclick: move |_| {
-                                open.set(false);
-                                handler.call(());
-                            },
-                            "Sign out"
+                        if let Some(handler) = on_sign_out {
+                            if has_items {
+                                div { role: "separator", aria_orientation: "horizontal" }
+                            }
+                            button {
+                                id: "{roving.item_id(sign_out_idx)}",
+                                r#type: "button",
+                                role: "menuitem",
+                                tabindex: if roving.is_tab_stop(sign_out_idx) { "0" } else { "-1" },
+                                "data-slot": "user-menu-sign-out",
+                                onmounted: move |evt| {
+                                    roving.register_mounted(sign_out_idx, evt.data());
+                                },
+                                onfocus: move |_| roving.set_focused(sign_out_idx),
+                                onkeydown: move |evt| {
+                                    handle_menu_key(&evt, sign_out_idx, roving, open);
+                                },
+                                onclick: move |_| {
+                                    open.set(false);
+                                    handler.call(());
+                                },
+                                "Sign out"
+                            }
                         }
                     }
                 }
             }
         }
+    }
+}
+
+fn render_menu_item(
+    idx: usize,
+    item: UserMenuItem,
+    mut open: Signal<bool>,
+    roving: RovingState,
+    on_action: Option<EventHandler<String>>,
+) -> Element {
+    let item_id = item.id.clone();
+    let dom_id = roving.item_id(idx);
+    let tab_index = if roving.is_tab_stop(idx) { "0" } else { "-1" };
+    rsx! {
+        button {
+            key: "{item_id}",
+            id: "{dom_id}",
+            r#type: "button",
+            role: "menuitem",
+            tabindex: "{tab_index}",
+            "data-slot": "user-menu-item",
+            onmounted: move |evt| roving.register_mounted(idx, evt.data()),
+            onfocus: move |_| roving.set_focused(idx),
+            onkeydown: move |evt| handle_menu_key(&evt, idx, roving, open),
+            onclick: move |_| {
+                open.set(false);
+                if let Some(handler) = on_action {
+                    handler.call(item_id.clone());
+                }
+            },
+            if let Some(icon) = item.icon {
+                span { aria_hidden: "true", {icon} }
+            }
+            span { {item.label} }
+            if let Some(badge) = item.badge {
+                span { "data-slot": "user-menu-badge", {badge} }
+            }
+        }
+    }
+}
+
+fn handle_menu_key(evt: &KeyboardEvent, idx: usize, roving: RovingState, mut open: Signal<bool>) {
+    match evt.key() {
+        Key::Named(NamedKey::ArrowDown) => {
+            evt.prevent_default();
+            roving.focus_move(idx, 1, true);
+        }
+        Key::Named(NamedKey::ArrowUp) => {
+            evt.prevent_default();
+            roving.focus_move(idx, -1, true);
+        }
+        Key::Named(NamedKey::Home) => {
+            evt.prevent_default();
+            roving.focus_first();
+        }
+        Key::Named(NamedKey::End) => {
+            evt.prevent_default();
+            roving.focus_last();
+        }
+        Key::Named(NamedKey::Escape) => {
+            evt.prevent_default();
+            open.set(false);
+        }
+        Key::Named(NamedKey::Tab) => open.set(false),
+        _ => {}
     }
 }

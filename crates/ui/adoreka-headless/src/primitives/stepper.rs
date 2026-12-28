@@ -50,12 +50,12 @@ impl StepState {
 struct StepperCtx {
     active_step: Memo<usize>,
     set_step: Callback<usize>,
-    orientation: StepperOrientation,
+    orientation: Signal<StepperOrientation>,
 }
 
 #[derive(Clone, Copy)]
 struct StepItemCtx {
-    step: usize,
+    step: Signal<usize>,
 }
 
 /// Props for [`Root`].
@@ -84,11 +84,18 @@ pub struct RootProps {
 pub fn Root(props: RootProps) -> Element {
     let (active_step, set_step) =
         use_controlled(props.active_step, props.default_step, props.on_step_change);
-    use_context_provider(|| StepperCtx { active_step, set_step, orientation: props.orientation });
+    let orient_prop = props.orientation;
+    let mut orientation = use_signal(|| orient_prop);
+    use_effect(use_reactive!(|(orient_prop,)| {
+        if *orientation.peek() != orient_prop {
+            orientation.set(orient_prop);
+        }
+    }));
+    use_context_provider(|| StepperCtx { active_step, set_step, orientation });
     rsx! {
         ol {
             "data-slot": "stepper",
-            "data-orientation": props.orientation.as_str(),
+            "data-orientation": orientation.read().as_str(),
             ..props.attributes,
             {props.children}
         }
@@ -111,9 +118,16 @@ pub struct ItemProps {
 #[component]
 pub fn Item(props: ItemProps) -> Element {
     let ctx = use_context::<StepperCtx>();
+    let step_prop = props.step;
+    let mut step = use_signal(|| step_prop);
+    use_effect(use_reactive!(|(step_prop,)| {
+        if *step.peek() != step_prop {
+            step.set(step_prop);
+        }
+    }));
     let active = (ctx.active_step)();
-    let state = step_state(props.step, active);
-    use_context_provider(|| StepItemCtx { step: props.step });
+    let state = step_state(*step.read(), active);
+    use_context_provider(|| StepItemCtx { step });
     rsx! {
         li {
             aria_current: (state == StepState::Active).then_some("step"),
@@ -151,13 +165,13 @@ pub struct TriggerProps {
 pub fn Trigger(props: TriggerProps) -> Element {
     let ctx = use_context::<StepperCtx>();
     let item = use_context::<StepItemCtx>();
-    let state = step_state(item.step, (ctx.active_step)());
+    let state = step_state(*item.step.read(), (ctx.active_step)());
     rsx! {
         button {
             r#type: "button",
             "data-slot": "stepper-trigger",
             "data-state": state.as_str(),
-            onclick: move |_| ctx.set_step.call(item.step),
+            onclick: move |_| ctx.set_step.call(*item.step.peek()),
             ..props.attributes,
             {props.children}
         }
@@ -179,7 +193,7 @@ pub struct IndicatorProps {
 pub fn Indicator(props: IndicatorProps) -> Element {
     let ctx = use_context::<StepperCtx>();
     let item = use_context::<StepItemCtx>();
-    let state = step_state(item.step, (ctx.active_step)());
+    let state = step_state(*item.step.read(), (ctx.active_step)());
     rsx! {
         span {
             "data-slot": "stepper-indicator",
@@ -230,15 +244,16 @@ pub struct SeparatorProps {
     pub attributes: Vec<Attribute>,
 }
 
-/// Decorative connector line between steps (`aria-hidden="true"`).
+/// Decorative connector line between steps (`<li role="presentation" aria-hidden="true">`).
 #[component]
 pub fn Separator(props: SeparatorProps) -> Element {
     let ctx = use_context::<StepperCtx>();
     rsx! {
-        span {
+        li {
+            role: "presentation",
             aria_hidden: "true",
             "data-slot": "stepper-separator",
-            "data-orientation": ctx.orientation.as_str(),
+            "data-orientation": ctx.orientation.read().as_str(),
             ..props.attributes,
         }
     }

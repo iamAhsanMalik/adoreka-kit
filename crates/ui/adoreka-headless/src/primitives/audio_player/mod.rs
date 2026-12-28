@@ -2,9 +2,14 @@
 
 mod components;
 mod context;
+mod controls;
 
 pub use components::{
-    MuteTrigger, NextTrigger, PlayTrigger, PrevTrigger, RepeatTrigger, Root, RootProps, SeekBar,
-    SeekBarProps, ShuffleTrigger, TriggerProps, VolumeSlider, VolumeSliderProps,
+    MuteTrigger, NextTrigger, PlayTrigger, PrevTrigger, RepeatTrigger, Root, RootProps,
+    ShuffleTrigger, TriggerProps,
 };
-pub use context::{AudioPlayerContext, AudioTrack, EqPreset, RepeatMode, use_audio_player};
+pub use context::{
+    AudioPlayerContext, AudioTrack, EqPreset, RepeatMode, next_track_index, prev_track_index,
+    use_audio_player,
+};
+pub use controls::{SeekBar, SeekBarProps, VolumeSlider, VolumeSliderProps};

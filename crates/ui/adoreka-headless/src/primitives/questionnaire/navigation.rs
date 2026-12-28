@@ -1,8 +1,120 @@
-//! Navigation and submission controls for [`super::Root`] questionnaires.
+//! Navigation, header, and progress controls for [`super::Root`] questionnaires.
 
 use dioxus::prelude::*;
 
-use super::QuestionnaireCtx;
+use super::{QuestionnaireCtx, StepCtx};
+
+/// Props for [`Step`].
+#[derive(Props, Clone, PartialEq)]
+pub struct StepProps {
+    /// Zero-based step index.
+    pub index: usize,
+    /// Additional HTML attributes.
+    #[props(extends = GlobalAttributes)]
+    pub attributes: Vec<Attribute>,
+    /// Step body content.
+    pub children: Element,
+}
+
+/// Individual step panel visible only when active.
+#[component]
+pub fn Step(props: StepProps) -> Element {
+    let ctx = use_context::<QuestionnaireCtx>();
+    let idx_prop = props.index;
+    let mut index = use_signal(|| idx_prop);
+    use_effect(use_reactive!(|(idx_prop,)| {
+        if *index.peek() != idx_prop {
+            index.set(idx_prop);
+        }
+    }));
+    use_context_provider(|| StepCtx { index });
+    if (ctx.step)() != idx_prop {
+        return rsx! {};
+    }
+    rsx! { section { "data-slot": "questionnaire-step", ..props.attributes, {props.children} } }
+}
+
+/// Props for [`Header`].
+#[derive(Props, Clone, PartialEq)]
+pub struct HeaderProps {
+    /// Additional HTML attributes.
+    #[props(extends = GlobalAttributes)]
+    pub attributes: Vec<Attribute>,
+    /// Header children.
+    pub children: Element,
+}
+
+/// Questionnaire header slot.
+#[component]
+pub fn Header(props: HeaderProps) -> Element {
+    rsx! { header { "data-slot": "questionnaire-header", ..props.attributes, {props.children} } }
+}
+
+/// Props for [`Title`].
+#[derive(Props, Clone, PartialEq)]
+pub struct TitleProps {
+    /// Additional HTML attributes.
+    #[props(extends = GlobalAttributes)]
+    pub attributes: Vec<Attribute>,
+    /// Heading text.
+    pub children: Element,
+}
+
+/// Questionnaire heading.
+#[component]
+pub fn Title(props: TitleProps) -> Element {
+    rsx! { h2 { "data-slot": "questionnaire-title", ..props.attributes, {props.children} } }
+}
+
+/// Props for [`Description`].
+#[derive(Props, Clone, PartialEq)]
+pub struct DescriptionProps {
+    /// Additional HTML attributes.
+    #[props(extends = GlobalAttributes)]
+    pub attributes: Vec<Attribute>,
+    /// Supporting copy.
+    pub children: Element,
+}
+
+/// Questionnaire description text.
+#[component]
+pub fn Description(props: DescriptionProps) -> Element {
+    rsx! { p { "data-slot": "questionnaire-description", ..props.attributes, {props.children} } }
+}
+
+/// Props for [`Progress`].
+#[derive(Props, Clone, PartialEq)]
+pub struct ProgressProps {
+    /// Accessible label for the step progressbar.
+    #[props(default = "Questionnaire progress".to_string())]
+    pub aria_label: String,
+    /// Additional HTML attributes.
+    #[props(extends = GlobalAttributes)]
+    pub attributes: Vec<Attribute>,
+}
+
+/// Step progress indicator (`role="progressbar"`).
+#[component]
+pub fn Progress(props: ProgressProps) -> Element {
+    let ctx = use_context::<QuestionnaireCtx>();
+    let total = (*ctx.total_steps.read()).max(1);
+    let cur = ((ctx.step)() + 1).min(total);
+    // Precision is exact for realistic step counts.
+    #[allow(clippy::cast_precision_loss)]
+    let pct = (cur as f64 / total as f64) * 100.0;
+    rsx! {
+        div {
+            role: "progressbar",
+            aria_label: "{props.aria_label}",
+            aria_valuemin: "1",
+            aria_valuemax: "{total}",
+            aria_valuenow: "{cur}",
+            "data-slot": "questionnaire-progress",
+            ..props.attributes,
+            div { style: "width: {pct:.1}%;" }
+        }
+    }
+}
 
 /// Props for [`Navigation`].
 #[derive(Props, Clone, PartialEq)]

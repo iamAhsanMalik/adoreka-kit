@@ -29,24 +29,30 @@ impl StatTrend {
 /// Projects numeric series values into an inline SVG `<polyline points="...">` string.
 #[must_use]
 pub fn sparkline_polyline_points(values: &[f64], width: f64, height: f64) -> String {
-    if values.len() < 2 || width <= 0.0 || height <= 0.0 {
+    if !width.is_finite() || !height.is_finite() || width <= 0.0 || height <= 0.0 {
         return String::new();
     }
-    let min_val = values.iter().copied().fold(f64::INFINITY, f64::min);
-    let max_val = values.iter().copied().fold(f64::NEG_INFINITY, f64::max);
-    let span = (max_val - min_val).max(1e-9);
-    let denom = f64::from(u32::try_from(values.len() - 1).unwrap_or(u32::MAX));
+    let finite: Vec<f64> = values.iter().copied().filter(|v| v.is_finite()).collect();
+    if finite.len() < 2 {
+        return String::new();
+    }
+    let min_val = finite.iter().copied().fold(f64::INFINITY, f64::min);
+    let max_val = finite.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+    let raw_span = max_val - min_val;
+    let has_span = raw_span.is_finite() && raw_span > 1e-9;
+    let span = if has_span { raw_span } else { 1.0 };
+    let denom = f64::from(u32::try_from(finite.len().saturating_sub(1)).unwrap_or(u32::MAX));
     let pad = 2.0;
     let usable_h = (height - pad * 2.0).max(1.0);
 
-    values
+    finite
         .iter()
         .enumerate()
-        .map(|(idx, &val)| {
+        .filter_map(|(idx, &val)| {
             let x = (f64::from(u32::try_from(idx).unwrap_or(u32::MAX)) / denom) * width;
-            let norm = (val - min_val) / span;
+            let norm = if has_span { (val - min_val) / span } else { 0.5 };
             let y = height - pad - norm * usable_h;
-            format!("{x:.1},{y:.1}")
+            (x.is_finite() && y.is_finite()).then(|| format!("{x:.1},{y:.1}"))
         })
         .collect::<Vec<_>>()
         .join(" ")

@@ -1,6 +1,9 @@
 //! Accessible chat/assistant message article primitives.
 
+use dioxus::prelude::keyboard_types::{Key, NamedKey};
 use dioxus::prelude::*;
+
+use crate::core::{RovingState, use_roving_state};
 
 /// Author role emitted as `data-role`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -165,13 +168,23 @@ pub struct ActionsProps {
     pub children: Element,
 }
 
-/// Message action toolbar (`role="toolbar"`).
+#[derive(Clone, Copy)]
+struct MessageActionsCtx {
+    roving: RovingState,
+    next_index: CopyValue<usize>,
+}
+
+/// Message action toolbar (`role="toolbar"`) with horizontal roving tabindex.
 #[component]
 pub fn Actions(props: ActionsProps) -> Element {
+    let roving = use_roving_state(0).with_tabbable_when_empty(true);
+    let next_index = use_hook(|| CopyValue::new(0usize));
+    use_context_provider(|| MessageActionsCtx { roving, next_index });
     rsx! {
         div {
             role: "toolbar",
             aria_label: "Message actions",
+            aria_orientation: "horizontal",
             "data-slot": "message-actions",
             ..props.attributes,
             {props.children}
@@ -195,6 +208,15 @@ pub struct ActionProps {
 /// Single action button inside [`Actions`].
 #[component]
 pub fn Action(props: ActionProps) -> Element {
+    if try_use_context::<MessageActionsCtx>().is_some() {
+        return rsx! {
+            ToolbarAction {
+                on_click: props.on_click,
+                attributes: props.attributes,
+                {props.children}
+            }
+        };
+    }
     rsx! {
         button {
             r#type: "button",
@@ -203,5 +225,64 @@ pub fn Action(props: ActionProps) -> Element {
             ..props.attributes,
             {props.children}
         }
+    }
+}
+
+#[component]
+fn ToolbarAction(
+    on_click: Callback<MouseEvent>,
+    attributes: Vec<Attribute>,
+    children: Element,
+) -> Element {
+    let ctx = use_context::<MessageActionsCtx>();
+    let index = use_hook(|| {
+        let mut next = ctx.next_index;
+        let idx = next.try_peek().ok().map_or(0, |g| *g);
+        if let Ok(mut g) = next.try_write() {
+            *g = idx.saturating_add(1);
+        }
+        idx
+    });
+    let action_id = ctx.roving.item_id(index);
+    ctx.roving.register(index, action_id.clone(), false);
+    let tab_index = if ctx.roving.is_tab_stop(index) { "0" } else { "-1" };
+    rsx! {
+        button {
+            id: "{action_id}",
+            r#type: "button",
+            tabindex: "{tab_index}",
+            "data-slot": "message-action",
+            onmounted: move |evt| ctx.roving.register_mounted(index, evt.data()),
+            onfocus: move |_| ctx.roving.set_focused(index),
+            onclick: move |evt| {
+                ctx.roving.set_focused(index);
+                on_click.call(evt);
+            },
+            onkeydown: move |evt: KeyboardEvent| handle_toolbar_key(&evt, index, ctx.roving),
+            ..attributes,
+            {children}
+        }
+    }
+}
+
+fn handle_toolbar_key(evt: &KeyboardEvent, index: usize, roving: RovingState) {
+    match evt.key() {
+        Key::Named(NamedKey::ArrowRight) => {
+            evt.prevent_default();
+            roving.focus_move(index, 1, true);
+        }
+        Key::Named(NamedKey::ArrowLeft) => {
+            evt.prevent_default();
+            roving.focus_move(index, -1, true);
+        }
+        Key::Named(NamedKey::Home) => {
+            evt.prevent_default();
+            roving.focus_first();
+        }
+        Key::Named(NamedKey::End) => {
+            evt.prevent_default();
+            roving.focus_last();
+        }
+        _ => {}
     }
 }

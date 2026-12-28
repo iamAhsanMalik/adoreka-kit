@@ -1,9 +1,15 @@
 //! Headless notification popover primitive with unread counting.
 
+use std::rc::Rc;
+
 use dioxus::prelude::keyboard_types::{Key, NamedKey};
 use dioxus::prelude::*;
 
-use crate::core::{aria_bool, data_flag, use_unique_id};
+use crate::core::attributes::use_sync_explicit_id;
+use crate::core::{
+    RovingState, aria_bool, data_flag, dom, merge_attributes, use_escape_layer,
+    use_outside_dismiss_when, use_roving_state, use_unique_id,
+};
 
 /// Semantic severity kind emitted via `data-kind` on a [`NotificationItem`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -91,6 +97,140 @@ pub fn unread_notification_count(items: &[NotificationItem]) -> usize {
     items.iter().filter(|item| item.unread).count()
 }
 
+fn close_and_restore(
+    mut open: Signal<bool>,
+    trigger_mounted: CopyValue<Option<Rc<MountedData>>>,
+    trigger_id: Signal<String>,
+) {
+    open.set(false);
+    let mounted = trigger_mounted.try_peek().ok().and_then(|g| g.clone());
+    let tid = trigger_id.try_peek().ok().map(|s| s.clone()).unwrap_or_default();
+    dom::focus_mounted(mounted, &tid);
+}
+
+fn handle_notification_keydown(
+    idx: usize,
+    evt: &KeyboardEvent,
+    roving: RovingState,
+    open: Signal<bool>,
+    trigger_mounted: CopyValue<Option<Rc<MountedData>>>,
+    trigger_id: Signal<String>,
+) {
+    match evt.key() {
+        Key::Named(NamedKey::ArrowDown) => {
+            evt.prevent_default();
+            roving.focus_move(idx, 1, true);
+        }
+        Key::Named(NamedKey::ArrowUp) => {
+            evt.prevent_default();
+            roving.focus_move(idx, -1, true);
+        }
+        Key::Named(NamedKey::Home) => {
+            evt.prevent_default();
+            roving.focus_first();
+        }
+        Key::Named(NamedKey::End) => {
+            evt.prevent_default();
+            roving.focus_last();
+        }
+        Key::Named(NamedKey::Escape) => {
+            evt.prevent_default();
+            close_and_restore(open, trigger_mounted, trigger_id);
+        }
+        _ => {}
+    }
+}
+
+#[derive(Clone, Copy)]
+struct PanelHandlers {
+    open: Signal<bool>,
+    roving: RovingState,
+    trigger_mounted: CopyValue<Option<Rc<MountedData>>>,
+    trigger_id: Signal<String>,
+    on_mark_all_read: Option<EventHandler<()>>,
+    on_select: Option<EventHandler<String>>,
+    on_footer_click: Option<EventHandler<()>>,
+}
+
+fn render_panel(
+    panel_id: &str,
+    items: Vec<NotificationItem>,
+    unread: usize,
+    footer_label: Option<String>,
+    h: &PanelHandlers,
+) -> Element {
+    let h = *h;
+    rsx! {
+        div {
+            id: panel_id.to_owned(),
+            role: "dialog",
+            aria_modal: "false",
+            "aria-label": "Notifications",
+            "data-slot": "notification-panel",
+            div {
+                "data-slot": "notification-header",
+                span { "Notifications" }
+                if unread > 0 && let Some(handler) = h.on_mark_all_read {
+                    button {
+                        r#type: "button",
+                        "data-slot": "notification-mark-all",
+                        onclick: move |_| handler.call(()),
+                        "Mark all read"
+                    }
+                }
+            }
+            if items.is_empty() {
+                p { role: "status", "data-slot": "notification-empty", "No notifications." }
+            } else {
+                ul {
+                    "data-slot": "notification-list",
+                    for (idx, item) in items.into_iter().enumerate() {
+                        {
+                            let item_id = item.id.clone();
+                            let dom_id = format!("{panel_id}-item-{idx}");
+                            let tab_index = if h.roving.is_tab_stop(idx) { "0" } else { "-1" };
+                            rsx! {
+                                li {
+                                    key: "{item_id}",
+                                    "data-slot": "notification-item",
+                                    "data-kind": item.kind.as_str(),
+                                    "data-unread": data_flag(item.unread),
+                                    button {
+                                        id: dom_id,
+                                        r#type: "button",
+                                        tabindex: tab_index,
+                                        onmounted: move |evt| h.roving.register_mounted(idx, evt.data()),
+                                        onfocus: move |_| h.roving.set_focused(idx),
+                                        onclick: move |_| if let Some(handler) = h.on_select {
+                                            handler.call(item_id.clone());
+                                        },
+                                        onkeydown: move |evt| handle_notification_keydown(
+                                            idx, &evt, h.roving, h.open, h.trigger_mounted, h.trigger_id,
+                                        ),
+                                        span { "data-slot": "notification-title", {item.title} }
+                                        span { "data-slot": "notification-time", {item.time} }
+                                        if let Some(desc) = item.description {
+                                            span { "data-slot": "notification-description", {desc} }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+                    }
+                }
+            }
+            if let Some(label) = footer_label {
+                button {
+                    r#type: "button",
+                    "data-slot": "notification-footer",
+                    onclick: move |_| if let Some(handler) = h.on_footer_click { handler.call(()); },
+                    {label}
+                }
+            }
+        }
+    }
+}
+
 /// Accessible notification bell trigger and popover panel.
 #[component]
 pub fn NotificationPopover(
@@ -116,13 +256,39 @@ pub fn NotificationPopover(
     attributes: Vec<Attribute>,
 ) -> Element {
     let mut open = use_signal(|| default_open);
+    let root_id = use_unique_id();
+    use_sync_explicit_id(root_id, &attributes);
+    let trigger_id = use_unique_id();
+    let trigger_mounted = use_hook(|| CopyValue::new(None::<Rc<MountedData>>));
     let panel_id = use_unique_id()();
+    let roving = use_roving_state(0);
+    let entries: Vec<(String, bool)> =
+        (0..items.len()).map(|i| (format!("{panel_id}-item-{i}"), false)).collect();
+    roving.sync_items(entries);
+    use_escape_layer(open, move || close_and_restore(open, trigger_mounted, trigger_id));
+    use_outside_dismiss_when(root_id, open, move || open.set(false));
+
     let unread = unread_notification_count(&items);
     let trigger_label = if unread == 0 {
         "Notifications".to_owned()
     } else {
         format!("{unread} unread notifications")
     };
+    let merged = merge_attributes(vec![
+        vec![Attribute::new("id", root_id.read().clone(), None, false)],
+        attributes,
+    ]);
+    let handlers = PanelHandlers {
+        open,
+        roving,
+        trigger_mounted,
+        trigger_id,
+        on_mark_all_read,
+        on_select,
+        on_footer_click,
+    };
+
+    let controls_id = open().then_some(panel_id.clone());
 
     rsx! {
         div {
@@ -131,84 +297,31 @@ pub fn NotificationPopover(
             onkeydown: move |evt| {
                 if evt.key() == Key::Named(NamedKey::Escape) && open() {
                     evt.prevent_default();
-                    open.set(false);
+                    close_and_restore(open, trigger_mounted, trigger_id);
                 }
             },
-            ..attributes,
+            ..merged,
             button {
+                id: trigger_id.read().clone(),
                 r#type: "button",
                 "aria-label": trigger_label,
                 aria_haspopup: "dialog",
                 aria_expanded: aria_bool(open()),
-                aria_controls: panel_id.clone(),
+                aria_controls: controls_id,
                 "data-slot": "notification-trigger",
+                onmounted: move |evt| { let mut tm = trigger_mounted; tm.set(Some(evt.data())); },
                 onclick: move |_| open.set(!open()),
+                onkeydown: move |evt: KeyboardEvent| {
+                    if evt.key() == Key::Named(NamedKey::ArrowDown) && !open() {
+                        evt.prevent_default();
+                        open.set(true);
+                        roving.focus_first();
+                    }
+                },
                 span { "data-slot": "notification-badge", "{unread}" }
             }
             if open() {
-                div {
-                    id: panel_id.clone(),
-                    role: "region",
-                    "aria-label": "Notifications",
-                    "data-slot": "notification-panel",
-                    div {
-                        "data-slot": "notification-header",
-                        span { "Notifications" }
-                        if unread > 0 && let Some(handler) = on_mark_all_read {
-                            button {
-                                r#type: "button",
-                                "data-slot": "notification-mark-all",
-                                onclick: move |_| handler.call(()),
-                                "Mark all read"
-                            }
-                        }
-                    }
-                    if items.is_empty() {
-                        p { role: "status", "data-slot": "notification-empty", "No notifications." }
-                    } else {
-                        ul {
-                            "data-slot": "notification-list",
-                            for item in items {
-                                {
-                                    let item_id = item.id.clone();
-                                    rsx! {
-                                        li {
-                                            key: "{item_id}",
-                                            "data-slot": "notification-item",
-                                            "data-kind": item.kind.as_str(),
-                                            "data-unread": data_flag(item.unread),
-                                            button {
-                                                r#type: "button",
-                                                onclick: move |_| {
-                                                    if let Some(handler) = on_select {
-                                                        handler.call(item_id.clone());
-                                                    }
-                                                },
-                                                span { "data-slot": "notification-title", {item.title} }
-                                                span { "data-slot": "notification-time", {item.time} }
-                                                if let Some(desc) = item.description {
-                                                    span { "data-slot": "notification-description", {desc} }
-                                                }
-                                            }
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    if let Some(label) = footer_label {
-                        button {
-                            r#type: "button",
-                            "data-slot": "notification-footer",
-                            onclick: move |_| {
-                                if let Some(handler) = on_footer_click {
-                                    handler.call(());
-                                }
-                            },
-                            {label}
-                        }
-                    }
-                }
+                {render_panel(&panel_id, items, unread, footer_label, &handlers)}
             }
         }
     }

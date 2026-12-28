@@ -1,59 +1,214 @@
-//! Platform-gated `<video>` DOM synchronization and metric reader helpers.
+//! Platform-gated `<video>` DOM synchronization, fullscreen, picture-in-picture, captions, and
+//! metric helpers.
 
 #[cfg(target_arch = "wasm32")]
-pub(super) fn sync_video_element(
-    id: &str,
-    playing: bool,
-    muted: bool,
-    volume: f32,
-    rate: f64,
-    fullscreen: bool,
-    current_time: f64,
-) {
-    use wasm_bindgen::JsCast;
-    if let Some(doc) = web_sys::window().and_then(|w| w.document())
-        && let Some(el) = doc.get_element_by_id(id)
-        && let Ok(video) = el.dyn_into::<web_sys::HtmlVideoElement>()
-    {
-        video.set_muted(muted);
-        video.set_volume(f64::from(volume.clamp(0.0, 1.0)));
-        video.set_playback_rate(rate.clamp(0.25, 4.0));
-        if current_time.is_finite() && (video.current_time() - current_time).abs() > 0.5 {
+mod web {
+    use wasm_bindgen::closure::Closure;
+    use wasm_bindgen::{JsCast, JsValue};
+
+    pub(crate) struct FullscreenListenerGuard {
+        target: web_sys::EventTarget,
+        closure: Option<Closure<dyn FnMut(web_sys::Event)>>,
+    }
+
+    impl Drop for FullscreenListenerGuard {
+        fn drop(&mut self) {
+            if let Some(closure) = self.closure.take() {
+                let _ = self.target.remove_event_listener_with_callback(
+                    "fullscreenchange",
+                    closure.as_ref().unchecked_ref(),
+                );
+            }
+        }
+    }
+
+    fn document() -> Option<web_sys::Document> {
+        web_sys::window()?.document()
+    }
+
+    fn video_by_id(id: &str) -> Option<web_sys::HtmlVideoElement> {
+        document()?.get_element_by_id(id)?.dyn_into().ok()
+    }
+
+    fn ignore_promise_rejection(val: JsValue) {
+        thread_local! {
+            static NOOP_CATCH: Closure<dyn FnMut(JsValue)> = Closure::new(|_| {});
+        }
+        if let Ok(promise) = val.dyn_into::<js_sys::Promise>() {
+            NOOP_CATCH.with(|cb| {
+                let _ = promise.catch(cb);
+            });
+        }
+    }
+
+    fn call_no_arg_method(target: &JsValue, name: &str) {
+        if let Ok(prop) = js_sys::Reflect::get(target, &JsValue::from_str(name))
+            && let Ok(func) = prop.dyn_into::<js_sys::Function>()
+            && let Ok(res) = func.call0(target)
+        {
+            ignore_promise_rejection(res);
+        }
+    }
+
+    fn matches_doc_element(doc: &web_sys::Document, prop: &str, video: &JsValue) -> bool {
+        js_sys::Reflect::get(doc, &JsValue::from_str(prop))
+            .is_ok_and(|el| !el.is_null() && !el.is_undefined() && el == *video)
+    }
+
+    pub(super) fn is_element_fullscreen(id: &str) -> bool {
+        let Some(doc) = document() else {
+            return false;
+        };
+        let Some(video) = video_by_id(id) else {
+            return false;
+        };
+        matches_doc_element(&doc, "fullscreenElement", &JsValue::from(&video))
+    }
+
+    pub(crate) fn add_fullscreen_change_listener(
+        id: String,
+        mut on_change: impl FnMut(bool) + 'static,
+    ) -> Option<FullscreenListenerGuard> {
+        let target: web_sys::EventTarget = document()?.into();
+        let closure = Closure::<dyn FnMut(web_sys::Event)>::new(move |_| {
+            on_change(is_element_fullscreen(&id));
+        });
+        target
+            .add_event_listener_with_callback("fullscreenchange", closure.as_ref().unchecked_ref())
+            .ok()?;
+        Some(FullscreenListenerGuard { target, closure: Some(closure) })
+    }
+
+    pub(crate) fn sync_video_playback(
+        id: &str,
+        playing: bool,
+        muted: bool,
+        volume: f32,
+        rate: f64,
+    ) {
+        if let Some(video) = video_by_id(id) {
+            video.set_muted(muted);
+            video.set_volume(f64::from(volume.clamp(0.0, 1.0)));
+            video.set_playback_rate(rate.clamp(0.25, 4.0));
+            if playing && video.paused() {
+                let _ = video.play();
+            } else if !playing && !video.paused() {
+                let _ = video.pause();
+            }
+        }
+    }
+
+    pub(crate) fn seek_video_element(id: &str, current_time: f64) {
+        if current_time.is_finite()
+            && let Some(video) = video_by_id(id)
+            && (video.current_time() - current_time).abs() > 0.5
+        {
             video.set_current_time(current_time.max(0.0));
         }
-        if playing && video.paused() {
-            let _ = video.play();
-        } else if !playing && !video.paused() {
-            let _ = video.pause();
+    }
+
+    pub(crate) fn sync_fullscreen(id: &str, fullscreen: bool) {
+        let (Some(doc), Some(video)) = (document(), video_by_id(id)) else {
+            return;
+        };
+        let video_val = JsValue::from(&video);
+        let is_this_fs = matches_doc_element(&doc, "fullscreenElement", &video_val);
+        if fullscreen && !is_this_fs {
+            call_no_arg_method(&video_val, "requestFullscreen");
+        } else if !fullscreen && is_this_fs {
+            call_no_arg_method(&JsValue::from(&doc), "exitFullscreen");
         }
-        if fullscreen {
-            let _ = video.request_fullscreen();
+    }
+
+    pub(crate) fn sync_pip(id: &str, pip: bool) {
+        let (Some(doc), Some(video)) = (document(), video_by_id(id)) else {
+            return;
+        };
+        let video_val = JsValue::from(&video);
+        let is_this_pip = matches_doc_element(&doc, "pictureInPictureElement", &video_val);
+        if pip && !is_this_pip {
+            call_no_arg_method(&video_val, "requestPictureInPicture");
+        } else if !pip && is_this_pip {
+            call_no_arg_method(&JsValue::from(&doc), "exitPictureInPicture");
         }
+    }
+
+    pub(crate) fn sync_subtitles(id: &str, enabled: bool) {
+        let Some(video) = video_by_id(id) else {
+            return;
+        };
+        let Ok(tracks) = js_sys::Reflect::get(&video, &JsValue::from_str("textTracks")) else {
+            return;
+        };
+        let len = js_sys::Reflect::get(&tracks, &JsValue::from_str("length"))
+            .ok()
+            .and_then(|v| v.as_f64())
+            .filter(|v| v.is_finite() && *v >= 0.0)
+            .map_or(0u32, |v| {
+                // v is checked finite and non-negative above; min clamps into u32 range.
+                #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss)]
+                {
+                    v.min(f64::from(u32::MAX)) as u32
+                }
+            });
+        let mode_key = JsValue::from_str("mode");
+        for idx in 0..len {
+            if let Ok(track) = js_sys::Reflect::get_u32(&tracks, idx) {
+                let mode = if enabled && idx == 0 { "showing" } else { "disabled" };
+                let _ = js_sys::Reflect::set(&track, &mode_key, &JsValue::from_str(mode));
+            }
+        }
+    }
+
+    pub(crate) fn read_video_metrics(id: &str) -> Option<(f64, f64)> {
+        let video = video_by_id(id)?;
+        Some((video.current_time(), video.duration()))
     }
 }
 
+#[cfg(target_arch = "wasm32")]
+pub(super) use web::{
+    FullscreenListenerGuard, add_fullscreen_change_listener, read_video_metrics,
+    seek_video_element, sync_fullscreen, sync_pip, sync_subtitles, sync_video_playback,
+};
+
 #[cfg(not(target_arch = "wasm32"))]
-pub(super) fn sync_video_element(
+pub(super) struct FullscreenListenerGuard;
+
+#[cfg(not(target_arch = "wasm32"))]
+impl Drop for FullscreenListenerGuard {
+    fn drop(&mut self) {}
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(super) fn add_fullscreen_change_listener(
+    _id: String,
+    _on_change: impl FnMut(bool) + 'static,
+) -> Option<FullscreenListenerGuard> {
+    None
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(super) fn sync_video_playback(
     _id: &str,
     _playing: bool,
     _muted: bool,
     _volume: f32,
     _rate: f64,
-    _fullscreen: bool,
-    _current_time: f64,
 ) {
 }
 
-#[cfg(target_arch = "wasm32")]
-pub(super) fn read_video_metrics(id: &str) -> Option<(f64, f64)> {
-    use wasm_bindgen::JsCast;
-    let video = web_sys::window()?
-        .document()?
-        .get_element_by_id(id)?
-        .dyn_into::<web_sys::HtmlVideoElement>()
-        .ok()?;
-    Some((video.current_time(), video.duration()))
-}
+#[cfg(not(target_arch = "wasm32"))]
+pub(super) fn seek_video_element(_id: &str, _current_time: f64) {}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(super) fn sync_fullscreen(_id: &str, _fullscreen: bool) {}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(super) fn sync_pip(_id: &str, _pip: bool) {}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(super) fn sync_subtitles(_id: &str, _enabled: bool) {}
 
 #[cfg(not(target_arch = "wasm32"))]
 pub(super) fn read_video_metrics(_id: &str) -> Option<(f64, f64)> {

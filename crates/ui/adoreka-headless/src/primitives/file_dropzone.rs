@@ -76,6 +76,44 @@ impl DropzoneFile {
     }
 }
 
+fn matches_accept(file_name: &str, content_type: Option<&str>, accept: &str) -> bool {
+    let tokens: Vec<String> = accept
+        .split(',')
+        .map(|s| s.trim().to_ascii_lowercase())
+        .filter(|s| !s.is_empty())
+        .collect();
+    if tokens.is_empty() {
+        return true;
+    }
+    let name_lower = file_name.to_ascii_lowercase();
+    let mime_lower =
+        content_type.map(|ct| ct.split(';').next().unwrap_or("").trim().to_ascii_lowercase());
+    tokens.iter().any(|tok| {
+        if tok.starts_with('.') {
+            name_lower.ends_with(tok.as_str())
+        } else if let Some(prefix) = tok.strip_suffix('*') {
+            mime_lower.as_deref().is_some_and(|ct| ct.starts_with(prefix))
+        } else {
+            mime_lower.as_deref() == Some(tok.as_str())
+        }
+    })
+}
+
+fn filter_selected_names(files: &[FileData], accept: Option<&str>, multiple: bool) -> Vec<String> {
+    let mut names: Vec<String> = files
+        .iter()
+        .filter(|f| match accept {
+            Some(spec) => matches_accept(&f.name(), f.content_type().as_deref(), spec),
+            None => true,
+        })
+        .map(FileData::name)
+        .collect();
+    if !multiple {
+        names.truncate(1);
+    }
+    names
+}
+
 /// Accessible drag-and-drop file picker backed by a native `<label>` and `<input type="file">`.
 #[component]
 pub fn FileDropzone(
@@ -110,33 +148,43 @@ pub fn FileDropzone(
     #[props(extends = GlobalAttributes)]
     attributes: Vec<Attribute>,
 ) -> Element {
-    let mut dragging = use_signal(|| false);
+    let mut drag_depth = use_signal(|| 0usize);
     let generated_id = use_unique_id()();
     let input_id = id.unwrap_or(generated_id);
+    let accept_drop = accept.clone();
+    let accept_change = accept.clone();
 
     rsx! {
         div {
             "data-slot": "file-dropzone",
-            "data-dragging": data_flag(dragging() && !disabled),
+            "data-dragging": data_flag(drag_depth() > 0 && !disabled),
             "data-disabled": data_flag(disabled),
             ..attributes,
             label {
                 r#for: input_id.clone(),
                 "data-slot": "file-dropzone-target",
-                ondragover: move |evt| {
+                ondragenter: move |evt| {
                     evt.prevent_default();
                     if !disabled {
-                        dragging.set(true);
+                        drag_depth.set(drag_depth().saturating_add(1));
                     }
                 },
-                ondragleave: move |_| dragging.set(false),
+                ondragover: move |evt| {
+                    evt.prevent_default();
+                    if !disabled && drag_depth() == 0 {
+                        drag_depth.set(1);
+                    }
+                },
+                ondragleave: move |_| {
+                    drag_depth.set(drag_depth().saturating_sub(1));
+                },
                 ondrop: move |evt| {
                     evt.prevent_default();
-                    dragging.set(false);
+                    drag_depth.set(0);
                     if disabled {
                         return;
                     }
-                    let names: Vec<String> = evt.files().iter().map(FileData::name).collect();
+                    let names = filter_selected_names(&evt.files(), accept_drop.as_deref(), multiple);
                     if !names.is_empty() && let Some(handler) = on_files_selected {
                         handler.call(names);
                     }
@@ -152,7 +200,8 @@ pub fn FileDropzone(
                         if disabled {
                             return;
                         }
-                        let names: Vec<String> = evt.files().iter().map(FileData::name).collect();
+                        let names =
+                            filter_selected_names(&evt.files(), accept_change.as_deref(), multiple);
                         if !names.is_empty() && let Some(handler) = on_files_selected {
                             handler.call(names);
                         }
@@ -198,5 +247,24 @@ fn render_file_list(
                 }
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::matches_accept;
+
+    #[test]
+    fn matches_accept_handles_extensions_wildcards_and_exact_mimes() {
+        assert!(matches_accept("photo.PNG", None, ".png,.jpg"));
+        assert!(!matches_accept("doc.pdf", Some("application/pdf"), ".png,.jpg"));
+        assert!(matches_accept("pic.webp", Some("image/webp"), "image/*"));
+        assert!(!matches_accept("song.mp3", Some("audio/mpeg"), "image/*"));
+        assert!(matches_accept(
+            "spec.pdf",
+            Some("application/pdf; charset=binary"),
+            "application/pdf"
+        ));
+        assert!(matches_accept("any.bin", None, "  ,  "));
     }
 }

@@ -2,7 +2,7 @@
 
 use dioxus::prelude::*;
 
-use crate::core::{aria_bool, merge_attributes, use_unique_id};
+use crate::core::{aria_bool, dom, merge_attributes, use_unique_id};
 
 /// Returns `true` when scroll position is within `threshold` pixels of the bottom edge.
 pub fn is_at_bottom(
@@ -38,11 +38,15 @@ fn scroll_element_to_bottom(id: &str) {
 #[cfg(not(target_arch = "wasm32"))]
 fn scroll_element_to_bottom(_id: &str) {}
 
+fn sanitize_threshold(value: f64) -> f64 {
+    if value.is_finite() { value.max(0.0) } else { 24.0 }
+}
+
 #[derive(Clone, Copy)]
 struct ScrollerCtx {
     at_bottom: Signal<bool>,
     viewport_id: Signal<String>,
-    threshold: f64,
+    threshold: Signal<f64>,
 }
 
 /// Props for [`Root`].
@@ -66,7 +70,13 @@ pub struct RootProps {
 pub fn Root(props: RootProps) -> Element {
     let at_bottom = use_signal(|| props.default_at_bottom);
     let viewport_id = use_unique_id();
-    let threshold = if props.threshold.is_finite() { props.threshold.max(0.0) } else { 24.0 };
+    let threshold_prop = sanitize_threshold(props.threshold);
+    let mut threshold = use_signal(|| threshold_prop);
+    use_effect(use_reactive!(|(threshold_prop,)| {
+        if (*threshold.peek() - threshold_prop).abs() > f64::EPSILON {
+            threshold.set(threshold_prop);
+        }
+    }));
     use_context_provider(|| ScrollerCtx { at_bottom, viewport_id, threshold });
     rsx! {
         div {
@@ -104,7 +114,8 @@ pub fn Viewport(props: ViewportProps) -> Element {
             onscroll: move |_| {
                 let id = ctx.viewport_id.peek().clone();
                 if let Some((top, client_h, scroll_h)) = read_scroll_metrics(&id) {
-                    let bottom = is_at_bottom(top, client_h, scroll_h, ctx.threshold);
+                    let threshold = *ctx.threshold.peek();
+                    let bottom = is_at_bottom(top, client_h, scroll_h, threshold);
                     if *ctx.at_bottom.peek() != bottom {
                         ctx.at_bottom.set(bottom);
                     }
@@ -129,9 +140,31 @@ pub struct ListProps {
     pub children: Element,
 }
 
-/// Live-updating message log (`role="log"`, `aria-live="polite"`).
+/// Live-updating message log (`role="log"`, `aria-live="polite"`) that auto-scrolls when pinned.
 #[component]
 pub fn List(props: ListProps) -> Element {
+    let ctx = use_context::<ScrollerCtx>();
+    let mut pending_scroll = use_hook(|| CopyValue::new(None::<dom::TimeoutGuard>));
+    use_effect(move || {
+        let bottom = *ctx.at_bottom.read();
+        let id = ctx.viewport_id.read().clone();
+        if bottom {
+            scroll_element_to_bottom(&id);
+        }
+    });
+    if ctx.at_bottom.try_peek().is_ok_and(|pinned| *pinned) {
+        let id = ctx.viewport_id.try_peek().map_or_else(|_| String::new(), |v| v.clone());
+        if !id.is_empty()
+            && let Some(guard) = dom::schedule_timeout(0, move || {
+                if ctx.at_bottom.try_peek().is_ok_and(|pinned| *pinned) {
+                    scroll_element_to_bottom(&id);
+                }
+            })
+            && let Ok(mut slot) = pending_scroll.try_write()
+        {
+            *slot = Some(guard);
+        }
+    }
     rsx! {
         div {
             role: "log",
@@ -167,19 +200,26 @@ pub struct JumpToBottomProps {
 pub fn JumpToBottom(props: JumpToBottomProps) -> Element {
     let mut ctx = use_context::<ScrollerCtx>();
     let show = !*ctx.at_bottom.read();
+    let base_attrs = vec![Attribute::new("tabindex", if show { "0" } else { "-1" }, None, false)];
+    let merged = merge_attributes(vec![base_attrs, props.attributes]);
     rsx! {
         button {
             r#type: "button",
             aria_label: "{props.aria_label}",
+            aria_hidden: (!show).then_some("true"),
+            disabled: !show,
             "data-slot": "message-scroller-jump",
             "data-visible": aria_bool(show),
             onclick: move |_| {
+                if !show {
+                    return;
+                }
                 let id = ctx.viewport_id.peek().clone();
                 scroll_element_to_bottom(&id);
                 ctx.at_bottom.set(true);
                 props.on_jump.call(());
             },
-            ..props.attributes,
+            ..merged,
             {props.children}
         }
     }

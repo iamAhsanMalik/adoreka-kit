@@ -3,7 +3,11 @@
 use dioxus::prelude::keyboard_types::{Key, NamedKey};
 use dioxus::prelude::*;
 
-use crate::core::{aria_bool, data_flag, use_unique_id};
+use crate::core::attributes::use_sync_explicit_id;
+use crate::core::{
+    RovingState, aria_bool, data_flag, merge_attributes, use_escape_layer,
+    use_outside_dismiss_when, use_roving_state, use_unique_id,
+};
 
 /// Single workspace, tenant, or site entry inside [`ScopeSwitcher`].
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -105,7 +109,21 @@ pub struct ScopeSwitcherProps {
 pub fn ScopeSwitcher(props: ScopeSwitcherProps) -> Element {
     let mut open = use_signal(|| props.default_open);
     let mut query = use_signal(String::new);
+    let root_id = use_unique_id();
+    use_sync_explicit_id(root_id, &props.attributes);
     let listbox_id = use_unique_id()();
+    let roving = use_roving_state(0);
+
+    use_outside_dismiss_when(root_id, open, move || {
+        if open() {
+            open.set(false);
+        }
+    });
+    use_escape_layer(open, move || {
+        if open() {
+            open.set(false);
+        }
+    });
 
     let active_label = props
         .options
@@ -113,6 +131,11 @@ pub fn ScopeSwitcher(props: ScopeSwitcherProps) -> Element {
         .find(|opt| opt.id == props.active_id)
         .map_or_else(|| props.active_id.clone(), |opt| opt.label.clone());
     let filtered = filter_scopes(&props.options, &query());
+    roving
+        .sync_items(filtered.iter().enumerate().map(|(i, _)| (roving.item_id(i), false)).collect());
+    let rid = root_id.read().clone();
+    let merged =
+        merge_attributes(vec![vec![Attribute::new("id", rid, None, false)], props.attributes]);
 
     rsx! {
         div {
@@ -124,7 +147,7 @@ pub fn ScopeSwitcher(props: ScopeSwitcherProps) -> Element {
                     open.set(false);
                 }
             },
-            ..props.attributes,
+            ..merged,
             button {
                 r#type: "button",
                 "data-slot": "scope-switcher-trigger",
@@ -132,6 +155,21 @@ pub fn ScopeSwitcher(props: ScopeSwitcherProps) -> Element {
                 aria_expanded: aria_bool(open()),
                 aria_controls: listbox_id.clone(),
                 onclick: move |_| open.set(!open()),
+                onkeydown: move |evt| {
+                    if open() {
+                        match evt.key() {
+                            Key::Named(NamedKey::ArrowDown) => {
+                                evt.prevent_default();
+                                roving.focus_first();
+                            }
+                            Key::Named(NamedKey::ArrowUp) => {
+                                evt.prevent_default();
+                                roving.focus_last();
+                            }
+                            _ => {}
+                        }
+                    }
+                },
                 {active_label}
             }
             if open() {
@@ -144,46 +182,109 @@ pub fn ScopeSwitcher(props: ScopeSwitcherProps) -> Element {
                         "aria-label": props.group_label.clone(),
                         "data-slot": "scope-switcher-search",
                         oninput: move |evt| query.set(evt.value()),
+                        onkeydown: move |evt| match evt.key() {
+                            Key::Named(NamedKey::ArrowDown) => {
+                                evt.prevent_default();
+                                roving.focus_first();
+                            }
+                            Key::Named(NamedKey::ArrowUp) => {
+                                evt.prevent_default();
+                                roving.focus_last();
+                            }
+                            Key::Named(NamedKey::Escape) => {
+                                evt.prevent_default();
+                                open.set(false);
+                            }
+                            _ => {}
+                        },
                     }
                     div {
                         id: listbox_id.clone(),
                         role: "listbox",
                         "aria-label": props.group_label,
                         "data-slot": "scope-switcher-list",
-                        for opt in filtered {
-                            {
-                                let selected = opt.id == props.active_id;
-                                let opt_id = opt.id.clone();
-                                rsx! {
-                                    button {
-                                        key: "{opt_id}",
-                                        r#type: "button",
-                                        role: "option",
-                                        aria_selected: aria_bool(selected),
-                                        "data-slot": "scope-switcher-option",
-                                        onclick: move |_| {
-                                            open.set(false);
-                                            query.set(String::new());
-                                            if let Some(handler) = props.on_select {
-                                                handler.call(opt_id.clone());
-                                            }
-                                        },
-                                        span { "data-slot": "scope-switcher-label", {opt.label} }
-                                        if let Some(domain) = opt.domain {
-                                            span { "data-slot": "scope-switcher-domain", {domain} }
-                                        }
-                                        if let Some(meta) = opt.meta {
-                                            span { "data-slot": "scope-switcher-meta", {meta} }
-                                        }
-                                    }
-                                }
-                            }
+                        for (idx, opt) in filtered.into_iter().enumerate() {
+                            {render_scope_option(idx, opt, &props.active_id, open, query, roving, props.on_select)}
                         }
                     }
                     {render_scope_actions(open, props.create_label, props.on_create, props.secondary_label, props.on_secondary, props.manage_label, props.on_manage)}
                 }
             }
         }
+    }
+}
+
+fn render_scope_option(
+    idx: usize,
+    opt: ScopeOption,
+    active_id: &str,
+    mut open: Signal<bool>,
+    mut query: Signal<String>,
+    roving: RovingState,
+    on_select: Option<EventHandler<String>>,
+) -> Element {
+    let selected = opt.id == active_id;
+    let opt_id = opt.id.clone();
+    let dom_id = roving.item_id(idx);
+    let tab_index = if roving.is_tab_stop(idx) { "0" } else { "-1" };
+    rsx! {
+        button {
+            key: "{opt_id}",
+            id: "{dom_id}",
+            r#type: "button",
+            role: "option",
+            aria_selected: aria_bool(selected),
+            tabindex: "{tab_index}",
+            "data-slot": "scope-switcher-option",
+            onmounted: move |evt| roving.register_mounted(idx, evt.data()),
+            onfocus: move |_| roving.set_focused(idx),
+            onkeydown: move |evt| handle_listbox_key(&evt, idx, roving, open),
+            onclick: move |_| {
+                open.set(false);
+                query.set(String::new());
+                if let Some(handler) = on_select {
+                    handler.call(opt_id.clone());
+                }
+            },
+            span { "data-slot": "scope-switcher-label", {opt.label} }
+            if let Some(domain) = opt.domain {
+                span { "data-slot": "scope-switcher-domain", {domain} }
+            }
+            if let Some(meta) = opt.meta {
+                span { "data-slot": "scope-switcher-meta", {meta} }
+            }
+        }
+    }
+}
+
+fn handle_listbox_key(
+    evt: &KeyboardEvent,
+    idx: usize,
+    roving: RovingState,
+    mut open: Signal<bool>,
+) {
+    match evt.key() {
+        Key::Named(NamedKey::ArrowDown) => {
+            evt.prevent_default();
+            roving.focus_move(idx, 1, true);
+        }
+        Key::Named(NamedKey::ArrowUp) => {
+            evt.prevent_default();
+            roving.focus_move(idx, -1, true);
+        }
+        Key::Named(NamedKey::Home) => {
+            evt.prevent_default();
+            roving.focus_first();
+        }
+        Key::Named(NamedKey::End) => {
+            evt.prevent_default();
+            roving.focus_last();
+        }
+        Key::Named(NamedKey::Escape) => {
+            evt.prevent_default();
+            open.set(false);
+        }
+        _ => {}
     }
 }
 

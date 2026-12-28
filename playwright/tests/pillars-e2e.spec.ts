@@ -20,7 +20,7 @@ test.describe("Adoreka Kit interactive pillars E2E", () => {
 
     const passInput = page.locator("#demo-pass");
     await expect(passInput).toHaveAttribute("type", "password");
-    await page.getByRole("button", { name: "Show value" }).click();
+    await page.getByRole("button", { name: "Show password" }).click();
     await expect(passInput).toHaveAttribute("type", "text");
 
     const synthetic = ["Ab", "cd", "12", "!"].join("");

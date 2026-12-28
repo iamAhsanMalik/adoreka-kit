@@ -2,7 +2,7 @@
 
 use dioxus::prelude::*;
 
-use crate::core::data_flag;
+use crate::core::{data_flag, merge_attributes};
 
 /// Semantic empty-state container announcing missing or filtered-out content.
 #[component]
@@ -25,12 +25,13 @@ pub fn EmptyState(
     #[props(extends = GlobalAttributes)]
     attributes: Vec<Attribute>,
 ) -> Element {
+    let merged =
+        merge_attributes(vec![vec![Attribute::new("role", "status", None, false)], attributes]);
     rsx! {
         div {
-            role: "status",
             "data-slot": "empty-state",
             "data-compact": data_flag(compact),
-            ..attributes,
+            ..merged,
             if let Some(icon_node) = icon {
                 div { "data-slot": "empty-state-icon", aria_hidden: "true", {icon_node} }
             }

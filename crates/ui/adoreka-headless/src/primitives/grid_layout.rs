@@ -36,7 +36,7 @@ impl GridItemRect {
 pub fn clamp_item_rect(rect: &GridItemRect, columns: usize) -> GridItemRect {
     let cols = columns.max(1);
     let col_span = rect.col_span.clamp(1, cols);
-    let col = rect.col.min(cols - col_span);
+    let col = rect.col.min(cols.saturating_sub(col_span));
     GridItemRect { col, row: rect.row, col_span, row_span: rect.row_span.max(1) }
 }
 
@@ -63,8 +63,8 @@ struct GridCtx {
 
 #[derive(Clone, Copy)]
 struct GridItemCtx {
-    rect: Signal<GridItemRect>,
-    on_rect_change: Callback<GridItemRect>,
+    rect: Memo<GridItemRect>,
+    set_rect: Callback<GridItemRect>,
 }
 
 /// Props for [`Root`].
@@ -112,6 +112,8 @@ pub fn Root(props: RootProps) -> Element {
 pub struct ItemProps {
     /// Grid placement and span.
     pub rect: GridItemRect,
+    /// Optional controlled grid placement overriding `rect`.
+    pub controlled_rect: ReadSignal<Option<GridItemRect>>,
     /// Optional callback fired when [`Handle`] or [`ResizeHandle`] updates the item rectangle.
     #[props(default)]
     pub on_rect_change: Callback<GridItemRect>,
@@ -126,20 +128,33 @@ pub struct ItemProps {
 #[component]
 pub fn Item(props: ItemProps) -> Element {
     let rect_prop = props.rect;
-    let mut rect = use_signal(|| rect_prop);
+    let on_change_prop = props.on_rect_change;
+    let mut internal_rect = use_signal(|| rect_prop);
+    let mut on_rect_change = use_signal(|| on_change_prop);
     use_effect(use_reactive!(|(rect_prop,)| {
-        if *rect.peek() != rect_prop {
-            rect.set(rect_prop);
+        if *internal_rect.peek() != rect_prop {
+            internal_rect.set(rect_prop);
         }
     }));
-    use_context_provider(|| GridItemCtx { rect, on_rect_change: props.on_rect_change });
+    use_effect(use_reactive!(|(on_change_prop,)| {
+        on_rect_change.set(on_change_prop);
+    }));
+    let rect =
+        use_memo(move || props.controlled_rect.cloned().unwrap_or_else(|| *internal_rect.read()));
+    let set_rect = use_callback(move |next: GridItemRect| {
+        if props.controlled_rect.peek().is_none() {
+            internal_rect.set(next);
+        }
+        on_rect_change.peek().call(next);
+    });
+    use_context_provider(|| GridItemCtx { rect, set_rect });
     let cols = try_use_context::<GridCtx>().map_or(12, |g| *g.columns.read());
     let r = clamp_item_rect(&rect.read(), cols);
     let base_style = format!(
         "grid-column: {} / span {}; grid-row: {} / span {};",
-        r.col + 1,
+        r.col.saturating_add(1),
         r.col_span.max(1),
-        r.row + 1,
+        r.row.saturating_add(1),
         r.row_span.max(1)
     );
     let merged = merge_attributes(vec![
@@ -193,11 +208,10 @@ pub fn Handle(props: HandleProps) -> Element {
                     _ => return,
                 };
                 evt.prevent_default();
-                if let Some(mut it) = item {
+                if let Some(it) = item {
                     let cols = grid.map_or(12, |g| *g.columns.read());
                     let next = nudge_item_rect(&it.rect.read(), dx, dy, cols);
-                    it.rect.set(next);
-                    it.on_rect_change.call(next);
+                    it.set_rect.call(next);
                 }
             },
             ..props.attributes,
@@ -240,11 +254,10 @@ pub fn ResizeHandle(props: ResizeHandleProps) -> Element {
                     _ => return,
                 };
                 evt.prevent_default();
-                if let Some(mut it) = item {
+                if let Some(it) = item {
                     let cols = grid.map_or(12, |g| *g.columns.read());
                     let next = resize_item_rect(&it.rect.read(), dw, dh, cols);
-                    it.rect.set(next);
-                    it.on_rect_change.call(next);
+                    it.set_rect.call(next);
                 }
             },
             ..props.attributes,

@@ -74,6 +74,67 @@ impl EqPreset {
     }
 }
 
+const fn gcd(mut a: usize, mut b: usize) -> usize {
+    while b != 0 {
+        let r = a % b;
+        a = b;
+        b = r;
+    }
+    a
+}
+
+/// Computes a deterministic non-repeating shuffle step coprime to `len`.
+///
+/// Guarantees a full-period permutation over `0..len` without extra crate dependencies.
+const fn shuffle_step(len: usize) -> usize {
+    if len <= 2 {
+        return 1;
+    }
+    let raw = len.saturating_mul(618) / 1000;
+    let start = if raw < 2 { 2 } else { raw };
+    let mut offset = 0usize;
+    while offset < len {
+        let candidate = (start + offset) % len;
+        if candidate >= 2 && (len <= 4 || candidate < len - 1) && gcd(candidate, len) == 1 {
+            return candidate;
+        }
+        offset += 1;
+    }
+    1
+}
+
+/// Computes the next track index for a playlist of `len` tracks.
+///
+/// When `shuffle` is enabled and `len > 1`, advances by a deterministic coprime stride so every
+/// track is visited once before repeating and never repeats the immediately playing track.
+#[must_use]
+pub const fn next_track_index(current: usize, len: usize, shuffle: bool) -> Option<usize> {
+    if len == 0 {
+        return None;
+    }
+    if len == 1 {
+        return Some(0);
+    }
+    let cur = current % len;
+    if shuffle { Some((cur + shuffle_step(len)) % len) } else { Some((cur + 1) % len) }
+}
+
+/// Computes the previous track index for a playlist of `len` tracks.
+///
+/// Exact inverse of [`next_track_index`] for both sequential and shuffle modes.
+#[must_use]
+pub const fn prev_track_index(current: usize, len: usize, shuffle: bool) -> Option<usize> {
+    if len == 0 {
+        return None;
+    }
+    if len == 1 {
+        return Some(0);
+    }
+    let cur = current % len;
+    let step = if shuffle { shuffle_step(len) } else { 1 };
+    Some((cur + len - (step % len)) % len)
+}
+
 /// Reactive audio controller exposed by [`use_audio_player`].
 #[derive(Clone, Copy)]
 pub struct AudioPlayerContext {
@@ -131,21 +192,23 @@ impl AudioPlayerContext {
         }
     }
 
-    /// Advances to the next track wrapping modulo playlist length.
+    /// Advances to the next track respecting shuffle mode and wrapping modulo playlist length.
     pub fn next_track(&mut self) {
         let len = self.tracks.read().len();
-        if len > 0 {
-            let next = (*self.current_index.read() + 1) % len;
+        let cur = *self.current_index.read();
+        let shuffle = *self.shuffle.read();
+        if let Some(next) = next_track_index(cur, len, shuffle) {
             self.select_track(next);
         }
     }
 
-    /// Moves to the previous track wrapping modulo playlist length.
+    /// Moves to the previous track respecting shuffle mode and wrapping modulo playlist length.
     pub fn prev_track(&mut self) {
         let len = self.tracks.read().len();
-        if len > 0 {
-            let cur = *self.current_index.read();
-            self.select_track(if cur == 0 { len - 1 } else { cur - 1 });
+        let cur = *self.current_index.read();
+        let shuffle = *self.shuffle.read();
+        if let Some(prev) = prev_track_index(cur, len, shuffle) {
+            self.select_track(prev);
         }
     }
 

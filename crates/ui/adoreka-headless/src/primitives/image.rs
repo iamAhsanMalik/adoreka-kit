@@ -2,6 +2,8 @@
 
 use dioxus::prelude::*;
 
+use crate::core::{ImageLoadStatus, dom, use_unique_id};
+
 /// Current image loading lifecycle state emitted as `data-status`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
 pub enum ImageStatus {
@@ -71,16 +73,53 @@ pub struct ImgProps {
 #[component]
 pub fn Img(props: ImgProps) -> Element {
     let mut ctx = use_context::<ImageCtx>();
-    let safe_src = crate::core::sanitize::sanitize_resource_url(&props.src);
+    let img_id = use_unique_id();
+    let src = props.src.clone();
+    let mut last_src = use_signal(|| src.clone());
+    let trimmed = src.trim();
+    let safe_src = if trimmed.is_empty() {
+        None
+    } else {
+        crate::core::sanitize::sanitize_resource_url(trimmed)
+    };
     let is_invalid = safe_src.is_none();
-    use_effect(use_reactive!(|(is_invalid,)| {
-        if is_invalid && *ctx.status.peek() != ImageStatus::Error {
-            ctx.status.set(ImageStatus::Error);
+
+    use_effect(use_reactive!(|(src, is_invalid)| {
+        if is_invalid {
+            if *last_src.peek() != src {
+                last_src.set(src);
+            }
+            if *ctx.status.peek() != ImageStatus::Error {
+                ctx.status.set(ImageStatus::Error);
+            }
+            return;
+        }
+        if *last_src.peek() != src {
+            last_src.set(src.clone());
+            ctx.status.set(ImageStatus::Loading);
+        }
+        match dom::check_image_complete(&img_id.cloned(), src.trim()) {
+            ImageLoadStatus::Loaded => {
+                if *ctx.status.peek() != ImageStatus::Loaded {
+                    ctx.status.set(ImageStatus::Loaded);
+                }
+            }
+            ImageLoadStatus::Error => {
+                if *ctx.status.peek() != ImageStatus::Error {
+                    ctx.status.set(ImageStatus::Error);
+                }
+            }
+            ImageLoadStatus::Pending | ImageLoadStatus::Unsupported => {}
         }
     }));
-    let hidden = is_invalid || *ctx.status.read() == ImageStatus::Error;
+
+    if is_invalid {
+        return rsx! {};
+    }
+    let hidden = *ctx.status.read() == ImageStatus::Error;
     rsx! {
         img {
+            id: "{img_id}",
             src: safe_src,
             alt: "{props.alt}",
             hidden: hidden,

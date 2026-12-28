@@ -1,9 +1,19 @@
 //! Accessible headless PDF viewer state, keyboard navigation, and embedded viewport primitives.
 
+mod controls;
+
 use dioxus::prelude::keyboard_types::{Key, NamedKey};
 use dioxus::prelude::*;
 
-use crate::core::aria_bool;
+pub use controls::{
+    NextPageTrigger, PrevPageTrigger, RotateTrigger, SidebarToggle, TriggerProps, Viewport,
+    ViewportProps, ZoomInTrigger, ZoomOutTrigger,
+};
+
+/// Minimum supported zoom multiplier (`25%`).
+pub const MIN_ZOOM: f64 = 0.25;
+/// Maximum supported zoom multiplier (`400%`).
+pub const MAX_ZOOM: f64 = 4.0;
 
 /// Page scaling policy emitted as `data-fit-mode`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -53,6 +63,51 @@ pub fn sanitize_pdf_url(url: &str) -> Option<String> {
     crate::core::sanitize::sanitize_resource_url(url)
 }
 
+/// Sanitizes a zoom multiplier, defaulting non-finite values (`NaN`/`Inf`) to `1.0` and clamping
+/// to `[MIN_ZOOM, MAX_ZOOM]`.
+#[must_use]
+pub fn sanitize_zoom(zoom: f64) -> f64 {
+    if zoom.is_finite() { zoom.clamp(MIN_ZOOM, MAX_ZOOM) } else { 1.0 }
+}
+
+/// Builds a PDF iframe URL with `#page={page}&zoom={zoom_percent}` merged cleanly into any
+/// existing URL fragment so viewer parameters (such as `toolbar=0`) are preserved and stale
+/// `page`/`zoom` values are replaced without creating duplicate `#` delimiters.
+#[must_use]
+pub fn build_pdf_frame_url(url: &str, page: usize, zoom_percent: u16) -> String {
+    let (base, fragment) = url.split_once('#').unwrap_or((url, ""));
+    let mut parts: Vec<String> = fragment
+        .split('#')
+        .flat_map(|seg| seg.split('&'))
+        .filter(|tok| !tok.is_empty() && !tok.starts_with("page=") && !tok.starts_with("zoom="))
+        .map(str::to_owned)
+        .collect();
+    parts.push(format!("page={}", page.max(1)));
+    parts.push(format!("zoom={zoom_percent}"));
+    format!("{base}#{}", parts.join("&"))
+}
+
+#[cfg(target_arch = "wasm32")]
+fn is_editable_target() -> bool {
+    let Some(el) = web_sys::window().and_then(|w| w.document()).and_then(|d| d.active_element())
+    else {
+        return false;
+    };
+    let tag = el.tag_name();
+    if tag.eq_ignore_ascii_case("INPUT")
+        || tag.eq_ignore_ascii_case("TEXTAREA")
+        || tag.eq_ignore_ascii_case("SELECT")
+    {
+        return true;
+    }
+    el.get_attribute("contenteditable").is_some_and(|v| !v.eq_ignore_ascii_case("false"))
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+const fn is_editable_target() -> bool {
+    false
+}
+
 /// Reactive PDF viewer state returned by [`use_pdf_viewer`].
 #[derive(Clone, Copy)]
 pub struct PdfViewerContext {
@@ -89,14 +144,14 @@ impl PdfViewerContext {
 
     /// Increases zoom by `25%` up to `400%`.
     pub fn zoom_in(&mut self) {
-        let z = (*self.zoom.read() + 0.25).clamp(0.25, 4.0);
-        self.zoom.set(z);
+        let cur = sanitize_zoom(*self.zoom.read());
+        self.zoom.set(sanitize_zoom(cur + 0.25));
     }
 
     /// Decreases zoom by `25%` down to `25%`.
     pub fn zoom_out(&mut self) {
-        let z = (*self.zoom.read() - 0.25).clamp(0.25, 4.0);
-        self.zoom.set(z);
+        let cur = sanitize_zoom(*self.zoom.read());
+        self.zoom.set(sanitize_zoom(cur - 0.25));
     }
 
     /// Resets zoom to `100%`.
@@ -116,9 +171,19 @@ impl PdfViewerContext {
         self.sidebar_open.set(next);
     }
 
-    /// Returns zoom as an integer percentage (`25..=400`).
+    /// Returns zoom as an integer percentage (`25..=400`), defaulting non-finite values to `100`.
     pub fn zoom_percent(&self) -> u16 {
-        ((*self.zoom.read()) * 100.0).round() as u16
+        (sanitize_zoom(*self.zoom.read()) * 100.0).round() as u16
+    }
+
+    /// Returns `true` when zoom is at or above [`MAX_ZOOM`].
+    pub fn is_at_max_zoom(&self) -> bool {
+        sanitize_zoom(*self.zoom.read()) >= MAX_ZOOM - f64::EPSILON
+    }
+
+    /// Returns `true` when zoom is at or below [`MIN_ZOOM`].
+    pub fn is_at_min_zoom(&self) -> bool {
+        sanitize_zoom(*self.zoom.read()) <= MIN_ZOOM + f64::EPSILON
     }
 }
 
@@ -181,6 +246,10 @@ pub fn Root(props: RootProps) -> Element {
             "data-fit-mode": props.fit_mode.as_str(),
             "data-view-mode": props.view_mode.as_str(),
             onkeydown: move |evt: KeyboardEvent| {
+                let mods = evt.modifiers();
+                if is_editable_target() || mods.ctrl() || mods.meta() || mods.alt() {
+                    return;
+                }
                 match evt.key() {
                     Key::Named(NamedKey::PageDown | NamedKey::ArrowRight) => {
                         evt.prevent_default();
@@ -203,112 +272,6 @@ pub fn Root(props: RootProps) -> Element {
                 }
             },
             ..props.attributes,
-            {props.children}
-        }
-    }
-}
-
-/// Shared props for PDF viewer toolbar triggers.
-#[derive(Props, Clone, PartialEq)]
-pub struct TriggerProps {
-    /// Additional HTML attributes.
-    #[props(extends = GlobalAttributes)]
-    pub attributes: Vec<Attribute>,
-    /// Button icon or label.
-    #[props(default)]
-    pub children: Element,
-}
-
-/// Button navigating to the previous PDF page.
-#[component]
-pub fn PrevPageTrigger(props: TriggerProps) -> Element {
-    let mut ctx = use_pdf_viewer();
-    let at_first = *ctx.page.read() <= 1;
-    rsx! { button { r#type: "button", aria_label: "Previous page", disabled: at_first, "data-slot": "pdf-prev", onclick: move |_| ctx.prev_page(), ..props.attributes, {props.children} } }
-}
-
-/// Button navigating to the next PDF page.
-#[component]
-pub fn NextPageTrigger(props: TriggerProps) -> Element {
-    let mut ctx = use_pdf_viewer();
-    let at_last = *ctx.page.read() >= *ctx.total_pages.read();
-    rsx! { button { r#type: "button", aria_label: "Next page", disabled: at_last, "data-slot": "pdf-next", onclick: move |_| ctx.next_page(), ..props.attributes, {props.children} } }
-}
-
-/// Button zooming in by 25%.
-#[component]
-pub fn ZoomInTrigger(props: TriggerProps) -> Element {
-    let mut ctx = use_pdf_viewer();
-    rsx! { button { r#type: "button", aria_label: "Zoom in", "data-slot": "pdf-zoom-in", onclick: move |_| ctx.zoom_in(), ..props.attributes, {props.children} } }
-}
-
-/// Button zooming out by 25%.
-#[component]
-pub fn ZoomOutTrigger(props: TriggerProps) -> Element {
-    let mut ctx = use_pdf_viewer();
-    rsx! { button { r#type: "button", aria_label: "Zoom out", "data-slot": "pdf-zoom-out", onclick: move |_| ctx.zoom_out(), ..props.attributes, {props.children} } }
-}
-
-/// Button rotating pages clockwise by 90 degrees.
-#[component]
-pub fn RotateTrigger(props: TriggerProps) -> Element {
-    let mut ctx = use_pdf_viewer();
-    rsx! { button { r#type: "button", aria_label: "Rotate clockwise", "data-slot": "pdf-rotate", onclick: move |_| ctx.rotate_cw(), ..props.attributes, {props.children} } }
-}
-
-/// Button toggling the thumbnail sidebar.
-#[component]
-pub fn SidebarToggle(props: TriggerProps) -> Element {
-    let mut ctx = use_pdf_viewer();
-    let open = *ctx.sidebar_open.read();
-    rsx! { button { r#type: "button", aria_label: "Toggle thumbnails", aria_pressed: aria_bool(open), "data-slot": "pdf-sidebar-toggle", onclick: move |_| ctx.toggle_sidebar(), ..props.attributes, {props.children} } }
-}
-
-/// Props for [`Viewport`].
-#[derive(Props, Clone, PartialEq)]
-pub struct ViewportProps {
-    /// Document URL sanitized via [`sanitize_pdf_url`].
-    #[props(default)]
-    pub src: Option<String>,
-    /// Accessible title for the embedded PDF `<iframe>`.
-    #[props(default = "PDF document".to_string())]
-    pub title: String,
-    /// Additional HTML attributes.
-    #[props(extends = GlobalAttributes)]
-    pub attributes: Vec<Attribute>,
-    /// Optional fallback or custom canvas renderer.
-    #[props(default)]
-    pub children: Element,
-}
-
-/// Accessible PDF viewport rendering a sanitized embedded `<iframe>` alongside custom slots.
-#[component]
-pub fn Viewport(props: ViewportProps) -> Element {
-    let ctx = use_pdf_viewer();
-    let safe_src = props.src.as_deref().and_then(sanitize_pdf_url);
-    let page = *ctx.page.read();
-    let zoom = ctx.zoom_percent();
-    let rot = *ctx.rotation.read();
-    let frame_src = safe_src.as_ref().map(|url| {
-        if url.contains('#') { url.clone() } else { format!("{url}#page={page}&zoom={zoom}") }
-    });
-    rsx! {
-        div {
-            "data-slot": "pdf-viewport",
-            "data-page": "{page}",
-            "data-zoom": "{zoom}",
-            "data-rotation": "{rot}",
-            "data-src": safe_src.clone(),
-            "data-empty": aria_bool(safe_src.is_none()),
-            ..props.attributes,
-            if let Some(iframe_url) = frame_src {
-                iframe {
-                    src: "{iframe_url}",
-                    title: "{props.title}",
-                    referrerpolicy: "no-referrer",
-                    "data-slot": "pdf-frame",
-                }
-            }
             {props.children}
         }
     }

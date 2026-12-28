@@ -3,15 +3,34 @@
 use dioxus::prelude::keyboard_types::{Key, NamedKey};
 use dioxus::prelude::*;
 
-use crate::core::{aria_bool, data_flag, use_controlled};
+use crate::core::attributes::use_sync_explicit_id;
+use crate::core::{
+    RovingState, aria_bool, data_flag, merge_attributes, use_controlled, use_roving_state,
+};
+
+/// Returns the 1-based rating item value that should hold `tabindex="0"`.
+///
+/// Guarantees a valid keyboard entry stop even when `current` is `0.0` or a half-step (`2.5`).
+fn active_tab_stop(current: f64, max: usize) -> usize {
+    let max_safe = max.max(1);
+    if !current.is_finite() || current < 1.0 {
+        return 1;
+    }
+    let ceil_val = current.ceil();
+    // ceil_val is finite and >= 1.0, clamped to [1.0, max_safe as f64] before casting.
+    #[allow(clippy::cast_possible_truncation, clippy::cast_sign_loss, clippy::cast_precision_loss)]
+    let stop = ceil_val.clamp(1.0, max_safe as f64) as usize;
+    stop.clamp(1, max_safe)
+}
 
 #[derive(Clone, Copy)]
 struct RatingCtx {
     value: Memo<f64>,
     set_value: Callback<f64>,
-    max: usize,
-    allow_half: bool,
+    max: Signal<usize>,
+    allow_half: Signal<bool>,
     disabled: ReadSignal<bool>,
+    roving: RovingState,
 }
 
 /// Props for [`Root`].
@@ -47,17 +66,40 @@ pub struct RootProps {
 /// Top-level rating radio group (`role="radiogroup"`).
 #[component]
 pub fn Root(props: RootProps) -> Element {
-    let max = props.max.max(1);
-    let max_f = max as f64;
+    let max_prop = props.max.max(1);
+    let allow_half_prop = props.allow_half;
+    let mut max = use_signal(|| max_prop);
+    let mut allow_half = use_signal(|| allow_half_prop);
+    use_effect(use_reactive!(|(max_prop, allow_half_prop)| {
+        if *max.peek() != max_prop {
+            max.set(max_prop);
+        }
+        if *allow_half.peek() != allow_half_prop {
+            allow_half.set(allow_half_prop);
+        }
+    }));
+
+    // Precision is exact for realistic rating scales.
+    #[allow(clippy::cast_precision_loss)]
+    let max_f = max_prop as f64;
     let (value, set_value) =
         use_controlled(props.value, props.default_value.clamp(0.0, max_f), props.on_value_change);
+    let roving = use_roving_state(0);
+
+    use_effect(move || {
+        let cur = value();
+        let cur_max = *max.read();
+        let target_idx = active_tab_stop(cur, cur_max).saturating_sub(1);
+        roving.set_focused(target_idx);
+    });
 
     use_context_provider(|| RatingCtx {
         value,
         set_value,
         max,
-        allow_half: props.allow_half,
+        allow_half,
         disabled: props.disabled,
+        roving,
     });
 
     rsx! {
@@ -84,17 +126,71 @@ pub struct ItemProps {
     pub children: Element,
 }
 
+fn handle_rating_keydown(ctx: &RatingCtx, idx: usize, evt: &KeyboardEvent) {
+    if (ctx.disabled)() {
+        return;
+    }
+    let current = (ctx.value)();
+    let max_val = (*ctx.max.peek()).max(1);
+    let half = *ctx.allow_half.peek();
+    let step = if half { 0.5 } else { 1.0 };
+    // Precision is exact for realistic rating scales.
+    #[allow(clippy::cast_precision_loss)]
+    let max_f = max_val as f64;
+    let (next_val, delta) = match evt.key() {
+        Key::Named(NamedKey::ArrowRight | NamedKey::ArrowUp) => {
+            ((current + step).clamp(0.0, max_f), Some(1isize))
+        }
+        Key::Named(NamedKey::ArrowLeft | NamedKey::ArrowDown) => {
+            ((current - step).clamp(0.0, max_f), Some(-1isize))
+        }
+        Key::Named(NamedKey::Home) => (0.0, None),
+        Key::Named(NamedKey::End) => (max_f, None),
+        _ => return,
+    };
+    evt.prevent_default();
+    ctx.set_value.call(next_val);
+    let target_idx = active_tab_stop(next_val, max_val).saturating_sub(1);
+    if target_idx == idx {
+        ctx.roving.focus_index(target_idx);
+    } else if let Some(d) = delta
+        && !half
+    {
+        ctx.roving.focus_move(idx, d, false);
+    } else {
+        ctx.roving.focus_index(target_idx);
+    }
+}
+
 /// Individual rating radio option (`role="radio"`, `aria-checked`).
 #[component]
 pub fn Item(props: ItemProps) -> Element {
     let ctx = use_context::<RatingCtx>();
     let current = (ctx.value)();
+    let max_val = (*ctx.max.read()).max(1);
+    let idx = props.value.saturating_sub(1);
+    let mut item_id = use_signal(|| ctx.roving.item_id(idx));
+    let expected_id = ctx.roving.item_id(idx);
+    use_effect(use_reactive!(|(expected_id,)| {
+        if *item_id.peek() != expected_id {
+            item_id.set(expected_id);
+        }
+    }));
+    use_sync_explicit_id(item_id, &props.attributes);
+    let is_disabled = (ctx.disabled)();
+    ctx.roving.register(idx, item_id.read().clone(), is_disabled);
+
+    // Precision is exact for realistic rating scales.
+    #[allow(clippy::cast_precision_loss)]
     let item_f = props.value as f64;
     let is_filled = current >= item_f;
     let is_checked = (current - item_f).abs() < 0.01;
-    let is_disabled = (ctx.disabled)();
-    let tab_index = if is_checked || (current < 1.0 && props.value == 1) { 0 } else { -1 };
-    let label = format!("{} out of {}", props.value, ctx.max);
+    let tab_index = if active_tab_stop(current, max_val) == props.value { 0 } else { -1 };
+    let label = format!("{} out of {max_val}", props.value);
+    let merged = merge_attributes(vec![
+        vec![Attribute::new("id", item_id.read().clone(), None, false)],
+        props.attributes,
+    ]);
 
     rsx! {
         button {
@@ -106,35 +202,34 @@ pub fn Item(props: ItemProps) -> Element {
             tabindex: "{tab_index}",
             "data-slot": "rating-item",
             "data-filled": data_flag(is_filled),
+            onmounted: move |evt| ctx.roving.register_mounted(idx, evt.data()),
+            onfocus: move |_| ctx.roving.set_focused(idx),
             onclick: move |_| {
-                if !is_disabled {
+                if !(ctx.disabled)() {
                     ctx.set_value.call(item_f);
+                    ctx.roving.focus_index(idx);
                 }
             },
-            onkeydown: move |evt: KeyboardEvent| {
-                if is_disabled {
-                    return;
-                }
-                let step = if ctx.allow_half { 0.5 } else { 1.0 };
-                let max_f = ctx.max as f64;
-                let next = match evt.key() {
-                    Key::Named(NamedKey::ArrowRight | NamedKey::ArrowUp) => {
-                        Some((current + step).clamp(0.0, max_f))
-                    }
-                    Key::Named(NamedKey::ArrowLeft | NamedKey::ArrowDown) => {
-                        Some((current - step).clamp(0.0, max_f))
-                    }
-                    Key::Named(NamedKey::Home) => Some(0.0),
-                    Key::Named(NamedKey::End) => Some(max_f),
-                    _ => None,
-                };
-                if let Some(val) = next {
-                    evt.prevent_default();
-                    ctx.set_value.call(val);
-                }
-            },
-            ..props.attributes,
+            onkeydown: move |evt: KeyboardEvent| handle_rating_keydown(&ctx, idx, &evt),
+            ..merged,
             {props.children}
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::active_tab_stop;
+
+    #[test]
+    fn active_tab_stop_always_selects_valid_item() {
+        assert_eq!(active_tab_stop(0.0, 5), 1);
+        assert_eq!(active_tab_stop(0.5, 5), 1);
+        assert_eq!(active_tab_stop(1.0, 5), 1);
+        assert_eq!(active_tab_stop(1.5, 5), 2);
+        assert_eq!(active_tab_stop(2.5, 5), 3);
+        assert_eq!(active_tab_stop(5.0, 5), 5);
+        assert_eq!(active_tab_stop(9.0, 5), 5);
+        assert_eq!(active_tab_stop(f64::NAN, 5), 1);
     }
 }

@@ -1,24 +1,29 @@
 //! Accessible scalar meter primitives (`role="meter"`).
 
 use dioxus::prelude::*;
+use dioxus_vdom::use_drop;
+
+use crate::core::attributes::use_sync_explicit_id;
+use crate::core::{merge_attributes, use_unique_id};
 
 #[derive(Clone, Copy)]
 struct MeterCtx {
-    pct: Signal<f64>,
+    pct: Memo<f64>,
     label_id: Signal<String>,
+    label_count: Signal<usize>,
 }
 
 /// Props for [`Root`].
 #[derive(Props, Clone, PartialEq)]
 pub struct RootProps {
     /// Current scalar value.
-    pub value: f64,
+    pub value: ReadSignal<f64>,
     /// Minimum bound.
-    #[props(default = 0.0)]
-    pub min: f64,
+    #[props(default = ReadSignal::new(Signal::new(0.0)))]
+    pub min: ReadSignal<f64>,
     /// Maximum bound.
-    #[props(default = 100.0)]
-    pub max: f64,
+    #[props(default = ReadSignal::new(Signal::new(100.0)))]
+    pub max: ReadSignal<f64>,
     /// Additional HTML attributes.
     #[props(extends = GlobalAttributes)]
     pub attributes: Vec<Attribute>,
@@ -29,29 +34,38 @@ pub struct RootProps {
 /// Container exposing WAI-ARIA `role="meter"` semantics.
 #[component]
 pub fn Root(props: RootProps) -> Element {
-    let min = if props.min.is_finite() { props.min } else { 0.0 };
-    let max = if props.max.is_finite() && props.max > min { props.max } else { min + 100.0 };
-    let value = if props.value.is_finite() { props.value.clamp(min, max) } else { min };
-    let pct = ((value - min) / (max - min)) * 100.0;
-    let mut pct_sig = use_signal(|| pct);
-    use_effect(use_reactive!(|(pct,)| {
-        if pct_sig.peek().to_bits() != pct.to_bits() {
-            pct_sig.set(pct);
-        }
-    }));
-    let label_id = crate::core::use_unique_id();
+    let metrics = use_memo(move || {
+        let raw_min = (props.min)();
+        let min = if raw_min.is_finite() { raw_min } else { 0.0 };
+        let raw_max = (props.max)();
+        let max = if raw_max.is_finite() && raw_max > min { raw_max } else { min + 100.0 };
+        let raw_val = (props.value)();
+        let value = if raw_val.is_finite() { raw_val.clamp(min, max) } else { min };
+        let pct = ((value - min) / (max - min)) * 100.0;
+        (min, max, value, pct)
+    });
+    let pct = use_memo(move || metrics().3);
+    let label_id = use_unique_id();
+    let label_count = use_signal(|| 0usize);
 
-    use_context_provider(|| MeterCtx { pct: pct_sig, label_id });
+    use_context_provider(|| MeterCtx { pct, label_id, label_count });
+
+    let (min, max, value, _) = metrics();
+    let mut base_attrs = vec![
+        Attribute::new("role", "meter", None, false),
+        Attribute::new("aria-valuemin", format!("{min}"), None, false),
+        Attribute::new("aria-valuemax", format!("{max}"), None, false),
+        Attribute::new("aria-valuenow", format!("{value}"), None, false),
+    ];
+    if *label_count.read() > 0 {
+        base_attrs.push(Attribute::new("aria-labelledby", label_id.read().clone(), None, false));
+    }
+    let merged = merge_attributes(vec![base_attrs, props.attributes]);
 
     rsx! {
         div {
-            role: "meter",
             "data-slot": "meter",
-            aria_valuemin: "{min}",
-            aria_valuemax: "{max}",
-            aria_valuenow: "{value}",
-            aria_labelledby: "{label_id}",
-            ..props.attributes,
+            ..merged,
             {props.children}
         }
     }
@@ -70,12 +84,33 @@ pub struct LabelProps {
 /// Accessible label linked to the parent [`Root`] via `aria-labelledby`.
 #[component]
 pub fn Label(props: LabelProps) -> Element {
-    let ctx = use_context::<MeterCtx>();
+    let mut ctx = use_context::<MeterCtx>();
+    use_sync_explicit_id(ctx.label_id, &props.attributes);
+    let mut registered = use_hook(|| CopyValue::new(false));
+    use_effect(move || {
+        if !*registered.peek() {
+            registered.set(true);
+            let next = ctx.label_count.peek().saturating_add(1);
+            ctx.label_count.set(next);
+        }
+    });
+    use_drop(move || {
+        if registered.try_peek().is_ok_and(|v| *v)
+            && let Ok(mut reg) = registered.try_write()
+        {
+            *reg = false;
+            if let Ok(mut count) = ctx.label_count.try_write() {
+                *count = count.saturating_sub(1);
+            }
+        }
+    });
+    let lid = ctx.label_id.read().clone();
+    let merged =
+        merge_attributes(vec![vec![Attribute::new("id", lid, None, false)], props.attributes]);
     rsx! {
         span {
-            id: "{ctx.label_id}",
             "data-slot": "meter-label",
-            ..props.attributes,
+            ..merged,
             {props.children}
         }
     }
@@ -93,7 +128,7 @@ pub struct ValueProps {
 #[component]
 pub fn Value(props: ValueProps) -> Element {
     let ctx = use_context::<MeterCtx>();
-    let pct = *ctx.pct.read();
+    let pct = (ctx.pct)();
     rsx! {
         span {
             "data-slot": "meter-value",
@@ -137,12 +172,15 @@ pub struct IndicatorProps {
 #[component]
 pub fn Indicator(props: IndicatorProps) -> Element {
     let ctx = use_context::<MeterCtx>();
-    let pct = *ctx.pct.read();
+    let pct = (ctx.pct)();
+    let merged = merge_attributes(vec![
+        vec![Attribute::new("style", format!("width: {pct:.2}%;"), None, false)],
+        props.attributes,
+    ]);
     rsx! {
         div {
             "data-slot": "meter-indicator",
-            style: "width: {pct:.2}%;",
-            ..props.attributes,
+            ..merged,
         }
     }
 }
