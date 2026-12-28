@@ -1,8 +1,15 @@
-//! Headless sidebar navigation frame primitive.
+//! Headless sidebar navigation frame and compound provider/trigger primitives.
+
+mod compound;
 
 use dioxus::prelude::*;
 
-use crate::core::data_flag;
+use crate::core::{data_flag, use_unique_id};
+
+pub use compound::{
+    SidebarContext, SidebarProvider, SidebarProviderProps, SidebarTrigger, SidebarTriggerProps,
+    use_sidebar,
+};
 
 /// Single navigation link item rendered inside [`SidebarNavSection`].
 #[derive(Debug, Clone, PartialEq)]
@@ -118,8 +125,11 @@ pub fn SidebarFrame(
     #[props(extends = GlobalAttributes)]
     attributes: Vec<Attribute>,
 ) -> Element {
+    let root_id = use_unique_id();
+    let rid = root_id.read().clone();
     rsx! {
         nav {
+            id: "{rid}",
             "aria-label": aria_label,
             "data-slot": "sidebar-frame",
             "data-collapsed": data_flag(collapsed),
@@ -135,7 +145,7 @@ pub fn SidebarFrame(
                 for section in sections {
                     {
                         let sec_label_id =
-                            section.label.as_ref().map(|_| format!("sidebar-sec-{}", section.id));
+                            section.label.as_ref().map(|_| format!("{rid}-sec-{}", section.id));
                         rsx! {
                             div {
                                 key: "{section.id}",
@@ -146,38 +156,38 @@ pub fn SidebarFrame(
                                 ul {
                                     aria_labelledby: sec_label_id,
                                     "data-slot": "sidebar-frame-list",
-                            for item in section.items {
-                                {
-                                    let item_id = item.id.clone();
-                                    let disabled = item.disabled;
-                                    rsx! {
-                                        li {
-                                            key: "{item_id}",
-                                            "data-slot": "sidebar-frame-item",
-                                            button {
-                                                r#type: "button",
-                                                disabled,
-                                                aria_current: item.active.then_some("page"),
-                                                "data-slot": "sidebar-frame-link",
-                                                "data-active": data_flag(item.active),
-                                                "data-disabled": data_flag(disabled),
-                                                onclick: move |_| {
-                                                    if !disabled && let Some(handler) = on_navigate {
-                                                        handler.call(item_id.clone());
+                                    for item in section.items {
+                                        {
+                                            let item_id = item.id.clone();
+                                            let disabled = item.disabled;
+                                            rsx! {
+                                                li {
+                                                    key: "{item_id}",
+                                                    "data-slot": "sidebar-frame-item",
+                                                    button {
+                                                        r#type: "button",
+                                                        disabled,
+                                                        aria_current: item.active.then_some("page"),
+                                                        "data-slot": "sidebar-frame-link",
+                                                        "data-active": data_flag(item.active),
+                                                        "data-disabled": data_flag(disabled),
+                                                        onclick: move |_| {
+                                                            if !disabled && let Some(handler) = on_navigate {
+                                                                handler.call(item_id.clone());
+                                                            }
+                                                        },
+                                                        if let Some(icon) = item.icon {
+                                                            span { aria_hidden: "true", {icon} }
+                                                        }
+                                                        span { "data-slot": "sidebar-frame-label", {item.label} }
+                                                        if let Some(badge) = item.badge {
+                                                            span { "data-slot": "sidebar-frame-badge", {badge} }
+                                                        }
                                                     }
-                                                },
-                                                if let Some(icon) = item.icon {
-                                                    span { aria_hidden: "true", {icon} }
-                                                }
-                                                span { "data-slot": "sidebar-frame-label", {item.label} }
-                                                if let Some(badge) = item.badge {
-                                                    span { "data-slot": "sidebar-frame-badge", {badge} }
                                                 }
                                             }
                                         }
                                     }
-                                }
-                            }
                                 }
                             }
                         }

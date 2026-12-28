@@ -1,6 +1,7 @@
 //! Root, Multi, Label, and List components for `tag_group` primitives.
 
 use dioxus::prelude::*;
+use dioxus_vdom::use_drop;
 
 use super::context::{TagGroupCtx, TagSelectionCtx};
 use crate::core::{aria_bool, data_flag, use_roving_state, use_unique_id};
@@ -31,6 +32,7 @@ pub struct RootProps<T: Clone + PartialEq + 'static = String> {
 #[component]
 pub fn Root<T: Clone + PartialEq + 'static>(props: RootProps<T>) -> Element {
     let label_id = use_unique_id();
+    let has_label = use_signal(|| false);
     let roving = use_roving_state(0);
     let focused_index = roving.focused_index;
     let item_count = use_signal(|| 0usize);
@@ -38,6 +40,7 @@ pub fn Root<T: Clone + PartialEq + 'static>(props: RootProps<T>) -> Element {
 
     use_context_provider(|| TagGroupCtx {
         label_id,
+        has_label,
         multiple: false,
         disabled: props.disabled,
         roving,
@@ -87,6 +90,7 @@ pub struct MultiProps<T: Clone + PartialEq + 'static = String> {
 #[component]
 pub fn Multi<T: Clone + PartialEq + 'static>(props: MultiProps<T>) -> Element {
     let label_id = use_unique_id();
+    let has_label = use_signal(|| false);
     let roving = use_roving_state(0);
     let focused_index = roving.focused_index;
     let item_count = use_signal(|| 0usize);
@@ -94,6 +98,7 @@ pub fn Multi<T: Clone + PartialEq + 'static>(props: MultiProps<T>) -> Element {
 
     use_context_provider(|| TagGroupCtx {
         label_id,
+        has_label,
         multiple: true,
         disabled: props.disabled,
         roving,
@@ -131,7 +136,17 @@ pub struct LabelProps {
 /// Accessible label linked to the sibling [`List`] via `aria-labelledby`.
 #[component]
 pub fn Label(props: LabelProps) -> Element {
-    let ctx = use_context::<TagGroupCtx>();
+    let mut ctx = use_context::<TagGroupCtx>();
+    use_effect(move || {
+        if !*ctx.has_label.peek() {
+            ctx.has_label.set(true);
+        }
+    });
+    use_drop(move || {
+        if let Ok(mut has) = ctx.has_label.try_write() {
+            *has = false;
+        }
+    });
     let lid = ctx.label_id.read().clone();
     rsx! { span { id: "{lid}", "data-slot": "tag-group-label", ..props.attributes, {props.children} } }
 }
@@ -150,12 +165,12 @@ pub struct ListProps {
 #[component]
 pub fn List(props: ListProps) -> Element {
     let ctx = use_context::<TagGroupCtx>();
-    let lid = ctx.label_id.read().clone();
+    let labelledby = (*ctx.has_label.read()).then(|| ctx.label_id.read().clone());
     rsx! {
         div {
             role: "grid",
             aria_colcount: "1",
-            aria_labelledby: "{lid}",
+            aria_labelledby: labelledby,
             aria_multiselectable: aria_bool(ctx.multiple),
             "data-slot": "tag-group-list",
             ..props.attributes,

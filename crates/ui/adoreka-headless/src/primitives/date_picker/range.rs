@@ -1,12 +1,14 @@
 //! Date-range picker root component preserving full `(start, end)` range state.
 
+use std::collections::HashMap;
+
 use dioxus::prelude::*;
 
 use super::context::DatePickerCtx;
 use crate::core::{
     data_flag, use_controlled, use_escape_layer, use_outside_dismiss_when, use_unique_id,
 };
-use crate::primitives::calendar::DateRange;
+use crate::primitives::calendar::{CalendarDate, CalendarHostBridge, DateRange};
 
 /// Props for [`Range`].
 #[derive(Props, Clone, PartialEq)]
@@ -17,7 +19,10 @@ pub struct RangeProps {
     /// Initial open state when uncontrolled.
     #[props(default = false)]
     pub default_open: bool,
-    /// Initial date range.
+    /// Controlled date range.
+    #[props(default)]
+    pub value: ReadSignal<Option<DateRange>>,
+    /// Initial date range when uncontrolled.
     #[props(default)]
     pub default_value: Option<DateRange>,
     /// Disables the picker.
@@ -40,15 +45,24 @@ pub struct RangeProps {
 #[component]
 pub fn Range(props: RangeProps) -> Element {
     let (open, set_open) = use_controlled(props.open, props.default_open, props.on_open_change);
-    let start = props.default_value.map(|r| r.start).unwrap_or_default();
+    let initial_range = (*props.value.peek()).or(props.default_value);
+    let start = initial_range.map(|r| r.start).unwrap_or_default();
+    let end = initial_range.map(|r| r.end).unwrap_or_default();
     let value = use_signal(|| start);
-    let range = use_signal(|| props.default_value);
+    let end_value = use_signal(|| end);
+    let empty_value = use_signal(|| None::<CalendarDate>);
+    let range = use_signal(|| initial_range);
     let root_id = use_unique_id();
     let trigger_id = use_unique_id();
     let popup_id = use_unique_id();
-    use_context_provider(|| DatePickerCtx {
+    let segment_ids = use_hook(|| CopyValue::new(HashMap::new()));
+    let segment_mounted = use_hook(|| CopyValue::new(HashMap::new()));
+    let ctx = DatePickerCtx {
         value,
+        end_value,
+        controlled_value: ReadSignal::new(empty_value),
         range,
+        controlled_range: props.value,
         is_range: true,
         open,
         set_open,
@@ -57,6 +71,21 @@ pub fn Range(props: RangeProps) -> Element {
         popup_id,
         on_change: Callback::default(),
         on_range_change: props.on_value_change,
+        segment_ids,
+        segment_mounted,
+    };
+    use_context_provider(|| ctx);
+    let mut bridge_ctx = ctx;
+    use_context_provider(|| CalendarHostBridge {
+        initial_date: Callback::new(|()| None),
+        initial_range: Callback::new(move |()| {
+            bridge_ctx.controlled_range.peek().or_else(|| *bridge_ctx.range.peek())
+        }),
+        on_pick_date: Callback::default(),
+        on_pick_range: Callback::new(move |next_range| {
+            bridge_ctx.apply_range(next_range);
+            set_open.call(false);
+        }),
     });
     use_outside_dismiss_when(root_id, open, move || {
         if open() {
@@ -69,7 +98,7 @@ pub fn Range(props: RangeProps) -> Element {
         }
     });
     let rid = root_id.read().clone();
-    let cur_range = *range.read();
+    let cur_range = ctx.effective_range();
     let range_start = cur_range.map(|r| r.start.format_iso());
     let range_end = cur_range.map(|r| r.end.format_iso());
     rsx! {

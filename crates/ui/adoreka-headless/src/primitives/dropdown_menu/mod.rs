@@ -1,55 +1,46 @@
 //! Accessible dropdown menu primitives (`role="menu"`, `role="menuitem"`, roving focus,
 //! and viewport-aware floating positioning).
 
+mod item;
+
+use std::rc::Rc;
+
 use dioxus::prelude::keyboard_types::{Key, NamedKey};
 use dioxus::prelude::*;
-use dioxus_vdom::{AttributeValue, use_drop};
 
-fn use_sync_explicit_id(mut id_sig: Signal<String>, attrs: &[Attribute]) {
-    let custom_id = attrs.iter().rev().find_map(|a| {
-        if a.name == "id"
-            && a.namespace.is_none()
-            && let AttributeValue::Text(s) = &a.value
-            && !s.is_empty()
-        {
-            Some(s.clone())
-        } else {
-            None
-        }
-    });
-    let orig_id = use_hook(|| id_sig.peek().clone());
-    let orig_drop = orig_id.clone();
-    use_effect(use_reactive!(|(custom_id,)| {
-        let target = custom_id.as_deref().unwrap_or(orig_id.as_str());
-        if id_sig.peek().as_str() != target {
-            id_sig.set(target.to_owned());
-        }
-    }));
-    use_drop(move || {
-        if id_sig.try_peek().is_ok_and(|cur| cur.as_str() != orig_drop.as_str())
-            && let Ok(mut id) = id_sig.try_write()
-        {
-            id.clone_from(&orig_drop);
-        }
-    });
-}
-
+use crate::core::attributes::use_sync_explicit_id;
 use crate::core::{
-    ContentAlign, ContentSide, FloatingOptions, RovingState, aria_bool, data_flag,
+    ContentAlign, ContentSide, FloatingOptions, RovingState, aria_bool, data_flag, dom,
     merge_attributes, use_controlled, use_escape_layer, use_floating, use_outside_dismiss_when,
     use_roving_state, use_unique_id,
 };
 
+pub use item::{Item, ItemProps};
+
 #[derive(Clone, Copy)]
-struct DropdownMenuCtx {
-    open: Memo<bool>,
-    set_open: Callback<bool>,
-    disabled: ReadSignal<bool>,
-    root_id: Signal<String>,
-    trigger_id: Signal<String>,
-    popup_id: Signal<String>,
-    roving: RovingState,
-    pending_focus_first: Signal<bool>,
+pub(super) struct DropdownMenuCtx {
+    pub(super) open: Memo<bool>,
+    pub(super) set_open: Callback<bool>,
+    pub(super) disabled: ReadSignal<bool>,
+    pub(super) roving_loop: ReadSignal<bool>,
+    pub(super) root_id: Signal<String>,
+    pub(super) trigger_id: Signal<String>,
+    pub(super) trigger_mounted: CopyValue<Option<Rc<MountedData>>>,
+    pub(super) popup_id: Signal<String>,
+    pub(super) roving: RovingState,
+    pub(super) pending_focus_first: Signal<bool>,
+    pub(super) pending_focus_last: Signal<bool>,
+}
+
+impl DropdownMenuCtx {
+    pub(super) fn close_and_restore_focus(self) {
+        if (self.open)() {
+            self.set_open.call(false);
+        }
+        let mounted = self.trigger_mounted.try_peek().ok().and_then(|g| g.clone());
+        let tid = self.trigger_id.try_peek().ok().map(|s| s.clone()).unwrap_or_default();
+        dom::focus_mounted(mounted, &tid);
+    }
 }
 
 /// Props for [`Root`].
@@ -63,6 +54,9 @@ pub struct RootProps {
     /// Disables the menu trigger and items.
     #[props(default)]
     pub disabled: ReadSignal<bool>,
+    /// Wraps roving arrow-key navigation at menu boundaries when `true`.
+    #[props(default = ReadSignal::new(Signal::new(true)))]
+    pub roving_loop: ReadSignal<bool>,
     /// Callback fired when open state changes.
     #[props(default)]
     pub on_open_change: Callback<bool>,
@@ -79,19 +73,24 @@ pub fn Root(props: RootProps) -> Element {
     let (open, set_open) = use_controlled(props.open, props.default_open, props.on_open_change);
     let root_id = use_unique_id();
     let trigger_id = use_unique_id();
+    let trigger_mounted = use_hook(|| CopyValue::new(None::<Rc<MountedData>>));
     let popup_id = use_unique_id();
     let roving = use_roving_state(0);
     let pending_focus_first = use_signal(|| false);
+    let pending_focus_last = use_signal(|| false);
 
     use_context_provider(|| DropdownMenuCtx {
         open,
         set_open,
         disabled: props.disabled,
+        roving_loop: props.roving_loop,
         root_id,
         trigger_id,
+        trigger_mounted,
         popup_id,
         roving,
         pending_focus_first,
+        pending_focus_last,
     });
 
     let rid = root_id.read().clone();
@@ -122,14 +121,16 @@ pub struct TriggerProps {
 #[component]
 pub fn Trigger(props: TriggerProps) -> Element {
     let mut ctx = use_context::<DropdownMenuCtx>();
+    use_sync_explicit_id(ctx.trigger_id, &props.attributes);
     let is_open = (ctx.open)();
     let is_disabled = (ctx.disabled)();
     let tid = ctx.trigger_id.read().clone();
     let pid = ctx.popup_id.read().clone();
+    let merged =
+        merge_attributes(vec![vec![Attribute::new("id", tid, None, false)], props.attributes]);
 
     rsx! {
         button {
-            id: "{tid}",
             r#type: "button",
             aria_haspopup: "menu",
             aria_expanded: aria_bool(is_open),
@@ -137,6 +138,7 @@ pub fn Trigger(props: TriggerProps) -> Element {
             disabled: is_disabled,
             "data-slot": "dropdown-menu-trigger",
             "data-state": if is_open { "open" } else { "closed" },
+            onmounted: move |evt| ctx.trigger_mounted.set(Some(evt.data())),
             onclick: move |_| {
                 if !(ctx.disabled)() {
                     let next = !(ctx.open)();
@@ -146,14 +148,23 @@ pub fn Trigger(props: TriggerProps) -> Element {
                     }
                 }
             },
-            onkeydown: move |evt: KeyboardEvent| {
-                if matches!(evt.key(), Key::Named(NamedKey::ArrowDown)) && !(ctx.disabled)() {
+            onkeydown: move |evt: KeyboardEvent| match evt.key() {
+                Key::Named(NamedKey::ArrowDown) if !(ctx.disabled)() => {
                     evt.prevent_default();
+                    ctx.pending_focus_last.set(false);
                     ctx.pending_focus_first.set(true);
                     ctx.set_open.call(true);
                 }
+                Key::Named(NamedKey::ArrowUp) if !(ctx.disabled)() => {
+                    evt.prevent_default();
+                    ctx.pending_focus_first.set(false);
+                    ctx.pending_focus_last.set(true);
+                    ctx.set_open.call(true);
+                }
+                Key::Named(NamedKey::Tab) if (ctx.open)() => ctx.set_open.call(false),
+                _ => {}
             },
-            ..props.attributes,
+            ..merged,
             {props.children}
         }
     }
@@ -211,12 +222,21 @@ pub fn Popup(props: PopupProps) -> Element {
             if *ctx.pending_focus_first.peek() {
                 ctx.pending_focus_first.set(false);
             }
+            if *ctx.pending_focus_last.peek() {
+                ctx.pending_focus_last.set(false);
+            }
             return;
         }
-        let pending = *ctx.pending_focus_first.read();
-        if pending && ctx.roving.has_enabled_item() {
-            ctx.pending_focus_first.set(false);
-            ctx.roving.focus_first();
+        let want_first = *ctx.pending_focus_first.read();
+        let want_last = *ctx.pending_focus_last.read();
+        if (want_first || want_last) && ctx.roving.has_enabled_item() {
+            if want_first {
+                ctx.pending_focus_first.set(false);
+                ctx.roving.focus_first();
+            } else {
+                ctx.pending_focus_last.set(false);
+                ctx.roving.focus_last();
+            }
         }
     });
     use_outside_dismiss_when(ctx.root_id, ctx.open, move || {
@@ -225,9 +245,7 @@ pub fn Popup(props: PopupProps) -> Element {
         }
     });
     use_escape_layer(ctx.open, move || {
-        if (ctx.open)() {
-            ctx.set_open.call(false);
-        }
+        ctx.close_and_restore_focus();
     });
     if !(ctx.open)() {
         return rsx! {};
@@ -251,81 +269,14 @@ pub fn Popup(props: PopupProps) -> Element {
             "data-open": data_flag(true),
             "data-side": side_attr,
             "data-align": align_attr,
+            onkeydown: move |evt: KeyboardEvent| {
+                if matches!(evt.key(), Key::Named(NamedKey::Escape)) {
+                    evt.prevent_default();
+                    evt.stop_propagation();
+                    ctx.close_and_restore_focus();
+                }
+            },
             ..merged,
-            {props.children}
-        }
-    }
-}
-
-/// Props for [`Item`].
-#[derive(Props, Clone, PartialEq)]
-pub struct ItemProps<T: Clone + PartialEq + 'static> {
-    /// Zero-based index for roving keyboard navigation.
-    pub index: usize,
-    /// Value emitted via `on_select` when activated.
-    pub value: T,
-    /// Disables this menu item.
-    #[props(default)]
-    pub disabled: ReadSignal<bool>,
-    /// Callback invoked with `value` when activated.
-    #[props(default)]
-    pub on_select: Callback<T>,
-    /// Additional HTML attributes.
-    #[props(extends = GlobalAttributes)]
-    pub attributes: Vec<Attribute>,
-    /// Item label content.
-    pub children: Element,
-}
-
-/// Activatable menu item exposing `role="menuitem"` and arrow-key roving focus.
-#[component]
-pub fn Item<T: Clone + PartialEq + 'static>(props: ItemProps<T>) -> Element {
-    let ctx = use_context::<DropdownMenuCtx>();
-    let is_disabled = (ctx.disabled)() || (props.disabled)();
-    let item_id = ctx.roving.item_id(props.index);
-    ctx.roving.register(props.index, item_id.clone(), is_disabled);
-    let tab_index = if ctx.roving.is_tab_stop(props.index) { 0 } else { -1 };
-    let val = props.value.clone();
-
-    rsx! {
-        button {
-            id: "{item_id}",
-            r#type: "button",
-            role: "menuitem",
-            disabled: is_disabled,
-            aria_disabled: is_disabled.then_some("true"),
-            tabindex: "{tab_index}",
-            "data-slot": "dropdown-menu-item",
-            "data-disabled": aria_bool(is_disabled),
-            onmounted: move |evt| ctx.roving.register_mounted(props.index, evt.data()),
-            onfocus: move |_| ctx.roving.set_focused(props.index),
-            onclick: move |_| {
-                if !((ctx.disabled)() || (props.disabled)()) {
-                    props.on_select.call(val.clone());
-                    ctx.set_open.call(false);
-                }
-            },
-            onkeydown: move |evt: KeyboardEvent| match evt.key() {
-                Key::Named(NamedKey::ArrowDown) => {
-                    evt.prevent_default();
-                    ctx.roving.focus_move(props.index, 1, true);
-                }
-                Key::Named(NamedKey::ArrowUp) => {
-                    evt.prevent_default();
-                    ctx.roving.focus_move(props.index, -1, true);
-                }
-                Key::Named(NamedKey::Home) => {
-                    evt.prevent_default();
-                    ctx.roving.focus_first();
-                }
-                Key::Named(NamedKey::End) => {
-                    evt.prevent_default();
-                    ctx.roving.focus_last();
-                }
-                Key::Named(NamedKey::Tab) => ctx.set_open.call(false),
-                _ => {}
-            },
-            ..props.attributes,
             {props.children}
         }
     }

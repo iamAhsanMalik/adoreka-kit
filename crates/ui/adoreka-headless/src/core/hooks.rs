@@ -5,7 +5,7 @@ use std::rc::Rc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use dioxus::prelude::*;
-use dioxus_vdom::{provide_root_context, use_drop};
+use dioxus_vdom::{Runtime, provide_root_context, use_drop};
 
 use crate::core::dom;
 
@@ -120,6 +120,28 @@ fn next_layer_id() -> usize {
     NEXT_LAYER_ID.fetch_add(1, Ordering::Relaxed)
 }
 
+fn capture_runtime_scope() -> (Option<Rc<Runtime>>, ScopeId) {
+    let rt = Runtime::try_current();
+    let scope = rt.as_ref().and_then(|r| r.try_current_scope_id()).unwrap_or(ScopeId::ROOT);
+    (rt, scope)
+}
+
+fn invoke_cloned<F: FnMut() + Clone + 'static>(
+    cb_ref: CopyValue<F>,
+    rt: Option<&Rc<Runtime>>,
+    scope: ScopeId,
+) {
+    // Clone and release the CopyValue borrow before invoking so re-entrant renders cannot collide.
+    let Some(mut handler) = cb_ref.try_peek().ok().map(|g| g.clone()) else {
+        return;
+    };
+    if let Some(runtime) = rt {
+        runtime.in_scope(scope, &mut handler);
+    } else {
+        handler();
+    }
+}
+
 /// Registers a LIFO Escape dismissal handler active only while this overlay is topmost.
 pub fn use_escape_layer(
     active: impl Readable<Target = bool> + Copy + 'static,
@@ -127,11 +149,13 @@ pub fn use_escape_layer(
 ) {
     let layer_id = use_hook(next_layer_id);
     let stack = use_dismiss_stack();
+    let (rt, scope) = use_hook(capture_runtime_scope);
     let mut cb_ref = use_hook(|| CopyValue::new(on_escape.clone()));
     cb_ref.set(on_escape);
     use_effect_with_cleanup(move || {
         let stack_cb = stack.clone();
         let stack_exit = stack.clone();
+        let rt_cb = rt.clone();
         let guard = if active.cloned() {
             if let Ok(mut list) = stack.0.try_borrow_mut() {
                 list.push(layer_id);
@@ -139,8 +163,8 @@ pub fn use_escape_layer(
             dom::add_document_keydown_listener("Escape", move || {
                 let is_top =
                     stack_cb.0.try_borrow().ok().and_then(|v| v.last().copied()) == Some(layer_id);
-                if is_top && let Ok(mut handler) = cb_ref.try_write() {
-                    handler();
+                if is_top {
+                    invoke_cloned(cb_ref, rt_cb.as_ref(), scope);
                 }
             })
         } else {
@@ -157,13 +181,13 @@ pub fn use_escape_layer(
 
 /// Registers a document-level `keydown` listener for `key` (zero `document::eval`).
 pub fn use_global_keydown_listener(key: &'static str, on_match: impl FnMut() + Clone + 'static) {
+    let (rt, scope) = use_hook(capture_runtime_scope);
     let mut cb_ref = use_hook(|| CopyValue::new(on_match.clone()));
     cb_ref.set(on_match);
     use_effect_with_cleanup(move || {
+        let rt_cb = rt.clone();
         let guard = dom::add_document_keydown_listener(key, move || {
-            if let Ok(mut handler) = cb_ref.try_write() {
-                handler();
-            }
+            invoke_cloned(cb_ref, rt_cb.as_ref(), scope);
         });
         move || drop(guard)
     });
@@ -175,13 +199,13 @@ pub fn use_global_shortcut(
     require_ctrl_or_meta: bool,
     on_match: impl FnMut() + Clone + 'static,
 ) {
+    let (rt, scope) = use_hook(capture_runtime_scope);
     let mut cb_ref = use_hook(|| CopyValue::new(on_match.clone()));
     cb_ref.set(on_match);
     use_effect_with_cleanup(move || {
+        let rt_cb = rt.clone();
         let guard = dom::add_window_shortcut_listener(key, require_ctrl_or_meta, move || {
-            if let Ok(mut handler) = cb_ref.try_write() {
-                handler();
-            }
+            invoke_cloned(cb_ref, rt_cb.as_ref(), scope);
         });
         move || drop(guard)
     });
@@ -205,14 +229,14 @@ pub fn use_outside_dismiss_when(
     active: impl Readable<Target = bool> + Copy + 'static,
     on_dismiss: impl FnMut() + Clone + 'static,
 ) {
+    let (rt, scope) = use_hook(capture_runtime_scope);
     let mut cb_ref = use_hook(|| CopyValue::new(on_dismiss.clone()));
     cb_ref.set(on_dismiss);
     use_effect_with_cleanup(move || {
+        let rt_cb = rt.clone();
         let guard = if active.cloned() {
             dom::add_outside_dismiss_listener(id.cloned(), move || {
-                if let Ok(mut handler) = cb_ref.try_write() {
-                    handler();
-                }
+                invoke_cloned(cb_ref, rt_cb.as_ref(), scope);
             })
         } else {
             None

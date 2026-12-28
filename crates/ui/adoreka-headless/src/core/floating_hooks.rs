@@ -102,12 +102,7 @@ pub fn use_floating(
         let a_id = anchor_id.read().clone();
         let p_id = popup_id.read().clone();
         let current_opts = *opts_sig.read();
-        let cleanup = if !is_open {
-            if placement.peek().is_some() {
-                placement.set(None);
-            }
-            None
-        } else {
+        let cleanup = if is_open {
             Some(attach_viewport_listeners(move || {
                 let Some(win) = web_sys::window() else { return };
                 let Some(doc) = win.document() else { return };
@@ -130,6 +125,11 @@ pub fn use_floating(
                     placement.set(Some(next));
                 }
             }))
+        } else {
+            if placement.peek().is_some() {
+                placement.set(None);
+            }
+            None
         };
         move || {
             if let Some(c) = cleanup {
@@ -172,12 +172,7 @@ pub fn use_floating_point(
         let (px, py) = *point.read();
         let p_id = popup_id.read().clone();
         let current_pad = *pad_sig.read();
-        let cleanup = if !is_open {
-            if placement.peek().is_some() {
-                placement.set(None);
-            }
-            None
-        } else {
+        let cleanup = if is_open {
             let opts = FloatingOptions {
                 side: ContentSide::Bottom,
                 align: ContentAlign::Start,
@@ -204,6 +199,11 @@ pub fn use_floating_point(
                     placement.set(Some(next));
                 }
             }))
+        } else {
+            if placement.peek().is_some() {
+                placement.set(None);
+            }
+            None
         };
         move || {
             if let Some(c) = cleanup {

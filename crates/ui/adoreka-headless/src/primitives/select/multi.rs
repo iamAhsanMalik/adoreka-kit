@@ -1,9 +1,12 @@
 //! Multi-select root component (`aria-multiselectable="true"`).
 
+use std::rc::Rc;
+
 use dioxus::prelude::*;
 
 use super::context::{SelectBaseCtx, SelectValueCtx, fallback_label};
 use super::root::use_select_pending_focus;
+use crate::core::dom::TimeoutGuard;
 use crate::core::{
     data_flag, use_controlled, use_escape_layer, use_outside_dismiss_when, use_roving_state,
     use_unique_id,
@@ -56,15 +59,22 @@ pub fn Multi<T: Clone + PartialEq + 'static>(props: MultiProps<T>) -> Element {
     let item_labels = use_signal(Vec::new);
     let root_id = use_unique_id();
     let trigger_id = use_unique_id();
+    let trigger_mounted = use_hook(|| CopyValue::new(None::<Rc<MountedData>>));
     let popup_id = use_unique_id();
     let roving = use_roving_state(0);
     let pending_focus = use_signal(|| None::<bool>);
     let mut typeahead = use_signal(String::new);
+    let mut typeahead_timer = use_hook(|| CopyValue::new(None::<TimeoutGuard>));
 
     use_select_pending_focus(open, roving, pending_focus);
     use_effect(move || {
-        if !open() && !typeahead.peek().is_empty() {
-            typeahead.write().clear();
+        if !open() {
+            if !typeahead.peek().is_empty() {
+                typeahead.write().clear();
+            }
+            if let Ok(mut timer) = typeahead_timer.try_write() {
+                *timer = None;
+            }
         }
     });
 
@@ -85,12 +95,14 @@ pub fn Multi<T: Clone + PartialEq + 'static>(props: MultiProps<T>) -> Element {
         multiple: true,
         disabled: props.disabled,
         trigger_id,
+        trigger_mounted,
         popup_id,
         roving,
         pending_focus,
         selected_labels,
         item_labels,
         typeahead,
+        typeahead_timer,
     });
     use_context_provider(|| SelectValueCtx {
         selected,

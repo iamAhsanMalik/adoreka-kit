@@ -1,10 +1,12 @@
 //! Shared type-erased and typed reactive contexts for `select` primitives.
 
 use std::any::Any;
+use std::rc::Rc;
 
 use dioxus::prelude::*;
 
 use crate::core::RovingState;
+use crate::core::dom::TimeoutGuard;
 
 /// Extracts a human-readable label when `T` is `String` without adding trait bounds on `T`.
 pub(crate) fn fallback_label<T: 'static>(val: &T) -> Option<String> {
@@ -19,12 +21,14 @@ pub(crate) struct SelectBaseCtx {
     pub multiple: bool,
     pub disabled: ReadSignal<bool>,
     pub trigger_id: Signal<String>,
+    pub trigger_mounted: CopyValue<Option<Rc<MountedData>>>,
     pub popup_id: Signal<String>,
     pub roving: RovingState,
     pub pending_focus: Signal<Option<bool>>,
     pub selected_labels: Signal<Vec<String>>,
-    pub item_labels: Signal<Vec<(usize, String)>>,
+    pub item_labels: Signal<Vec<(usize, String, bool)>>,
     pub typeahead: Signal<String>,
+    pub typeahead_timer: CopyValue<Option<TimeoutGuard>>,
 }
 
 /// Per-item reactive selection context consumed by [`super::ItemIndicator`].

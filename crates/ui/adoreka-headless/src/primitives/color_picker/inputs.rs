@@ -4,6 +4,7 @@ use dioxus::prelude::*;
 
 use super::color::HsvColor;
 use super::components::ColorCtx;
+use crate::core::merge_attributes;
 
 /// Props for [`SaturationInput`].
 #[derive(Props, Clone, PartialEq)]
@@ -90,13 +91,15 @@ pub struct SwatchProps {
 pub fn Swatch(props: SwatchProps) -> Element {
     let ctx = use_context::<ColorCtx>();
     let hex = (ctx.color)().to_hex();
+    let style = format!("background-color: {hex};");
+    let merged =
+        merge_attributes(vec![vec![Attribute::new("style", style, None, false)], props.attributes]);
     rsx! {
         span {
             role: "img",
             aria_label: "Selected color {hex}",
             "data-slot": "color-swatch",
-            style: "background-color: {hex};",
-            ..props.attributes,
+            ..merged,
         }
     }
 }

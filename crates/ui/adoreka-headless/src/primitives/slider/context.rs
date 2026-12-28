@@ -1,5 +1,8 @@
 //! Reactive state context and coordinate normalization helpers for [`super`].
 
+use std::collections::HashMap;
+use std::rc::Rc;
+
 use dioxus::prelude::*;
 
 use crate::core::{dom, use_unique_id};
@@ -8,15 +11,47 @@ use crate::core::{dom, use_unique_id};
 pub(super) struct SliderCtx {
     pub value: Memo<f64>,
     pub set_value: Callback<f64>,
-    pub range: Signal<Option<(f64, f64)>>,
-    pub on_range_change: Callback<(f64, f64)>,
+    pub range: Memo<Option<(f64, f64)>>,
+    pub set_range: Callback<(f64, f64)>,
     pub track_id: Signal<String>,
+    pub track_mounted: CopyValue<Option<Rc<MountedData>>>,
+    pub thumb_mounted: CopyValue<HashMap<usize, Rc<MountedData>>>,
     pub dragging: Signal<bool>,
+    pub active_thumb: Signal<Option<usize>>,
     pub min: Signal<f64>,
     pub max: Signal<f64>,
     pub step: Signal<f64>,
     pub horizontal: Signal<bool>,
     pub disabled: ReadSignal<bool>,
+}
+
+/// Computes the normalized pointer ratio in `[0.0, 1.0]` inside a track bounding rectangle.
+pub(super) fn ratio_from_rect(
+    client_x: f64,
+    client_y: f64,
+    rect: (f64, f64, f64, f64),
+    horizontal: bool,
+) -> Option<f64> {
+    let (left, top, width, height) = rect;
+    if horizontal && width > 0.0 {
+        Some(((client_x - left) / width).clamp(0.0, 1.0))
+    } else if !horizontal && height > 0.0 {
+        Some((1.0 - (client_y - top) / height).clamp(0.0, 1.0))
+    } else {
+        None
+    }
+}
+
+/// Chooses the active thumb index, preserving an existing lock so colliding thumbs never strand.
+pub(super) fn choose_active_thumb(
+    locked: Option<usize>,
+    range: Option<(f64, f64)>,
+    snapped: f64,
+) -> usize {
+    if let Some(idx) = locked {
+        return idx;
+    }
+    range.map_or(0, |(lo, hi)| usize::from((snapped - lo).abs() > (snapped - hi).abs()))
 }
 
 impl SliderCtx {
@@ -27,12 +62,44 @@ impl SliderCtx {
         (lo, hi, st)
     }
 
+    pub(super) fn thumb_id(self, index: usize) -> String {
+        let tid = self.track_id.read();
+        format!("{tid}-thumb-{index}")
+    }
+
+    pub(super) fn register_track_mounted(mut self, data: Rc<MountedData>) {
+        if let Ok(mut slot) = self.track_mounted.try_write() {
+            *slot = Some(data);
+        }
+    }
+
+    pub(super) fn register_thumb_mounted(mut self, index: usize, data: Rc<MountedData>) {
+        if let Ok(mut map) = self.thumb_mounted.try_write() {
+            map.insert(index, data);
+        }
+    }
+
+    pub(super) fn unregister_thumb_mounted(mut self, index: usize) {
+        if let Ok(mut map) = self.thumb_mounted.try_write() {
+            map.remove(&index);
+        }
+    }
+
+    pub(super) fn focus_thumb(self, index: usize) {
+        let mounted = self.thumb_mounted.try_peek().ok().and_then(|m| m.get(&index).cloned());
+        let id = format!("{}-thumb-{index}", self.track_id.peek());
+        dom::focus_mounted(mounted, &id);
+    }
+
+    pub(super) fn clear_drag(mut self) {
+        self.dragging.set(false);
+        self.active_thumb.set(None);
+    }
+
     pub(super) fn update_value(&mut self, index: usize, clamped: f64) {
-        let current_range = *self.range.peek();
-        if let Some((lo, hi)) = current_range {
+        if let Some((lo, hi)) = *self.range.peek() {
             let pair = if index == 0 { (clamped.min(hi), hi) } else { (lo, clamped.max(lo)) };
-            self.range.set(Some(pair));
-            self.on_range_change.call(pair);
+            self.set_range.call(pair);
         } else {
             self.set_value.call(clamped);
         }
@@ -49,34 +116,55 @@ impl SliderCtx {
         if span <= 0.0 { 0.0 } else { ((v - min) / span).clamp(0.0, 1.0) * 100.0 }
     }
 
-    pub(super) fn set_from_client(&mut self, client_x: f64, client_y: f64) {
-        let Some((left, top, width, height)) = dom::get_element_rect(&self.track_id.peek()) else {
-            return;
-        };
+    pub(super) fn apply_pointer_rect(
+        mut self,
+        client_x: f64,
+        client_y: f64,
+        rect: (f64, f64, f64, f64),
+        focus_on_apply: bool,
+    ) {
         let (min, max, step, horiz) =
             (*self.min.peek(), *self.max.peek(), *self.step.peek(), *self.horizontal.peek());
-        let ratio = if horiz && width > 0.0 {
-            ((client_x - left) / width).clamp(0.0, 1.0)
-        } else if !horiz && height > 0.0 {
-            (1.0 - (client_y - top) / height).clamp(0.0, 1.0)
-        } else {
+        let Some(ratio) = ratio_from_rect(client_x, client_y, rect, horiz) else {
             return;
         };
         let raw = min + ratio * (max - min);
         let snapped = self.clamp(((raw - min) / step).round() * step + min);
-        let idx = self
-            .range
-            .peek()
-            .map_or(0, |(lo, hi)| usize::from((snapped - lo).abs() > (snapped - hi).abs()));
+        let locked = *self.active_thumb.peek();
+        let idx = choose_active_thumb(locked, *self.range.peek(), snapped);
+        if locked.is_none() && *self.dragging.peek() {
+            self.active_thumb.set(Some(idx));
+        }
         self.update_value(idx, snapped);
+        if focus_on_apply {
+            self.focus_thumb(idx);
+        }
+    }
+
+    pub(super) fn set_from_client(self, client_x: f64, client_y: f64, focus_on_apply: bool) {
+        let mounted = self.track_mounted.try_peek().ok().and_then(|g| g.clone());
+        let tid = self.track_id.peek().clone();
+        if let Some(node) = mounted {
+            spawn(async move {
+                let rect = match node.get_client_rect().await {
+                    Ok(r) => Some((r.origin.x, r.origin.y, r.size.width, r.size.height)),
+                    Err(_) => dom::get_element_rect(&tid),
+                };
+                if let Some(r) = rect {
+                    self.apply_pointer_rect(client_x, client_y, r, focus_on_apply);
+                }
+            });
+        } else if let Some(rect) = dom::get_element_rect(&tid) {
+            self.apply_pointer_rect(client_x, client_y, rect, focus_on_apply);
+        }
     }
 }
 
 pub(super) fn use_sync_slider_ctx(
     value: Memo<f64>,
     set_value: Callback<f64>,
-    range: Signal<Option<(f64, f64)>>,
-    on_range_change: Callback<(f64, f64)>,
+    range: Memo<Option<(f64, f64)>>,
+    set_range: Callback<(f64, f64)>,
     (min, max, step, horizontal): (f64, f64, f64, bool),
     disabled: ReadSignal<bool>,
 ) {
@@ -98,18 +186,48 @@ pub(super) fn use_sync_slider_ctx(
             horiz_sig.set(horizontal);
         }
     }));
-    let (track_id, dragging) = (use_unique_id(), use_signal(|| false));
+    let track_id = use_unique_id();
+    let track_mounted = use_hook(|| CopyValue::new(None::<Rc<MountedData>>));
+    let thumb_mounted = use_hook(|| CopyValue::new(HashMap::new()));
+    let dragging = use_signal(|| false);
+    let active_thumb = use_signal(|| None::<usize>);
     use_context_provider(|| SliderCtx {
         value,
         set_value,
         range,
-        on_range_change,
+        set_range,
         track_id,
+        track_mounted,
+        thumb_mounted,
         dragging,
+        active_thumb,
         min: min_sig,
         max: max_sig,
         step: step_sig,
         horizontal: horiz_sig,
         disabled,
     });
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{choose_active_thumb, ratio_from_rect};
+
+    #[test]
+    fn active_thumb_lock_preserves_colliding_range_thumb() {
+        assert_eq!(choose_active_thumb(Some(0), Some((50.0, 50.0)), 90.0), 0);
+        assert_eq!(choose_active_thumb(Some(1), Some((50.0, 50.0)), 10.0), 1);
+        assert_eq!(choose_active_thumb(None, Some((20.0, 80.0)), 25.0), 0);
+        assert_eq!(choose_active_thumb(None, Some((20.0, 80.0)), 75.0), 1);
+        assert_eq!(choose_active_thumb(None, None, 42.0), 0);
+    }
+
+    #[test]
+    fn ratio_from_rect_handles_axes_and_zero_size() {
+        let h = ratio_from_rect(50.0, 0.0, (0.0, 0.0, 100.0, 20.0), true);
+        assert!(h.is_some_and(|v| (v - 0.5).abs() <= f64::EPSILON));
+        let v = ratio_from_rect(0.0, 25.0, (0.0, 0.0, 20.0, 100.0), false);
+        assert!(v.is_some_and(|val| (val - 0.75).abs() <= f64::EPSILON));
+        assert_eq!(ratio_from_rect(10.0, 10.0, (0.0, 0.0, 0.0, 0.0), true), None);
+    }
 }

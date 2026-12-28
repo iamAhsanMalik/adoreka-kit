@@ -234,6 +234,24 @@ pub(crate) fn add_document_drag_drop_listener(
     Some(ListenerGroup { _guards: vec![over, drop_g, end_g] })
 }
 
+thread_local! {
+    static PENDING_FOCUS: RefCell<Option<TimeoutGuard>> = const { RefCell::new(None) };
+}
+
+/// Defers `el.focus()` to a fresh JS task so it cannot re-enter an active delegated event closure.
+pub(super) fn focus_element_deferred(el: HtmlElement) {
+    let guard = schedule_timeout(0, move || {
+        if el.is_connected() {
+            let _ = el.focus();
+        }
+    });
+    PENDING_FOCUS.with(|slot| {
+        if let Ok(mut cell) = slot.try_borrow_mut() {
+            *cell = guard;
+        }
+    });
+}
+
 /// Focuses the HTML element matching `id` if present.
 pub(crate) fn focus_element_by_id(id: &str) {
     if let Some(el) = document()

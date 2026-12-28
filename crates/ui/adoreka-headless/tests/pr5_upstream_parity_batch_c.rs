@@ -8,6 +8,9 @@ use dioxus::prelude::*;
 fn render(app: fn() -> Element) -> String {
     let mut dom = VirtualDom::new(app);
     dom.rebuild_in_place();
+    for _ in 0..2 {
+        dom.render_immediate(&mut dioxus::core::NoOpMutations);
+    }
     dioxus_ssr::render(&dom)
 }
 

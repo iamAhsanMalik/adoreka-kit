@@ -1,12 +1,13 @@
 //! Accessible slider primitives supporting single-value and dual-thumb range modes.
 
 mod context;
+mod thumb;
 
-use dioxus::prelude::keyboard_types::{Key, NamedKey};
 use dioxus::prelude::*;
 
 use self::context::{SliderCtx, use_sync_slider_ctx};
-use crate::core::{Orientation, aria_bool, data_flag, merge_attributes, use_controlled};
+pub use self::thumb::{Thumb, ThumbProps};
+use crate::core::{Orientation, data_flag, merge_attributes, use_controlled};
 
 /// Props for [`Root`].
 #[derive(Props, Clone, PartialEq)]
@@ -47,7 +48,7 @@ pub fn Root(props: RootProps) -> Element {
     let (min, max, step) = SliderCtx::normalize(props.min, props.max, props.step);
     let (value, set_value) =
         use_controlled(props.value, props.default_value.clamp(min, max), props.on_value_change);
-    let range = use_signal(|| None::<(f64, f64)>);
+    let range = use_memo(|| None::<(f64, f64)>);
     use_sync_slider_ctx(
         value,
         set_value,
@@ -109,27 +110,39 @@ pub struct RangeProps {
 #[component]
 pub fn Range(props: RangeProps) -> Element {
     let (min, max, step) = SliderCtx::normalize(props.min, props.max, props.step);
+    let mut bounds = use_signal(|| (min, max));
+    use_effect(use_reactive!(|(min, max)| {
+        let cur = *bounds.peek();
+        if cur.0.to_bits() != min.to_bits() || cur.1.to_bits() != max.to_bits() {
+            bounds.set((min, max));
+        }
+    }));
     let init_pair = props.value.cloned().unwrap_or(props.default_value);
     let lo = init_pair.0.clamp(min, max);
     let hi = init_pair.1.clamp(lo, max);
     let (value, set_value) =
         use_controlled(ReadSignal::new(use_signal(|| None)), lo, Callback::default());
-    let mut range = use_signal(|| Some((lo, hi)));
+    let mut internal = use_signal(|| (lo, hi));
     let controlled = props.value;
-    use_effect(move || {
-        if let Some((c_lo, c_hi)) = controlled.cloned() {
-            let nl = c_lo.clamp(min, max);
-            let nh = c_hi.clamp(nl, max);
-            if *range.peek() != Some((nl, nh)) {
-                range.set(Some((nl, nh)));
-            }
+    let range = use_memo(move || {
+        let (c_min, c_max) = *bounds.read();
+        let (r_lo, r_hi) = controlled.cloned().unwrap_or_else(|| *internal.read());
+        let nl = if r_lo.is_finite() { r_lo.clamp(c_min, c_max) } else { c_min };
+        let nh = if r_hi.is_finite() { r_hi.clamp(nl, c_max) } else { nl };
+        Some((nl, nh))
+    });
+    let on_change = props.on_value_change;
+    let set_range = use_callback(move |next: (f64, f64)| {
+        if controlled.peek().is_none() {
+            internal.set(next);
         }
+        on_change.call(next);
     });
     use_sync_slider_ctx(
         value,
         set_value,
         range,
-        props.on_value_change,
+        set_range,
         (min, max, step, props.horizontal),
         props.disabled,
     );
@@ -170,22 +183,23 @@ pub fn Track(props: TrackProps) -> Element {
             "data-slot": "slider-track",
             "data-orientation": orientation,
             "data-disabled": data_flag((ctx.disabled)()),
+            onmounted: move |evt| ctx.register_track_mounted(evt.data()),
             onpointerdown: move |evt: PointerEvent| {
                 if !(ctx.disabled)() {
                     ctx.dragging.set(true);
                     let c = evt.client_coordinates();
-                    ctx.set_from_client(c.x, c.y);
+                    ctx.set_from_client(c.x, c.y, true);
                 }
             },
             onpointermove: move |evt: PointerEvent| {
                 if *ctx.dragging.peek() && !(ctx.disabled)() {
                     let c = evt.client_coordinates();
-                    ctx.set_from_client(c.x, c.y);
+                    ctx.set_from_client(c.x, c.y, false);
                 }
             },
-            onpointerup: move |_| ctx.dragging.set(false),
-            onpointercancel: move |_| ctx.dragging.set(false),
-            onlostpointercapture: move |_| ctx.dragging.set(false),
+            onpointerup: move |_| ctx.clear_drag(),
+            onpointercancel: move |_| ctx.clear_drag(),
+            onlostpointercapture: move |_| ctx.clear_drag(),
             ..props.attributes,
             {props.children}
         }
@@ -224,85 +238,6 @@ pub fn Indicator(props: IndicatorProps) -> Element {
             "data-slot": "slider-indicator",
             "data-orientation": orientation,
             "data-disabled": data_flag((ctx.disabled)()),
-            ..merged,
-        }
-    }
-}
-
-/// Props for [`Thumb`].
-#[derive(Props, Clone, PartialEq)]
-pub struct ThumbProps {
-    /// Zero-based thumb index (`0` for single slider or range start, `1` for range end).
-    #[props(default = 0)]
-    pub index: usize,
-    /// Optional accessible label for this thumb.
-    #[props(default)]
-    pub aria_label: Option<String>,
-    /// Additional HTML attributes.
-    #[props(extends = GlobalAttributes)]
-    pub attributes: Vec<Attribute>,
-}
-
-/// Focusable draggable slider handle exposing `role="slider"` and keyboard stepping.
-#[component]
-pub fn Thumb(props: ThumbProps) -> Element {
-    let mut ctx = use_context::<SliderCtx>();
-    let is_disabled = (ctx.disabled)();
-    let (min, max, horiz) = (*ctx.min.read(), *ctx.max.read(), *ctx.horizontal.read());
-    let (current, vmin, vmax) = match *ctx.range.read() {
-        Some((lo, hi)) if props.index == 0 => (lo, min, hi),
-        Some((lo, hi)) => (hi, lo, max),
-        None => ((ctx.value)(), min, max),
-    };
-    let orientation = if horiz { "horizontal" } else { "vertical" };
-    let pct = ctx.pct(current);
-    let pos_style = if horiz { format!("left: {pct}%;") } else { format!("bottom: {pct}%;") };
-    let merged = merge_attributes(vec![
-        vec![Attribute::new("style", pos_style, None, false)],
-        props.attributes,
-    ]);
-
-    rsx! {
-        button {
-            r#type: "button",
-            role: "slider",
-            aria_label: props.aria_label,
-            aria_orientation: orientation,
-            aria_valuemin: "{vmin}",
-            aria_valuemax: "{vmax}",
-            aria_valuenow: "{current}",
-            disabled: is_disabled,
-            tabindex: if is_disabled { "-1" } else { "0" },
-            "data-slot": "slider-thumb",
-            "data-orientation": orientation,
-            "data-disabled": data_flag(is_disabled),
-            "data-dragging": aria_bool(*ctx.dragging.read()),
-            "data-index": "{props.index}",
-            onkeydown: move |evt: KeyboardEvent| {
-                if (ctx.disabled)() {
-                    return;
-                }
-                let (lo, hi, step) = (*ctx.min.peek(), *ctx.max.peek(), *ctx.step.peek());
-                let cur = match *ctx.range.peek() {
-                    Some((r_lo, _)) if props.index == 0 => r_lo,
-                    Some((_, r_hi)) => r_hi,
-                    None => (ctx.value)(),
-                };
-                let mult = if evt.modifiers().shift() { 10.0 } else { 1.0 };
-                let next_opt = match evt.key() {
-                    Key::Named(NamedKey::ArrowRight | NamedKey::ArrowUp) => Some(cur + step * mult),
-                    Key::Named(NamedKey::ArrowLeft | NamedKey::ArrowDown) => Some(cur - step * mult),
-                    Key::Named(NamedKey::PageUp) => Some(cur + step * 10.0),
-                    Key::Named(NamedKey::PageDown) => Some(cur - step * 10.0),
-                    Key::Named(NamedKey::Home) => Some(lo),
-                    Key::Named(NamedKey::End) => Some(hi),
-                    _ => None,
-                };
-                if let Some(raw) = next_opt {
-                    evt.prevent_default();
-                    ctx.update_value(props.index, ctx.clamp(raw));
-                }
-            },
             ..merged,
         }
     }

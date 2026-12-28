@@ -37,15 +37,22 @@ pub fn Item<T: Clone + PartialEq + 'static>(props: ItemProps<T>) -> Element {
     let label =
         props.text_value.clone().or_else(|| fallback_label(&props.value)).unwrap_or_default();
     let idx = props.index;
-    let label_filter = label.clone();
-    let is_match = label.is_empty() || default_combobox_filter(&base.query.read(), &label);
+
+    let mut label_sig = use_signal(|| label.clone());
+    let label_sync = label.clone();
+    use_effect(use_reactive!(|(label_sync,)| {
+        if *label_sig.peek() != label_sync {
+            label_sig.set(label_sync.clone());
+        }
+    }));
+    let is_match = use_memo(move || {
+        let lbl = label_sig.read();
+        lbl.is_empty() || default_combobox_filter(&base.query.read(), &lbl)
+    });
 
     let disabled_sig = props.disabled;
-    use_effect(use_reactive!(|(idx, label_filter)| {
-        let disabled = disabled_sig();
-        let matches = !disabled
-            && (label_filter.is_empty()
-                || default_combobox_filter(&base.query.read(), &label_filter));
+    use_effect(use_reactive!(|(idx,)| {
+        let matches = !((base.disabled)() || disabled_sig()) && is_match();
         let present = base.matched.peek().contains(&idx);
         if matches && !present {
             base.matched.write().push(idx);
@@ -54,14 +61,16 @@ pub fn Item<T: Clone + PartialEq + 'static>(props: ItemProps<T>) -> Element {
         }
     }));
     use_drop(move || {
-        base.matched.write().retain(|&m| m != idx);
+        if let Ok(mut list) = base.matched.try_write() {
+            list.retain(|&m| m != idx);
+        }
     });
 
     let val_enter = props.value.clone();
     let label_enter = label.clone();
     use_effect(use_reactive!(|(idx, val_enter, label_enter)| {
         let pending = *base.pending_select.read();
-        let disabled = disabled_sig();
+        let disabled = (base.disabled)() || disabled_sig();
         let matches =
             label_enter.is_empty() || default_combobox_filter(&base.query.peek(), &label_enter);
         if !disabled && pending == Some(idx) && matches {
@@ -85,35 +94,46 @@ pub fn Item<T: Clone + PartialEq + 'static>(props: ItemProps<T>) -> Element {
     let selected = use_memo(move || val_ctx.selected.read().as_ref() == Some(&*val_sel.read()));
     use_context_provider(|| ComboboxItemCtx { selected });
 
-    if !is_match {
+    if !is_match() {
         return rsx! {};
     }
 
     let is_selected = selected();
     let pid = base.popup_id.read().clone();
     let opt_id = format!("{pid}-opt-{idx}");
-    let val_click = props.value;
-    let label_click = label;
+    let val_select = props.value;
+    let label_select = label;
+    let select_item = move || {
+        if !((base.disabled)() || (props.disabled)()) {
+            val_ctx.selected.set(Some(val_select.clone()));
+            if !label_select.is_empty() {
+                base.query.set(label_select.clone());
+            }
+            val_ctx.on_change.call(val_select.clone());
+            base.set_open.call(false);
+        }
+    };
+    let mut select_click = select_item.clone();
+    let mut select_key = select_item;
     rsx! {
-        button {
+        div {
             id: "{opt_id}",
-            r#type: "button",
             role: "option",
-            disabled: is_disabled,
             aria_disabled: is_disabled.then_some("true"),
             aria_selected: aria_bool(is_selected),
             "data-slot": "combobox-item",
             "data-disabled": data_flag(is_disabled),
             "data-selected": aria_bool(is_selected),
             "data-highlighted": aria_bool(*base.roving.focused_index.read() == idx),
-            onclick: move |_| {
-                if !((base.disabled)() || (props.disabled)()) {
-                    val_ctx.selected.set(Some(val_click.clone()));
-                    if !label_click.is_empty() {
-                        base.query.set(label_click.clone());
-                    }
-                    val_ctx.on_change.call(val_click.clone());
-                    base.set_open.call(false);
+            onmousedown: move |evt| evt.prevent_default(),
+            onclick: move |_| select_click(),
+            onkeydown: move |evt: KeyboardEvent| {
+                use dioxus::prelude::keyboard_types::{Key, NamedKey};
+                if matches!(evt.key(), Key::Named(NamedKey::Enter))
+                    || matches!(evt.key(), Key::Character(ref ch) if ch == " ")
+                {
+                    evt.prevent_default();
+                    select_key();
                 }
             },
             ..props.attributes,

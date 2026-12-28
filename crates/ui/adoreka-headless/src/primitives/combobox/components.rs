@@ -1,39 +1,10 @@
 //! Root, Input, and Popup RSX components for `combobox` primitives.
 
-use dioxus::prelude::keyboard_types::{Key, NamedKey};
 use dioxus::prelude::*;
-use dioxus_vdom::{AttributeValue, use_drop};
 
-fn use_sync_explicit_id(mut id_sig: Signal<String>, attrs: &[Attribute]) {
-    let custom_id = attrs.iter().rev().find_map(|a| {
-        if a.name == "id"
-            && a.namespace.is_none()
-            && let AttributeValue::Text(s) = &a.value
-            && !s.is_empty()
-        {
-            Some(s.clone())
-        } else {
-            None
-        }
-    });
-    let orig_id = use_hook(|| id_sig.peek().clone());
-    let orig_drop = orig_id.clone();
-    use_effect(use_reactive!(|(custom_id,)| {
-        let target = custom_id.as_deref().unwrap_or(orig_id.as_str());
-        if id_sig.peek().as_str() != target {
-            id_sig.set(target.to_owned());
-        }
-    }));
-    use_drop(move || {
-        if id_sig.try_peek().is_ok_and(|cur| cur.as_str() != orig_drop.as_str())
-            && let Ok(mut id) = id_sig.try_write()
-        {
-            id.clone_from(&orig_drop);
-        }
-    });
-}
-
-use super::context::{ComboboxBaseCtx, ComboboxValueCtx, fallback_label};
+use super::context::{
+    ComboboxBaseCtx, ComboboxValueCtx, fallback_label, handle_input_keydown, use_sync_explicit_id,
+};
 use crate::core::{
     ContentAlign, ContentSide, FloatingOptions, aria_bool, data_flag, merge_attributes,
     use_controlled, use_escape_layer, use_floating, use_outside_dismiss_when, use_roving_state,
@@ -152,8 +123,7 @@ pub fn Input(props: InputProps) -> Element {
     let is_disabled = (ctx.disabled)();
     let iid = ctx.input_id.read().clone();
     let pid = ctx.popup_id.read().clone();
-    let has_matches = !ctx.matched.read().is_empty();
-    let active_id = ctx.focused_option_id();
+    let active_id = ctx.active_option_id();
     let val = ctx.query.read().clone();
 
     rsx! {
@@ -165,7 +135,7 @@ pub fn Input(props: InputProps) -> Element {
             aria_autocomplete: "list",
             aria_expanded: aria_bool(is_open),
             aria_controls: "{pid}",
-            aria_activedescendant: (is_open && has_matches).then_some(active_id),
+            aria_activedescendant: active_id,
             autocomplete: "off",
             spellcheck: "false",
             disabled: is_disabled,
@@ -174,6 +144,16 @@ pub fn Input(props: InputProps) -> Element {
             "data-slot": "combobox-input",
             "data-state": if is_open { "open" } else { "closed" },
             "data-disabled": data_flag(is_disabled),
+            onclick: move |_| {
+                if !(ctx.disabled)() && !(ctx.open)() {
+                    ctx.set_open.call(true);
+                }
+            },
+            onblur: move |_| {
+                if (ctx.open)() {
+                    ctx.set_open.call(false);
+                }
+            },
             oninput: move |evt| {
                 if !(ctx.disabled)() {
                     ctx.query.set(evt.value());
@@ -181,60 +161,7 @@ pub fn Input(props: InputProps) -> Element {
                     ctx.set_open.call(true);
                 }
             },
-            onkeydown: move |evt: KeyboardEvent| {
-                let mut matches = ctx.matched.peek().clone();
-                matches.sort_unstable();
-                let cur = *ctx.roving.focused_index.peek();
-                match evt.key() {
-                    Key::Named(NamedKey::ArrowDown) => {
-                        evt.prevent_default();
-                        ctx.set_open.call(true);
-                        if !matches.is_empty() {
-                            let pos = matches.iter().position(|&m| m == cur);
-                            let next = pos.map_or(0, |p| (p + 1) % matches.len());
-                            if let Some(&target) = matches.get(next) {
-                                ctx.roving.set_focused(target);
-                            }
-                        }
-                    }
-                    Key::Named(NamedKey::ArrowUp) => {
-                        evt.prevent_default();
-                        if !(ctx.open)() {
-                            ctx.set_open.call(true);
-                        }
-                        if !matches.is_empty() {
-                            let pos = matches.iter().position(|&m| m == cur);
-                            let next =
-                                pos.filter(|&p| p > 0).map_or(matches.len() - 1, |p| p - 1);
-                            if let Some(&target) = matches.get(next) {
-                                ctx.roving.set_focused(target);
-                            }
-                        }
-                    }
-                    Key::Named(NamedKey::Home) => {
-                        evt.prevent_default();
-                        if let Some(&first) = matches.first() {
-                            ctx.roving.set_focused(first);
-                        }
-                    }
-                    Key::Named(NamedKey::End) => {
-                        evt.prevent_default();
-                        if let Some(&last) = matches.last() {
-                            ctx.roving.set_focused(last);
-                        }
-                    }
-                    Key::Named(NamedKey::Enter) if (ctx.open)() => {
-                        evt.prevent_default();
-                        let target = if matches.contains(&cur) {
-                            Some(cur)
-                        } else {
-                            matches.first().copied()
-                        };
-                        ctx.pending_select.set(target);
-                    }
-                    _ => {}
-                }
-            },
+            onkeydown: move |evt: KeyboardEvent| handle_input_keydown(ctx, &evt),
             ..props.attributes,
         }
     }
