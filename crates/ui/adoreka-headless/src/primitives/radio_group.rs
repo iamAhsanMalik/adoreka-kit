@@ -2,9 +2,12 @@
 
 use dioxus::prelude::keyboard_types::{Key, NamedKey};
 use dioxus::prelude::*;
+use dioxus_vdom::use_drop;
 
+use crate::core::attributes::use_sync_explicit_id;
 use crate::core::{
-    Orientation, RovingState, aria_bool, data_flag, use_controlled, use_roving_state,
+    Orientation, RovingState, aria_bool, data_flag, merge_attributes, use_controlled,
+    use_roving_state,
 };
 
 #[derive(Clone, Copy)]
@@ -15,7 +18,7 @@ struct RadioGroupCtx {
     roving_loop: ReadSignal<bool>,
     disabled: ReadSignal<bool>,
     roving: RovingState,
-    values: Signal<Vec<String>>,
+    values: Signal<Vec<Option<String>>>,
     disabled_items: Signal<Vec<bool>>,
 }
 
@@ -105,30 +108,74 @@ pub struct ItemProps {
     pub children: Element,
 }
 
+fn clear_radio_slot(mut ctx: RadioGroupCtx, old: usize) {
+    if let Ok(mut vals) = ctx.values.try_write()
+        && let Some(slot) = vals.get_mut(old)
+    {
+        *slot = None;
+    }
+    if let Ok(mut dis) = ctx.disabled_items.try_write()
+        && let Some(slot) = dis.get_mut(old)
+    {
+        *slot = true;
+    }
+}
+
+fn handle_radio_keydown(ctx: &RadioGroupCtx, idx: usize, evt: &KeyboardEvent) {
+    if (ctx.disabled)() {
+        return;
+    }
+    let target = match ((ctx.horizontal)(), evt.key()) {
+        (true, Key::Named(NamedKey::ArrowRight)) | (false, Key::Named(NamedKey::ArrowDown)) => {
+            ctx.roving.focus_move(idx, 1, (ctx.roving_loop)())
+        }
+        (true, Key::Named(NamedKey::ArrowLeft)) | (false, Key::Named(NamedKey::ArrowUp)) => {
+            ctx.roving.focus_move(idx, -1, (ctx.roving_loop)())
+        }
+        (_, Key::Named(NamedKey::Home)) => ctx.roving.focus_first(),
+        (_, Key::Named(NamedKey::End)) => ctx.roving.focus_last(),
+        _ => return,
+    };
+    evt.prevent_default();
+    let target_enabled = ctx.disabled_items.peek().get(target).copied() == Some(false);
+    if target_enabled
+        && let Some(Some(next_val)) = ctx.values.peek().get(target)
+        && ctx.value.peek().as_str() != next_val.as_str()
+    {
+        ctx.set_value.call(next_val.clone());
+    }
+}
+
 /// Individual radio button (`role="radio"`, `aria-checked`, roving `tabindex`).
 #[component]
 pub fn Item(props: ItemProps) -> Element {
     let mut ctx = use_context::<RadioGroupCtx>();
+    let idx = props.index;
     let is_checked = ctx.value.read().as_str() == props.value;
     let is_disabled = (ctx.disabled)() || (props.disabled)();
-    let item_id = ctx.roving.item_id(props.index);
-    ctx.roving.register(props.index, item_id.clone(), is_disabled);
+    let item_id_sig = use_signal(|| ctx.roving.item_id(idx));
+    use_sync_explicit_id(item_id_sig, &props.attributes);
+    let item_id = item_id_sig.read().clone();
+    ctx.roving.register(idx, item_id.clone(), is_disabled);
 
     let val_reg = props.value.clone();
-    let idx = props.index;
+    let mut last_idx = use_hook(|| CopyValue::new(idx));
     use_effect(use_reactive!(|(idx, val_reg, is_disabled)| {
-        let needs_update = ctx.values.peek().get(idx) != Some(&val_reg);
-        if needs_update {
+        let old = *last_idx.peek();
+        if old != idx {
+            clear_radio_slot(ctx, old);
+            last_idx.set(idx);
+        }
+        if ctx.values.peek().get(idx).and_then(Option::as_ref) != Some(&val_reg) {
             let mut list = ctx.values.write();
             if list.len() <= idx {
-                list.resize(idx + 1, String::new());
+                list.resize(idx + 1, None);
             }
             if let Some(slot) = list.get_mut(idx) {
-                slot.clone_from(&val_reg);
+                *slot = Some(val_reg);
             }
         }
-        let needs_disabled = ctx.disabled_items.peek().get(idx).copied() != Some(is_disabled);
-        if needs_disabled {
+        if ctx.disabled_items.peek().get(idx).copied() != Some(is_disabled) {
             let mut list = ctx.disabled_items.write();
             if list.len() <= idx {
                 list.resize(idx + 1, true);
@@ -138,9 +185,9 @@ pub fn Item(props: ItemProps) -> Element {
             }
         }
     }));
-    use_hook(move || {
-        if is_checked && !is_disabled {
-            ctx.roving.set_focused(idx);
+    use_drop(move || {
+        if let Ok(old) = last_idx.try_peek().map(|g| *g) {
+            clear_radio_slot(ctx, old);
         }
     });
     use_effect(use_reactive!(|(is_checked, is_disabled, idx)| {
@@ -149,12 +196,18 @@ pub fn Item(props: ItemProps) -> Element {
         }
     }));
 
-    let tab_index = if ctx.roving.is_tab_stop(props.index) { 0 } else { -1 };
+    let is_tab = if ctx.roving.is_tab_stop(idx) {
+        !is_disabled
+    } else {
+        is_checked && !is_disabled && !ctx.roving.has_enabled_item()
+    };
+    let tab_index = if is_tab { 0 } else { -1 };
     let val_click = props.value.clone();
+    let merged =
+        merge_attributes(vec![vec![Attribute::new("id", item_id, None, false)], props.attributes]);
 
     rsx! {
         button {
-            id: "{item_id}",
             r#type: "button",
             role: "radio",
             aria_checked: if is_checked { "true" } else { "false" },
@@ -165,44 +218,18 @@ pub fn Item(props: ItemProps) -> Element {
             "data-checked": data_flag(is_checked),
             "data-unchecked": data_flag(!is_checked),
             "data-disabled": aria_bool(is_disabled),
-            onmounted: move |evt| ctx.roving.register_mounted(props.index, evt.data()),
-            onfocus: move |_| ctx.roving.set_focused(props.index),
+            onmounted: move |evt| ctx.roving.register_mounted(idx, evt.data()),
+            onfocus: move |_| ctx.roving.set_focused(idx),
             onclick: move |_| {
-                if (ctx.disabled)() || (props.disabled)() {
-                    return;
-                }
-                ctx.roving.set_focused(props.index);
-                if ctx.value.peek().as_str() != val_click {
-                    ctx.set_value.call(val_click.clone());
+                if !((ctx.disabled)() || (props.disabled)()) {
+                    ctx.roving.set_focused(idx);
+                    if ctx.value.peek().as_str() != val_click {
+                        ctx.set_value.call(val_click.clone());
+                    }
                 }
             },
-            onkeydown: move |evt: KeyboardEvent| {
-                if (ctx.disabled)() {
-                    return;
-                }
-                let target = match ((ctx.horizontal)(), evt.key()) {
-                    (true, Key::Named(NamedKey::ArrowRight))
-                    | (false, Key::Named(NamedKey::ArrowDown)) => {
-                        ctx.roving.focus_move(props.index, 1, (ctx.roving_loop)())
-                    }
-                    (true, Key::Named(NamedKey::ArrowLeft))
-                    | (false, Key::Named(NamedKey::ArrowUp)) => {
-                        ctx.roving.focus_move(props.index, -1, (ctx.roving_loop)())
-                    }
-                    (_, Key::Named(NamedKey::Home)) => ctx.roving.focus_first(),
-                    (_, Key::Named(NamedKey::End)) => ctx.roving.focus_last(),
-                    _ => return,
-                };
-                evt.prevent_default();
-                let target_enabled = ctx.disabled_items.peek().get(target).copied() == Some(false);
-                if target_enabled
-                    && let Some(next_val) = ctx.values.peek().get(target).filter(|v| !v.is_empty())
-                    && ctx.value.peek().as_str() != next_val.as_str()
-                {
-                    ctx.set_value.call(next_val.clone());
-                }
-            },
-            ..props.attributes,
+            onkeydown: move |evt: KeyboardEvent| handle_radio_keydown(&ctx, idx, &evt),
+            ..merged,
             {props.children}
         }
     }

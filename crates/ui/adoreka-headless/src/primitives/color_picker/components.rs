@@ -5,7 +5,9 @@ use std::rc::Rc;
 use dioxus::prelude::*;
 
 use super::color::HsvColor;
-use super::pointer::{MAX_HUE, step_area_key, step_hue_key, with_element_rect};
+use super::pointer::{
+    MAX_HUE, capture_pointer, release_pointer, step_area_key, step_hue_key, with_element_rect,
+};
 use crate::core::{aria_bool, data_flag, merge_attributes, use_controlled, use_unique_id};
 
 #[derive(Clone, Copy)]
@@ -92,11 +94,13 @@ pub fn Area(props: AreaProps) -> Element {
             }
         });
     };
+    let s_pct = (c.s * 100.0).round() as i32;
+    let v_pct = (c.v * 100.0).round() as i32;
     rsx! {
         div {
             role: "application",
             aria_roledescription: "2D Slider",
-            aria_label: "Color saturation and brightness",
+            aria_label: "Color saturation and brightness, saturation {s_pct}%, brightness {v_pct}%",
             tabindex: if is_disabled { "-1" } else { "0" },
             "data-slot": "color-area",
             "data-disabled": data_flag(is_disabled),
@@ -108,6 +112,8 @@ pub fn Area(props: AreaProps) -> Element {
             },
             onpointerdown: move |evt: PointerEvent| {
                 if !(ctx.disabled)() {
+                    let aid = area_id.peek().clone();
+                    capture_pointer(&aid, evt.data().pointer_id());
                     dragging.set(true);
                     update_from_pointer(evt);
                 }
@@ -117,7 +123,11 @@ pub fn Area(props: AreaProps) -> Element {
                     update_from_pointer(evt);
                 }
             },
-            onpointerup: move |_| dragging.set(false),
+            onpointerup: move |evt: PointerEvent| {
+                let aid = area_id.peek().clone();
+                release_pointer(&aid, evt.data().pointer_id());
+                dragging.set(false);
+            },
             onpointercancel: move |_| dragging.set(false),
             onlostpointercapture: move |_| dragging.set(false),
             onkeydown: move |evt: KeyboardEvent| {
@@ -188,6 +198,8 @@ pub fn HueSlider(props: HueSliderProps) -> Element {
             },
             onpointerdown: move |evt: PointerEvent| {
                 if !(ctx.disabled)() {
+                    let hid = hue_id.peek().clone();
+                    capture_pointer(&hid, evt.data().pointer_id());
                     dragging.set(true);
                     update_hue(evt);
                 }
@@ -197,7 +209,11 @@ pub fn HueSlider(props: HueSliderProps) -> Element {
                     update_hue(evt);
                 }
             },
-            onpointerup: move |_| dragging.set(false),
+            onpointerup: move |evt: PointerEvent| {
+                let hid = hue_id.peek().clone();
+                release_pointer(&hid, evt.data().pointer_id());
+                dragging.set(false);
+            },
             onpointercancel: move |_| dragging.set(false),
             onlostpointercapture: move |_| dragging.set(false),
             onkeydown: move |evt: KeyboardEvent| {

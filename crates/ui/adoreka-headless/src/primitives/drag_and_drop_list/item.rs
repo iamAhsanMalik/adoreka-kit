@@ -30,7 +30,7 @@ fn handle_item_keydown(mut ctx: DndCtx, index: usize, evt: &KeyboardEvent) {
         Key::Named(NamedKey::ArrowDown) => {
             evt.prevent_default();
             if grabbed_here {
-                let max = ctx.items.peek().len().saturating_sub(1);
+                let max = ctx.current_items().len().saturating_sub(1);
                 if index < max {
                     ctx.move_item(index, index + 1);
                 }
@@ -99,7 +99,8 @@ pub fn Item(props: ItemProps) -> Element {
             "data-drop-edge": drop_edge,
             onmounted: move |evt| ctx.roving.register_mounted(props.index, evt.data()),
             onfocus: move |_| ctx.roving.set_focused(props.index),
-            ondragstart: move |_| {
+            ondragstart: move |evt: DragEvent| {
+                let _ = evt.data_transfer().set_data("text/plain", &props.index.to_string());
                 ctx.dragging.set(Some(props.index));
                 ctx.drop_target.set(None);
                 ctx.announcement.set(format!("Dragging item at position {}.", props.index + 1));
@@ -119,12 +120,12 @@ pub fn Item(props: ItemProps) -> Element {
                 evt.prevent_default();
                 let raw_target = ctx.drop_target.take();
                 if let Some(from) = ctx.dragging.take() {
-                    let len = ctx.items.peek().len();
+                    let len = ctx.current_items().len();
                     let to = match raw_target {
                         Some((target_idx, after)) => compute_drop_index(from, target_idx, after, len),
                         None => props.index,
                     };
-                    ctx.move_item(from, to);
+                    ctx.move_item_drop(from, to);
                 }
             },
             ondragend: move |_| ctx.clear_drag(),

@@ -1,53 +1,53 @@
 //! Non-modal hover/focus card primitives (`Trigger` + `Popup`) with hoverable popup,
 //! LIFO Escape dismissal, and viewport-aware floating placement.
 
-use dioxus::prelude::keyboard_types::{Key, NamedKey};
+mod parts;
+
 use dioxus::prelude::*;
 
 use crate::core::attributes::use_sync_explicit_id;
 use crate::core::dom::{self, TimeoutGuard};
-use crate::core::{
-    ContentAlign, ContentSide, FloatingOptions, aria_bool, data_flag, merge_attributes,
-    use_controlled, use_escape_layer, use_floating, use_unique_id,
-};
+use crate::core::{aria_bool, merge_attributes, use_controlled, use_unique_id};
+
+pub use parts::{Popup, PopupProps};
 
 #[derive(Clone, Copy)]
-struct HoverCardCtx {
-    open: Memo<bool>,
-    set_open: Callback<bool>,
-    disabled: ReadSignal<bool>,
-    close_delay_ms: Signal<u32>,
-    close_timer: CopyValue<Option<TimeoutGuard>>,
-    trigger_id: Signal<String>,
-    popup_id: Signal<String>,
-    trigger_hovered: Signal<bool>,
-    popup_hovered: Signal<bool>,
-    focused: Signal<bool>,
-    popup_focused: Signal<bool>,
+pub(super) struct HoverCardCtx {
+    pub(super) open: Memo<bool>,
+    pub(super) set_open: Callback<bool>,
+    pub(super) disabled: ReadSignal<bool>,
+    pub(super) close_delay_ms: Signal<u32>,
+    pub(super) close_timer: CopyValue<Option<TimeoutGuard>>,
+    pub(super) trigger_id: Signal<String>,
+    pub(super) popup_id: Signal<String>,
+    pub(super) trigger_hovered: Signal<bool>,
+    pub(super) popup_hovered: Signal<bool>,
+    pub(super) focused: Signal<bool>,
+    pub(super) popup_focused: Signal<bool>,
 }
 
 impl HoverCardCtx {
-    fn is_engaged(self) -> bool {
+    pub(super) fn is_engaged(self) -> bool {
         *self.trigger_hovered.peek()
             || *self.popup_hovered.peek()
             || *self.focused.peek()
             || *self.popup_focused.peek()
     }
 
-    fn sync_open(self) {
+    pub(super) fn sync_open(self) {
         let should_open = !(self.disabled)() && self.is_engaged();
         if should_open != (self.open)() {
             self.set_open.call(should_open);
         }
     }
 
-    fn cancel_close(mut self) {
+    pub(super) fn cancel_close(mut self) {
         if let Ok(mut slot) = self.close_timer.try_write() {
             *slot = None;
         }
     }
 
-    fn schedule_close(mut self) {
+    pub(super) fn schedule_close(mut self) {
         if (self.disabled)() {
             self.cancel_close();
             if (self.open)() {
@@ -82,7 +82,7 @@ impl HoverCardCtx {
         }
     }
 
-    fn dismiss_immediately(mut self) {
+    pub(super) fn dismiss_immediately(mut self) {
         self.cancel_close();
         self.trigger_hovered.set(false);
         self.popup_hovered.set(false);
@@ -177,13 +177,15 @@ pub struct TriggerProps {
 #[component]
 pub fn Trigger(props: TriggerProps) -> Element {
     let mut ctx = use_context::<HoverCardCtx>();
+    use_sync_explicit_id(ctx.trigger_id, &props.attributes);
     let is_open = (ctx.open)();
     let tid = ctx.trigger_id.read().clone();
     let pid = ctx.popup_id.read().clone();
+    let merged =
+        merge_attributes(vec![vec![Attribute::new("id", tid, None, false)], props.attributes]);
 
     rsx! {
         button {
-            id: "{tid}",
             r#type: "button",
             aria_expanded: aria_bool(is_open),
             aria_controls: is_open.then_some(pid.clone()),
@@ -225,118 +227,6 @@ pub fn Trigger(props: TriggerProps) -> Element {
             onfocusout: move |_| {
                 ctx.focused.set(false);
                 ctx.schedule_close();
-            },
-            ..props.attributes,
-            {props.children}
-        }
-    }
-}
-
-/// Props for [`Popup`].
-#[derive(Props, Clone, PartialEq)]
-pub struct PopupProps {
-    /// Placement side relative to trigger.
-    #[props(default = ContentSide::Bottom)]
-    pub side: ContentSide,
-    /// Placement alignment relative to trigger.
-    #[props(default = ContentAlign::Center)]
-    pub align: ContentAlign,
-    /// Offset gap between trigger and card in pixels.
-    #[props(default = 6.0)]
-    pub side_offset: f64,
-    /// Automatically flip/shift within the viewport using `use_floating` on `wasm32`.
-    #[props(default = true)]
-    pub auto_position: bool,
-    /// Additional HTML attributes.
-    #[props(extends = GlobalAttributes)]
-    pub attributes: Vec<Attribute>,
-    /// Popup content.
-    pub children: Element,
-}
-
-/// Floating content panel dismissible via LIFO Escape stack and safe to hover over.
-#[component]
-pub fn Popup(props: PopupProps) -> Element {
-    let mut ctx = use_context::<HoverCardCtx>();
-    use_sync_explicit_id(ctx.popup_id, &props.attributes);
-    let auto_pos_prop = props.auto_position;
-    let mut auto_pos = use_signal(|| auto_pos_prop);
-    use_effect(use_reactive!(|(auto_pos_prop,)| {
-        if *auto_pos.peek() != auto_pos_prop {
-            auto_pos.set(auto_pos_prop);
-        }
-    }));
-    let float_open = use_memo(move || *auto_pos.read() && (ctx.open)());
-    let floating = use_floating(
-        float_open,
-        ctx.trigger_id,
-        ctx.popup_id,
-        FloatingOptions {
-            side: props.side,
-            align: props.align,
-            side_offset: props.side_offset,
-            ..FloatingOptions::default()
-        },
-    );
-    use_escape_layer(ctx.open, move || {
-        ctx.dismiss_immediately();
-    });
-
-    if !(ctx.open)() {
-        return rsx! {};
-    }
-    let pid = ctx.popup_id.read().clone();
-    let placement = if props.auto_position { floating.read().clone() } else { None };
-    let (side_attr, align_attr, style_attr) = match placement {
-        Some(pos) => (pos.side.as_str(), pos.align.as_str(), Some(pos.style)),
-        None => (props.side.as_str(), props.align.as_str(), None),
-    };
-    let mut base_attrs = vec![Attribute::new("id", pid, None, false)];
-    if let Some(st) = style_attr {
-        base_attrs.push(Attribute::new("style", st, None, false));
-    }
-    let merged = merge_attributes(vec![base_attrs, props.attributes]);
-    rsx! {
-        div {
-            role: "region",
-            "data-slot": "hover-card-popup",
-            "data-state": "open",
-            "data-open": data_flag(true),
-            "data-side": side_attr,
-            "data-align": align_attr,
-            onpointerenter: move |_| {
-                ctx.cancel_close();
-                ctx.popup_hovered.set(true);
-                ctx.sync_open();
-            },
-            onmouseenter: move |_| {
-                ctx.cancel_close();
-                ctx.popup_hovered.set(true);
-                ctx.sync_open();
-            },
-            onpointerleave: move |_| {
-                ctx.popup_hovered.set(false);
-                ctx.schedule_close();
-            },
-            onmouseleave: move |_| {
-                ctx.popup_hovered.set(false);
-                ctx.schedule_close();
-            },
-            onfocusin: move |_| {
-                ctx.cancel_close();
-                ctx.popup_focused.set(true);
-                ctx.sync_open();
-            },
-            onfocusout: move |_| {
-                ctx.popup_focused.set(false);
-                ctx.schedule_close();
-            },
-            onkeydown: move |evt: KeyboardEvent| {
-                if matches!(evt.key(), Key::Named(NamedKey::Escape)) {
-                    evt.prevent_default();
-                    evt.stop_propagation();
-                    ctx.dismiss_immediately();
-                }
             },
             ..merged,
             {props.children}

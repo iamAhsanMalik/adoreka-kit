@@ -5,7 +5,7 @@ mod thumb;
 
 use dioxus::prelude::*;
 
-use self::context::{SliderCtx, use_sync_slider_ctx};
+use self::context::{SliderCtx, capture_pointer, release_pointer, use_sync_slider_ctx};
 pub use self::thumb::{Thumb, ThumbProps};
 use crate::core::{Orientation, data_flag, merge_attributes, use_controlled};
 
@@ -186,6 +186,8 @@ pub fn Track(props: TrackProps) -> Element {
             onmounted: move |evt| ctx.register_track_mounted(evt.data()),
             onpointerdown: move |evt: PointerEvent| {
                 if !(ctx.disabled)() {
+                    let tid = ctx.track_id.peek().clone();
+                    capture_pointer(&tid, evt.data().pointer_id());
                     ctx.dragging.set(true);
                     let c = evt.client_coordinates();
                     ctx.set_from_client(c.x, c.y, true);
@@ -197,7 +199,11 @@ pub fn Track(props: TrackProps) -> Element {
                     ctx.set_from_client(c.x, c.y, false);
                 }
             },
-            onpointerup: move |_| ctx.clear_drag(),
+            onpointerup: move |evt: PointerEvent| {
+                let tid = ctx.track_id.peek().clone();
+                release_pointer(&tid, evt.data().pointer_id());
+                ctx.clear_drag();
+            },
             onpointercancel: move |_| ctx.clear_drag(),
             onlostpointercapture: move |_| ctx.clear_drag(),
             ..props.attributes,

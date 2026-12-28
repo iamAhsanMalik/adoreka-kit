@@ -1,35 +1,40 @@
 //! Accessible popover primitives with placement attributes, Escape, and outside dismissal.
 
+mod parts;
+
 use std::rc::Rc;
 
+#[cfg(not(target_arch = "wasm32"))]
 use dioxus::prelude::keyboard_types::{Key, NamedKey};
 use dioxus::prelude::*;
-use dioxus_vdom::use_drop;
 
 use crate::core::attributes::use_sync_explicit_id;
 use crate::core::{
     ContentAlign, ContentSide, FloatingOptions, aria_bool, data_flag, dom, merge_attributes,
-    use_controlled, use_escape_layer, use_floating, use_focus_trap, use_outside_dismiss_when,
-    use_outside_scroll_lock, use_unique_id,
+    use_animated_open, use_controlled, use_escape_layer, use_floating, use_focus_trap,
+    use_outside_dismiss_when, use_outside_scroll_lock, use_unique_id,
 };
 
+pub use Popup as Content;
+pub use parts::{Close, CloseProps, Description, DescriptionProps, Title, TitleProps};
+
 #[derive(Clone, Copy)]
-struct PopoverCtx {
-    open: Memo<bool>,
-    set_open: Callback<bool>,
-    is_modal: ReadSignal<bool>,
-    root_id: Signal<String>,
-    trigger_id: Signal<String>,
-    trigger_mounted: CopyValue<Option<Rc<MountedData>>>,
-    popup_id: Signal<String>,
-    title_id: Signal<String>,
-    desc_id: Signal<String>,
-    has_title: Signal<bool>,
-    has_desc: Signal<bool>,
+pub(super) struct PopoverCtx {
+    pub(super) open: Memo<bool>,
+    pub(super) set_open: Callback<bool>,
+    pub(super) is_modal: ReadSignal<bool>,
+    pub(super) root_id: Signal<String>,
+    pub(super) trigger_id: Signal<String>,
+    pub(super) trigger_mounted: CopyValue<Option<Rc<MountedData>>>,
+    pub(super) popup_id: Signal<String>,
+    pub(super) title_id: Signal<String>,
+    pub(super) desc_id: Signal<String>,
+    pub(super) has_title: Signal<bool>,
+    pub(super) has_desc: Signal<bool>,
 }
 
 impl PopoverCtx {
-    fn close_and_restore_focus(self) {
+    pub(super) fn close_and_restore_focus(self) {
         if (self.open)() {
             self.set_open.call(false);
         }
@@ -65,6 +70,7 @@ pub struct RootProps {
 pub fn Root(props: RootProps) -> Element {
     let (open, set_open) = use_controlled(props.open, props.default_open, props.on_open_change);
     let root_id = use_unique_id();
+    use_sync_explicit_id(root_id, &props.attributes);
     let trigger_id = use_unique_id();
     let trigger_mounted = use_hook(|| CopyValue::new(None::<Rc<MountedData>>));
     let popup_id = use_unique_id();
@@ -89,12 +95,13 @@ pub fn Root(props: RootProps) -> Element {
 
     let rid = root_id.read().clone();
     let is_open = open();
+    let merged =
+        merge_attributes(vec![vec![Attribute::new("id", rid, None, false)], props.attributes]);
     rsx! {
         div {
-            id: "{rid}",
             "data-slot": "popover",
             "data-state": if is_open { "open" } else { "closed" },
-            ..props.attributes,
+            ..merged,
             {props.children}
         }
     }
@@ -126,7 +133,7 @@ pub fn Trigger(props: TriggerProps) -> Element {
             r#type: "button",
             aria_haspopup: "dialog",
             aria_expanded: aria_bool(is_open),
-            aria_controls: "{pid}",
+            aria_controls: is_open.then_some(pid),
             "data-slot": "popover-trigger",
             "data-state": if is_open { "open" } else { "closed" },
             onmounted: move |evt| ctx.trigger_mounted.set(Some(evt.data())),
@@ -167,6 +174,7 @@ pub struct PopupProps {
 pub fn Popup(props: PopupProps) -> Element {
     let ctx = use_context::<PopoverCtx>();
     use_sync_explicit_id(ctx.popup_id, &props.attributes);
+    let anim = use_animated_open(ctx.open);
     let auto_pos_prop = props.auto_position;
     let mut auto_pos = use_signal(|| auto_pos_prop);
     use_effect(use_reactive!(|(auto_pos_prop,)| {
@@ -174,7 +182,7 @@ pub fn Popup(props: PopupProps) -> Element {
             auto_pos.set(auto_pos_prop);
         }
     }));
-    let float_open = use_memo(move || *auto_pos.read() && (ctx.open)());
+    let float_open = use_memo(move || *auto_pos.read() && anim.render());
     let floating = use_floating(
         float_open,
         ctx.trigger_id,
@@ -198,9 +206,10 @@ pub fn Popup(props: PopupProps) -> Element {
         }
     });
 
-    if !(ctx.open)() {
+    if !anim.render() {
         return rsx! {};
     }
+    let is_open = (ctx.open)();
     let pid = ctx.popup_id.read().clone();
     let tid = ctx.title_id.read().clone();
     let did = ctx.desc_id.read().clone();
@@ -224,118 +233,25 @@ pub fn Popup(props: PopupProps) -> Element {
             aria_modal: aria_bool(is_modal),
             aria_labelledby: labelledby,
             aria_describedby: describedby,
+            tabindex: is_modal.then_some("-1"),
             "data-slot": "popover-popup",
-            "data-state": "open",
-            "data-open": data_flag(true),
+            "data-state": if is_open { "open" } else { "closed" },
+            "data-open": data_flag(is_open),
             "data-side": side_attr,
             "data-align": align_attr,
+            onmounted: move |evt| anim.onmounted(evt.data()),
             onkeydown: move |evt: KeyboardEvent| {
+                #[cfg(not(target_arch = "wasm32"))]
                 if matches!(evt.key(), Key::Named(NamedKey::Escape)) {
                     evt.prevent_default();
                     evt.stop_propagation();
                     ctx.close_and_restore_focus();
                 }
+                #[cfg(target_arch = "wasm32")]
+                let _ = (evt, ctx);
             },
             ..merged,
             {props.children}
         }
     }
 }
-
-/// Props for [`Title`].
-#[derive(Props, Clone, PartialEq)]
-pub struct TitleProps {
-    /// Additional HTML attributes.
-    #[props(extends = GlobalAttributes)]
-    pub attributes: Vec<Attribute>,
-    /// Heading text.
-    pub children: Element,
-}
-
-/// Accessible popover heading linked via `aria-labelledby`.
-#[component]
-pub fn Title(props: TitleProps) -> Element {
-    let mut ctx = use_context::<PopoverCtx>();
-    use_sync_explicit_id(ctx.title_id, &props.attributes);
-    use_effect(move || {
-        if !*ctx.has_title.peek() {
-            ctx.has_title.set(true);
-        }
-    });
-    use_drop(move || {
-        if ctx.has_title.try_peek().is_ok_and(|v| *v)
-            && let Ok(mut has) = ctx.has_title.try_write()
-        {
-            *has = false;
-        }
-    });
-    let tid = ctx.title_id.read().clone();
-    let merged =
-        merge_attributes(vec![vec![Attribute::new("id", tid, None, false)], props.attributes]);
-    rsx! {
-        div { "data-slot": "popover-title", ..merged, {props.children} }
-    }
-}
-
-/// Props for [`Description`].
-#[derive(Props, Clone, PartialEq)]
-pub struct DescriptionProps {
-    /// Additional HTML attributes.
-    #[props(extends = GlobalAttributes)]
-    pub attributes: Vec<Attribute>,
-    /// Supporting copy.
-    pub children: Element,
-}
-
-/// Accessible popover description linked via `aria-describedby`.
-#[component]
-pub fn Description(props: DescriptionProps) -> Element {
-    let mut ctx = use_context::<PopoverCtx>();
-    use_sync_explicit_id(ctx.desc_id, &props.attributes);
-    use_effect(move || {
-        if !*ctx.has_desc.peek() {
-            ctx.has_desc.set(true);
-        }
-    });
-    use_drop(move || {
-        if ctx.has_desc.try_peek().is_ok_and(|v| *v)
-            && let Ok(mut has) = ctx.has_desc.try_write()
-        {
-            *has = false;
-        }
-    });
-    let did = ctx.desc_id.read().clone();
-    let merged =
-        merge_attributes(vec![vec![Attribute::new("id", did, None, false)], props.attributes]);
-    rsx! {
-        p { "data-slot": "popover-description", ..merged, {props.children} }
-    }
-}
-
-/// Props for [`Close`].
-#[derive(Props, Clone, PartialEq)]
-pub struct CloseProps {
-    /// Additional HTML attributes.
-    #[props(extends = GlobalAttributes)]
-    pub attributes: Vec<Attribute>,
-    /// Close button label.
-    pub children: Element,
-}
-
-/// Button closing the parent popover.
-#[component]
-pub fn Close(props: CloseProps) -> Element {
-    let ctx = use_context::<PopoverCtx>();
-    rsx! {
-        button {
-            r#type: "button",
-            "data-slot": "popover-close",
-            onclick: move |_| ctx.close_and_restore_focus(),
-            ..props.attributes,
-            {props.children}
-        }
-    }
-}
-
-/// Alias matching Radix/shadcn naming (`Popover::Content`).
-pub use Popup as Content;

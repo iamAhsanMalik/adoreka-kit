@@ -5,7 +5,8 @@ use dioxus::prelude::*;
 use dioxus_vdom::use_drop;
 
 use super::context::{SelectBaseCtx, SelectItemCtx, SelectValueCtx, fallback_label};
-use super::typeahead::{handle_typeahead_char, reset_typeahead, use_sync_explicit_id};
+use super::typeahead::{handle_typeahead_char, reset_typeahead};
+use crate::core::attributes::use_sync_explicit_id;
 use crate::core::{
     ContentAlign, ContentSide, FloatingOptions, aria_bool, data_flag, dom, merge_attributes,
     use_floating, use_unique_id,
@@ -109,18 +110,20 @@ pub struct GroupProps {
 #[derive(Clone, Copy)]
 struct SelectGroupCtx {
     label_id: Signal<String>,
+    has_label: Signal<bool>,
 }
 
 /// Logical option group (`role="group"`).
 #[component]
 pub fn Group(props: GroupProps) -> Element {
     let label_id = use_unique_id();
-    use_context_provider(|| SelectGroupCtx { label_id });
-    let lid = label_id.read().clone();
+    let has_label = use_signal(|| false);
+    use_context_provider(|| SelectGroupCtx { label_id, has_label });
+    let labelledby = (*has_label.read()).then(|| label_id.read().clone());
     rsx! {
         div {
             role: "group",
-            aria_labelledby: "{lid}",
+            aria_labelledby: labelledby,
             "data-slot": "select-group",
             ..props.attributes,
             {props.children}
@@ -141,7 +144,22 @@ pub struct GroupLabelProps {
 /// Non-interactive heading labeling a [`Group`].
 #[component]
 pub fn GroupLabel(props: GroupLabelProps) -> Element {
-    let lid = try_use_context::<SelectGroupCtx>().map(|g| g.label_id.read().clone());
+    let group_ctx = try_use_context::<SelectGroupCtx>();
+    use_effect(move || {
+        if let Some(mut g) = group_ctx
+            && !*g.has_label.peek()
+        {
+            g.has_label.set(true);
+        }
+    });
+    use_drop(move || {
+        if let Some(mut g) = group_ctx
+            && let Ok(mut has) = g.has_label.try_write()
+        {
+            *has = false;
+        }
+    });
+    let lid = group_ctx.map(|g| g.label_id.read().clone());
     rsx! { div { id: lid, "data-slot": "select-group-label", ..props.attributes, {props.children} } }
 }
 
@@ -163,6 +181,33 @@ pub struct ItemProps<T: Clone + PartialEq + 'static> {
     pub attributes: Vec<Attribute>,
     /// Item label content.
     pub children: Element,
+}
+
+fn handle_select_item_keydown(base: &SelectBaseCtx, index: usize, evt: &KeyboardEvent) {
+    match evt.key() {
+        Key::Named(NamedKey::ArrowDown) => {
+            evt.prevent_default();
+            reset_typeahead(*base);
+            base.roving.focus_move(index, 1, true);
+        }
+        Key::Named(NamedKey::ArrowUp) => {
+            evt.prevent_default();
+            reset_typeahead(*base);
+            base.roving.focus_move(index, -1, true);
+        }
+        Key::Named(NamedKey::Home) => {
+            evt.prevent_default();
+            reset_typeahead(*base);
+            base.roving.focus_first();
+        }
+        Key::Named(NamedKey::End) => {
+            evt.prevent_default();
+            reset_typeahead(*base);
+            base.roving.focus_last();
+        }
+        Key::Character(ch) => handle_typeahead_char(*base, &ch),
+        Key::Named(_) => {}
+    }
 }
 
 /// Selectable option (`role="option"`, `aria-selected`, keyboard roving + typeahead).
@@ -223,6 +268,16 @@ pub fn Item<T: Clone + PartialEq + 'static>(props: ItemProps<T>) -> Element {
         }
     }));
     let selected = use_memo(move || val_ctx.is_selected(&val_sel.read()));
+    let sync_label = item_label.clone().unwrap_or_default();
+    use_effect(use_reactive!(|(sync_label,)| {
+        if selected() && !sync_label.is_empty() && !base.multiple {
+            let matches_existing =
+                base.selected_labels.peek().first().is_some_and(|existing| existing == &sync_label);
+            if !matches_existing {
+                base.selected_labels.set(vec![sync_label.clone()]);
+            }
+        }
+    }));
     use_context_provider(|| SelectItemCtx { selected });
 
     let is_selected = selected();
@@ -249,30 +304,7 @@ pub fn Item<T: Clone + PartialEq + 'static>(props: ItemProps<T>) -> Element {
                     val_ctx.select_value(&mut base, val_click.clone(), label_click.clone());
                 }
             },
-            onkeydown: move |evt: KeyboardEvent| match evt.key() {
-                Key::Named(NamedKey::ArrowDown) => {
-                    evt.prevent_default();
-                    reset_typeahead(base);
-                    base.roving.focus_move(props.index, 1, true);
-                }
-                Key::Named(NamedKey::ArrowUp) => {
-                    evt.prevent_default();
-                    reset_typeahead(base);
-                    base.roving.focus_move(props.index, -1, true);
-                }
-                Key::Named(NamedKey::Home) => {
-                    evt.prevent_default();
-                    reset_typeahead(base);
-                    base.roving.focus_first();
-                }
-                Key::Named(NamedKey::End) => {
-                    evt.prevent_default();
-                    reset_typeahead(base);
-                    base.roving.focus_last();
-                }
-                Key::Character(ch) => handle_typeahead_char(base, &ch),
-                Key::Named(_) => {}
-            },
+            onkeydown: move |evt: KeyboardEvent| handle_select_item_keydown(&base, props.index, &evt),
             ..props.attributes,
             {props.children}
         }

@@ -27,10 +27,10 @@ pub(crate) struct CalendarCtx {
     pub range: Signal<Option<DateRange>>,
     pub controlled_range: ReadSignal<Option<DateRange>>,
     pub pending_start: Signal<Option<CalendarDate>>,
-    pub min_date: Option<CalendarDate>,
-    pub max_date: Option<CalendarDate>,
+    pub min_date: Signal<Option<CalendarDate>>,
+    pub max_date: Signal<Option<CalendarDate>>,
     pub disabled_dates: ReadSignal<Vec<CalendarDate>>,
-    pub today: Option<CalendarDate>,
+    pub today: Signal<Option<CalendarDate>>,
     pub is_range: bool,
     pub disabled: ReadSignal<bool>,
     pub on_select: Callback<CalendarDate>,
@@ -58,13 +58,56 @@ impl CalendarCtx {
         if (self.disabled)() {
             return true;
         }
-        if self.min_date.is_some_and(|min| date < min) {
+        if self.min_date.read().is_some_and(|min| date < min) {
             return true;
         }
-        if self.max_date.is_some_and(|max| date > max) {
+        if self.max_date.read().is_some_and(|max| date > max) {
             return true;
         }
         self.disabled_dates.read().contains(&date)
+    }
+
+    pub fn is_prev_month_disabled(&self) -> bool {
+        if (self.disabled)() {
+            return true;
+        }
+        let view = *self.view_date.read();
+        self.min_date.read().is_some_and(|min| (view.year, view.month) <= (min.year, min.month))
+    }
+
+    pub fn is_next_month_disabled(&self) -> bool {
+        if (self.disabled)() {
+            return true;
+        }
+        let view = *self.view_date.read();
+        self.max_date.read().is_some_and(|max| (view.year, view.month) >= (max.year, max.month))
+    }
+
+    pub fn resolve_enabled_date(&self, target: CalendarDate, dir: i64) -> Option<CalendarDate> {
+        let min = *self.min_date.peek();
+        let max = *self.max_date.peek();
+        let mut cursor = target;
+        if let Some(lo) = min
+            && cursor < lo
+        {
+            cursor = lo;
+        }
+        if let Some(hi) = max
+            && cursor > hi
+        {
+            cursor = hi;
+        }
+        let step = if dir < 0 { -1 } else { 1 };
+        for _ in 0..366 {
+            if min.is_some_and(|lo| cursor < lo) || max.is_some_and(|hi| cursor > hi) {
+                return None;
+            }
+            if !self.is_date_disabled(cursor) {
+                return Some(cursor);
+            }
+            cursor = cursor.add_days(step);
+        }
+        None
     }
 
     pub fn select_day(&mut self, date: CalendarDate) {
@@ -105,15 +148,26 @@ impl CalendarCtx {
         if (self.disabled)() {
             return;
         }
+        if delta < 0 && self.is_prev_month_disabled() {
+            return;
+        }
+        if delta > 0 && self.is_next_month_disabled() {
+            return;
+        }
         let next_view = self.view_date.peek().add_months(delta);
         let cur_focus = *self.focused_date.peek();
-        let clamped_focus = CalendarDate::new(next_view.year, next_view.month, cur_focus.day);
+        let raw_focus = CalendarDate::new(next_view.year, next_view.month, cur_focus.day);
+        let dir = if delta < 0 { -1 } else { 1 };
+        let next_focus = self.resolve_enabled_date(raw_focus, dir).unwrap_or(raw_focus);
         self.view_date.set(next_view);
-        self.focused_date.set(clamped_focus);
-        self.pending_focus.set(Some(clamped_focus));
+        self.focused_date.set(next_focus);
+        self.pending_focus.set(Some(next_focus));
     }
 
-    pub fn move_focus(&mut self, next: CalendarDate) {
+    pub fn move_focus_dir(&mut self, raw_target: CalendarDate, dir: i64) {
+        let Some(next) = self.resolve_enabled_date(raw_target, dir) else {
+            return;
+        };
         self.focused_date.set(next);
         let cur_view = *self.view_date.peek();
         if next.year != cur_view.year || next.month != cur_view.month {

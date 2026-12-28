@@ -25,9 +25,40 @@ pub struct TagGroupCtx {
 
 pub(crate) struct TagSelectionCtx<T: Clone + PartialEq + 'static> {
     pub selected: Signal<Vec<T>>,
+    pub controlled: Memo<Option<Vec<T>>>,
     pub multiple: bool,
     pub on_change: Callback<Vec<T>>,
     pub on_remove: Callback<T>,
+}
+
+impl<T: Clone + PartialEq + 'static> TagSelectionCtx<T> {
+    pub fn is_controlled(&self) -> bool {
+        self.controlled.peek().is_some()
+    }
+
+    pub fn current_selected(&self) -> Vec<T> {
+        self.controlled.read().clone().unwrap_or_else(|| self.selected.read().clone())
+    }
+
+    pub fn peek_selected(&self) -> Vec<T> {
+        self.controlled.peek().clone().unwrap_or_else(|| self.selected.peek().clone())
+    }
+
+    pub fn set_selected(&mut self, next: Vec<T>) {
+        if !self.is_controlled() {
+            self.selected.set(next.clone());
+        }
+        self.on_change.call(next);
+    }
+
+    pub fn remove_value(&mut self, val: &T) {
+        let mut next = self.peek_selected();
+        let before = next.len();
+        next.retain(|item| item != val);
+        if next.len() != before {
+            self.set_selected(next);
+        }
+    }
 }
 
 // Manual Clone/Copy avoids an unnecessary T: Clone/Copy bound from #[derive(Clone, Copy)].
@@ -43,5 +74,6 @@ impl<T: Clone + PartialEq + 'static> Copy for TagSelectionCtx<T> {}
 #[derive(Clone, Copy)]
 pub(crate) struct TagItemCtx {
     pub disabled: Memo<bool>,
+    pub has_remove_btn: Signal<bool>,
     pub remove: Callback<()>,
 }

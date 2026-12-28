@@ -60,7 +60,7 @@ pub struct ListProps {
     pub children: Element,
 }
 
-/// Live region listing queued notifications (`<ol role="region" aria-live="polite">`).
+/// Live region listing queued notifications (`<div role="region"><ol>`).
 #[component]
 pub fn List(props: ListProps) -> Element {
     let mut toasts = use_context::<Toasts>();
@@ -72,39 +72,39 @@ pub fn List(props: ListProps) -> Element {
     });
     let rid = region_id.read().clone();
     let merged = merge_attributes(vec![
-        vec![
-            Attribute::new("id", rid, None, false),
-            Attribute::new("style", format!("--toast-count: {count};"), None, false),
-        ],
+        vec![Attribute::new("style", format!("--toast-count: {count};"), None, false)],
         props.attributes,
     ]);
     rsx! {
-        ol {
+        div {
+            id: "{rid}",
             role: "region",
             tabindex: "-1",
             aria_label: "{props.aria_label}",
             aria_live: "polite",
-            "data-slot": "toast-list",
-            ..merged,
-            for entry in entries {
-                Root {
-                    key: "{entry.id}",
-                    toast_id: Some(entry.id),
-                    toast_type: entry.toast_type,
-                    variant: entry.variant,
-                    Title { "{entry.title}" }
-                    if let Some(desc) = entry.description {
-                        Description { "{desc}" }
-                    }
-                    if entry.dismissible {
-                        Close {
-                            on_close: move |()| toasts.dismiss(entry.id),
-                            "×"
+            ol {
+                "data-slot": "toast-list",
+                ..merged,
+                for entry in entries {
+                    Root {
+                        key: "{entry.id}",
+                        toast_id: Some(entry.id),
+                        toast_type: entry.toast_type,
+                        variant: entry.variant,
+                        Title { "{entry.title}" }
+                        if let Some(desc) = entry.description {
+                            Description { "{desc}" }
+                        }
+                        if entry.dismissible {
+                            Close {
+                                on_close: move |()| toasts.dismiss(entry.id),
+                                "×"
+                            }
                         }
                     }
                 }
+                {props.children}
             }
-            {props.children}
         }
     }
 }
@@ -128,40 +128,49 @@ pub struct RootProps {
     pub children: Element,
 }
 
-/// Individual toast surface (`<li role="alert">` for errors, `<li role="status">` otherwise).
+/// Individual toast surface (`<li>` wrapping `role="alert"` for errors or `role="status"` otherwise).
 #[component]
 pub fn Root(props: RootProps) -> Element {
     let mut toasts = try_use_context::<Toasts>();
+    let mut is_hovered = use_signal(|| false);
+    let mut is_focused = use_signal(|| false);
     let toast_id = props.toast_id;
     let role = if props.toast_type == ToastType::Error { "alert" } else { "status" };
     rsx! {
         li {
-            role: role,
             "data-slot": "toast",
             "data-type": props.toast_type.as_str(),
             "data-variant": props.variant.as_str(),
             onmouseenter: move |_| {
+                is_hovered.set(true);
                 if let (Some(ctx), Some(id)) = (toasts.as_mut(), toast_id) {
                     ctx.pause(id);
                 }
             },
             onfocusin: move |_| {
+                is_focused.set(true);
                 if let (Some(ctx), Some(id)) = (toasts.as_mut(), toast_id) {
                     ctx.pause(id);
                 }
             },
             onmouseleave: move |_| {
-                if let (Some(ctx), Some(id)) = (toasts.as_mut(), toast_id) {
+                is_hovered.set(false);
+                if !*is_focused.peek()
+                    && let (Some(ctx), Some(id)) = (toasts.as_mut(), toast_id)
+                {
                     ctx.resume(id);
                 }
             },
             onfocusout: move |_| {
-                if let (Some(ctx), Some(id)) = (toasts.as_mut(), toast_id) {
+                is_focused.set(false);
+                if !*is_hovered.peek()
+                    && let (Some(ctx), Some(id)) = (toasts.as_mut(), toast_id)
+                {
                     ctx.resume(id);
                 }
             },
             ..props.attributes,
-            {props.children}
+            div { role: role, {props.children} }
         }
     }
 }

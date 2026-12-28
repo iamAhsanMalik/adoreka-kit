@@ -106,14 +106,18 @@ pub fn Root<T: Clone + PartialEq + 'static>(props: RootProps<T>) -> Element {
     });
 
     let controlled_val = props.value;
+    let is_controlled = use_memo(move || controlled_val.read().is_some());
     use_effect(move || {
         if let Some(ext) = controlled_val.cloned() {
             let next_labels: Vec<String> =
                 ext.as_ref().and_then(fallback_label).into_iter().collect();
             let next_vals: Vec<T> = ext.into_iter().collect();
             if *selected.peek() != next_vals {
+                let clear_or_has_label = next_vals.is_empty() || !next_labels.is_empty();
                 selected.set(next_vals);
-                selected_labels.set(next_labels);
+                if clear_or_has_label {
+                    selected_labels.set(next_labels);
+                }
             }
         }
     });
@@ -135,6 +139,7 @@ pub fn Root<T: Clone + PartialEq + 'static>(props: RootProps<T>) -> Element {
     });
     use_context_provider(|| SelectValueCtx {
         selected,
+        is_controlled,
         multiple: false,
         on_change: props.on_value_change,
     });
@@ -191,7 +196,7 @@ pub fn Trigger(props: TriggerProps) -> Element {
             role: "combobox",
             aria_haspopup: "listbox",
             aria_expanded: aria_bool(is_open),
-            aria_controls: "{pid}",
+            aria_controls: is_open.then_some(pid),
             disabled: is_disabled,
             "data-slot": "select-trigger",
             "data-state": if is_open { "open" } else { "closed" },

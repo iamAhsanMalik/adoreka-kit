@@ -51,17 +51,17 @@ pub fn Item<T: Clone + PartialEq + 'static>(props: ItemProps<T>) -> Element {
             onclick: move |_| {
                 if !((ctx.disabled)() || (props.disabled)()) {
                     props.on_select.call(val.clone());
-                    ctx.set_open.call(false);
+                    ctx.close_and_restore_focus();
                 }
             },
             onkeydown: move |evt: KeyboardEvent| match evt.key() {
                 Key::Named(NamedKey::ArrowDown) => {
                     evt.prevent_default();
-                    ctx.roving.focus_move(props.index, 1, (ctx.roving_loop)());
+                    ctx.roving.focus_move(props.index, 1, *ctx.roving_loop.peek());
                 }
                 Key::Named(NamedKey::ArrowUp) => {
                     evt.prevent_default();
-                    ctx.roving.focus_move(props.index, -1, (ctx.roving_loop)());
+                    ctx.roving.focus_move(props.index, -1, *ctx.roving_loop.peek());
                 }
                 Key::Named(NamedKey::Home) => {
                     evt.prevent_default();

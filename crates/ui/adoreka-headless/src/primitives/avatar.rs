@@ -3,7 +3,8 @@
 use dioxus::prelude::*;
 use dioxus_vdom::use_drop;
 
-use crate::core::{ImageLoadStatus, dom, use_unique_id};
+use crate::core::attributes::use_sync_explicit_id;
+use crate::core::{ImageLoadStatus, dom, merge_attributes, use_unique_id};
 
 /// Loading lifecycle state of an [`Image`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -129,12 +130,17 @@ pub struct ImageProps {
 pub fn Image(props: ImageProps) -> Element {
     let ctx = use_context::<AvatarCtx>();
     let img_id = use_unique_id();
+    use_sync_explicit_id(img_id, &props.attributes);
     let src = props.src.cloned();
     let is_empty = src.trim().is_empty();
     let mut last_src = use_signal(|| src.clone());
+    let (load_src, err_src) = (src.clone(), src.clone());
 
     use_effect(use_reactive!(|(src,)| {
         if src.trim().is_empty() {
+            if !last_src.peek().is_empty() {
+                last_src.set(String::new());
+            }
             ctx.transition(AvatarState::Empty);
             return;
         }
@@ -163,17 +169,29 @@ pub fn Image(props: ImageProps) -> Element {
         return rsx! {};
     }
     let loaded = *ctx.state.read() == AvatarState::Loaded;
+    let current_id = img_id.read().clone();
+    let merged = merge_attributes(vec![
+        vec![Attribute::new("id", current_id, None, false)],
+        props.attributes,
+    ]);
 
     rsx! {
         img {
-            id: "{img_id}",
             src: props.src,
             alt: props.alt,
             "data-slot": "avatar-image",
             hidden: !loaded,
-            onload: move |_| ctx.transition(AvatarState::Loaded),
-            onerror: move |_| ctx.transition(AvatarState::Error),
-            ..props.attributes,
+            onload: move |_| {
+                if props.src.peek().as_str() == load_src {
+                    ctx.transition(AvatarState::Loaded);
+                }
+            },
+            onerror: move |_| {
+                if props.src.peek().as_str() == err_src {
+                    ctx.transition(AvatarState::Error);
+                }
+            },
+            ..merged,
         }
     }
 }

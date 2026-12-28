@@ -3,7 +3,8 @@
 use dioxus::prelude::keyboard_types::{Key, NamedKey};
 use dioxus::prelude::*;
 
-use crate::core::{Orientation, RovingState, data_flag, use_roving_state};
+use crate::core::attributes::use_sync_explicit_id;
+use crate::core::{Orientation, RovingState, data_flag, merge_attributes, use_roving_state};
 
 #[derive(Clone, Copy)]
 struct ToolbarCtx {
@@ -91,13 +92,16 @@ pub struct ButtonProps {
 pub fn Button(props: ButtonProps) -> Element {
     let ctx = use_context::<ToolbarCtx>();
     let is_disabled = (ctx.disabled)() || (props.disabled)();
-    let btn_id = ctx.roving.item_id(props.index);
+    let btn_id_sig = use_signal(|| ctx.roving.item_id(props.index));
+    use_sync_explicit_id(btn_id_sig, &props.attributes);
+    let btn_id = btn_id_sig.read().clone();
     ctx.roving.register(props.index, btn_id.clone(), is_disabled);
     let tab_index = if ctx.roving.is_tab_stop(props.index) { 0 } else { -1 };
+    let merged =
+        merge_attributes(vec![vec![Attribute::new("id", btn_id, None, false)], props.attributes]);
 
     rsx! {
         button {
-            id: "{btn_id}",
             r#type: "button",
             disabled: is_disabled,
             tabindex: "{tab_index}",
@@ -141,7 +145,7 @@ pub fn Button(props: ButtonProps) -> Element {
                     _ => {}
                 }
             },
-            ..props.attributes,
+            ..merged,
             {props.children}
         }
     }
@@ -150,20 +154,27 @@ pub fn Button(props: ButtonProps) -> Element {
 /// Props for [`Separator`].
 #[derive(Props, Clone, PartialEq)]
 pub struct SeparatorProps {
+    /// Overrides orientation (`true` = horizontal, `false` = vertical); defaults perpendicular to toolbar.
+    #[props(default)]
+    pub horizontal: Option<bool>,
+    /// Marks the separator purely decorative (`role="none"`) when `true`.
+    #[props(default = true)]
+    pub decorative: bool,
     /// Additional HTML attributes.
     #[props(extends = GlobalAttributes)]
     pub attributes: Vec<Attribute>,
 }
 
-/// Visual/semantic divider oriented perpendicular to the parent toolbar.
+/// Visual/semantic divider oriented perpendicular to the parent toolbar by default.
 #[component]
 pub fn Separator(props: SeparatorProps) -> Element {
     let ctx = use_context::<ToolbarCtx>();
-    let orientation = if *ctx.horizontal.read() { "vertical" } else { "horizontal" };
+    let is_horiz = props.horizontal.unwrap_or_else(|| !*ctx.horizontal.read());
+    let orientation = if is_horiz { "horizontal" } else { "vertical" };
     rsx! {
         div {
-            role: "separator",
-            aria_orientation: orientation,
+            role: if props.decorative { "none" } else { "separator" },
+            aria_orientation: (!props.decorative).then_some(orientation),
             "data-slot": "toolbar-separator",
             "data-orientation": orientation,
             ..props.attributes,

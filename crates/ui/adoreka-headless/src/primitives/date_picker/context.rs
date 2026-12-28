@@ -78,6 +78,9 @@ impl DatePickerCtx {
 
     pub fn update_bound(&mut self, bound: DateBound, next: CalendarDate) {
         if self.is_range {
+            if next.year < 1000 {
+                return;
+            }
             let (start, end) = match bound {
                 DateBound::Start => {
                     self.value.set(next);
@@ -158,11 +161,14 @@ pub(crate) fn apply_year_digit(
 ) -> (String, CalendarDate, bool) {
     let mut next_buf = if buf.len() >= 4 { String::new() } else { buf.to_owned() };
     next_buf.push(digit);
+    if next_buf.len() < 4 {
+        // Hold partial 1..3-digit input in the buffer so leap days and range bounds stay intact.
+        return (next_buf, cur, false);
+    }
     let parsed = next_buf.parse::<i32>().unwrap_or(cur.year);
-    let advance = next_buf.len() >= 4;
     let next_date =
         if parsed >= 1 { CalendarDate::new(parsed.min(9999), cur.month, cur.day) } else { cur };
-    if advance { (String::new(), next_date, true) } else { (next_buf, next_date, false) }
+    (String::new(), next_date, true)
 }
 
 pub(crate) fn apply_month_digit(
@@ -224,8 +230,10 @@ pub(crate) fn apply_segment_backspace(
     if !buf.is_empty() {
         let mut next_buf = buf.to_owned();
         next_buf.pop();
+        if kind == SegmentKind::Year {
+            return (next_buf, cur);
+        }
         let next_date = match (kind, next_buf.parse::<i32>().ok().filter(|&v| v >= 1)) {
-            (SegmentKind::Year, Some(y)) => CalendarDate::new(y, cur.month, cur.day),
             (SegmentKind::Month, Some(m)) => CalendarDate::new(cur.year, m as u8, cur.day),
             (SegmentKind::Day, Some(d)) => CalendarDate::new(cur.year, cur.month, d as u8),
             _ => cur,
@@ -238,4 +246,22 @@ pub(crate) fn apply_segment_backspace(
         SegmentKind::Day => CalendarDate::new(cur.year, cur.month, (cur.day / 10).max(1)),
     };
     (String::new(), next_date)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn partial_year_typing_preserves_leap_day() {
+        let leap = CalendarDate::new(2024, 2, 29);
+        let (b1, d1, adv1) = apply_year_digit("", '2', leap);
+        assert_eq!((b1.as_str(), d1, adv1), ("2", leap, false));
+        let (b2, d2, adv2) = apply_year_digit(&b1, '0', d1);
+        assert_eq!((b2.as_str(), d2, adv2), ("20", leap, false));
+        let (b3, d3, adv3) = apply_year_digit(&b2, '2', d2);
+        assert_eq!((b3.as_str(), d3, adv3), ("202", leap, false));
+        let (b4, d4, adv4) = apply_year_digit(&b3, '8', d3);
+        assert_eq!((b4.as_str(), d4, adv4), ("", CalendarDate::new(2028, 2, 29), true));
+    }
 }

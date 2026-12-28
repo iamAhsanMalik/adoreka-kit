@@ -2,9 +2,11 @@
 
 use dioxus::prelude::keyboard_types::{Key, NamedKey};
 use dioxus::prelude::*;
+use dioxus_vdom::use_drop;
 
+use crate::core::attributes::use_sync_explicit_id;
 use crate::core::{
-    Orientation, RovingState, aria_bool, data_flag, use_controlled, use_effect_with_cleanup,
+    Orientation, RovingState, aria_bool, data_flag, merge_attributes, use_controlled,
     use_roving_state,
 };
 
@@ -16,6 +18,7 @@ struct TabsCtx {
     roving_loop: ReadSignal<bool>,
     disabled: ReadSignal<bool>,
     roving: RovingState,
+    tab_ids: Signal<Vec<Option<String>>>,
     panel_ids: Signal<Vec<Option<String>>>,
 }
 
@@ -52,6 +55,7 @@ pub fn Root(props: RootProps) -> Element {
     let (value, set_value) =
         use_controlled(props.value, props.default_value, props.on_value_change);
     let roving = use_roving_state(0);
+    let tab_ids = use_signal(Vec::new);
     let panel_ids = use_signal(Vec::new);
 
     use_context_provider(|| TabsCtx {
@@ -61,6 +65,7 @@ pub fn Root(props: RootProps) -> Element {
         roving_loop: props.roving_loop,
         disabled: props.disabled,
         roving,
+        tab_ids,
         panel_ids,
     });
 
@@ -122,29 +127,62 @@ pub struct TabProps {
     pub children: Element,
 }
 
+fn set_slot(mut sig: Signal<Vec<Option<String>>>, idx: usize, val: Option<String>) {
+    if sig.peek().get(idx).cloned().flatten() != val {
+        let mut list = sig.write();
+        if list.len() <= idx {
+            list.resize(idx + 1, None);
+        }
+        if let Some(slot) = list.get_mut(idx) {
+            *slot = val;
+        }
+    }
+}
+
 /// Selectable tab button (`role="tab"`, `aria-selected`, roving `tabindex`).
 #[component]
 pub fn Tab(props: TabProps) -> Element {
-    let ctx = use_context::<TabsCtx>();
+    let mut ctx = use_context::<TabsCtx>();
+    let idx = props.index;
     let is_selected = ctx.value.read().as_str() == props.value;
     let is_disabled = (ctx.disabled)() || (props.disabled)();
-    let tab_id = ctx.roving.item_id(props.index);
-    let controlled_panel = ctx.panel_ids.read().get(props.index).cloned().flatten();
-    ctx.roving.register(props.index, tab_id.clone(), is_disabled);
+    let tab_id_sig = use_signal(|| ctx.roving.item_id(idx));
+    use_sync_explicit_id(tab_id_sig, &props.attributes);
+    let tab_id = tab_id_sig.read().clone();
+    let controlled_panel = ctx.panel_ids.read().get(idx).cloned().flatten();
+    ctx.roving.register(idx, tab_id.clone(), is_disabled);
 
-    let idx = props.index;
-    use_hook(move || {
+    let mut last_idx = use_hook(|| CopyValue::new(idx));
+    use_effect(use_reactive!(|(idx,)| {
+        let cur_id = tab_id_sig.read().clone();
+        let prev = *last_idx.peek();
+        if prev != idx {
+            set_slot(ctx.tab_ids, prev, None);
+            last_idx.set(idx);
+        }
+        set_slot(ctx.tab_ids, idx, Some(cur_id));
+    }));
+    use_drop(move || {
+        if let Ok(prev) = last_idx.try_peek().map(|g| *g)
+            && let Ok(mut list) = ctx.tab_ids.try_write()
+            && let Some(slot) = list.get_mut(prev)
+        {
+            *slot = None;
+        }
+    });
+    use_effect(use_reactive!(|(is_selected, idx)| {
         if is_selected {
             ctx.roving.set_focused(idx);
         }
-    });
+    }));
 
-    let tab_index = if ctx.roving.is_tab_stop(props.index) { 0 } else { -1 };
+    let tab_index = if ctx.roving.is_tab_stop(idx) { 0 } else { -1 };
     let val_click = props.value.clone();
+    let merged =
+        merge_attributes(vec![vec![Attribute::new("id", tab_id, None, false)], props.attributes]);
 
     rsx! {
         button {
-            id: "{tab_id}",
             r#type: "button",
             role: "tab",
             disabled: is_disabled,
@@ -155,14 +193,16 @@ pub fn Tab(props: TabProps) -> Element {
             "data-state": if is_selected { "active" } else { "inactive" },
             "data-selected": data_flag(is_selected),
             "data-disabled": aria_bool(is_disabled),
-            onmounted: move |evt| ctx.roving.register_mounted(props.index, evt.data()),
-            onfocus: move |_| ctx.roving.set_focused(props.index),
+            onmounted: move |evt| ctx.roving.register_mounted(idx, evt.data()),
+            onfocus: move |_| ctx.roving.set_focused(idx),
             onclick: move |_| {
                 if (ctx.disabled)() || (props.disabled)() {
                     return;
                 }
-                ctx.roving.set_focused(props.index);
-                ctx.set_value.call(val_click.clone());
+                ctx.roving.set_focused(idx);
+                if ctx.value.peek().as_str() != val_click {
+                    ctx.set_value.call(val_click.clone());
+                }
             },
             onkeydown: move |evt: KeyboardEvent| {
                 let delta = match ((ctx.horizontal)(), evt.key()) {
@@ -183,9 +223,9 @@ pub fn Tab(props: TabProps) -> Element {
                     _ => return,
                 };
                 evt.prevent_default();
-                ctx.roving.focus_move(props.index, delta, (ctx.roving_loop)());
+                ctx.roving.focus_move(idx, delta, (ctx.roving_loop)());
             },
-            ..props.attributes,
+            ..merged,
             {props.children}
         }
     }
@@ -212,48 +252,47 @@ pub struct PanelProps {
 #[component]
 pub fn Panel(props: PanelProps) -> Element {
     let mut ctx = use_context::<TabsCtx>();
+    let idx = props.index;
     let is_selected = ctx.value.read().as_str() == props.value;
     let should_render = is_selected || props.keep_mounted;
-    let tab_id = ctx.roving.item_id(props.index);
-    let panel_id = format!("{tab_id}-panel");
-    let idx = props.index;
-    let panel_value = props.value.clone();
-    let keep_mounted = props.keep_mounted;
-    let pid_for_reg = panel_id.clone();
-    use_effect_with_cleanup(move || {
-        let desired =
-            (ctx.value.read().as_str() == panel_value || keep_mounted).then(|| pid_for_reg.clone());
-        if ctx.panel_ids.peek().get(idx).cloned().flatten() != desired {
-            let mut list = ctx.panel_ids.write();
-            if list.len() <= idx {
-                list.resize(idx + 1, None);
-            }
-            if let Some(slot) = list.get_mut(idx) {
-                *slot = desired;
-            }
+    let fallback_tab_id = ctx.roving.item_id(idx);
+    let panel_id_sig = use_signal(|| format!("{fallback_tab_id}-panel"));
+    use_sync_explicit_id(panel_id_sig, &props.attributes);
+    let panel_id = panel_id_sig.read().clone();
+    let tab_id = ctx.tab_ids.read().get(idx).and_then(Clone::clone).unwrap_or(fallback_tab_id);
+    let mut last_idx = use_hook(|| CopyValue::new(idx));
+    use_effect(use_reactive!(|(idx, should_render)| {
+        let cur_pid = panel_id_sig.read().clone();
+        let prev = *last_idx.peek();
+        if prev != idx {
+            set_slot(ctx.panel_ids, prev, None);
+            last_idx.set(idx);
         }
-        move || {
-            if let Ok(mut list) = ctx.panel_ids.try_write()
-                && let Some(slot) = list.get_mut(idx)
-            {
-                *slot = None;
-            }
+        set_slot(ctx.panel_ids, idx, should_render.then_some(cur_pid));
+    }));
+    use_drop(move || {
+        if let Ok(prev) = last_idx.try_peek().map(|g| *g)
+            && let Ok(mut list) = ctx.panel_ids.try_write()
+            && let Some(slot) = list.get_mut(prev)
+        {
+            *slot = None;
         }
     });
     if !should_render {
         return rsx! {};
     }
+    let merged =
+        merge_attributes(vec![vec![Attribute::new("id", panel_id, None, false)], props.attributes]);
 
     rsx! {
         div {
-            id: "{panel_id}",
             role: "tabpanel",
             aria_labelledby: "{tab_id}",
             hidden: !is_selected,
             tabindex: "0",
             "data-slot": "tabs-panel",
             "data-state": if is_selected { "active" } else { "inactive" },
-            ..props.attributes,
+            ..merged,
             {props.children}
         }
     }

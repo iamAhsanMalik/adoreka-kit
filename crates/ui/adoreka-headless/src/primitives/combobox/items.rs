@@ -28,6 +28,45 @@ pub struct ItemProps<T: Clone + PartialEq + 'static> {
     pub children: Element,
 }
 
+fn commit_combobox_selection<T: Clone + PartialEq + 'static>(
+    base: &mut ComboboxBaseCtx,
+    val_ctx: &mut ComboboxValueCtx<T>,
+    value: T,
+    label: &str,
+) {
+    if !*val_ctx.is_controlled.peek() {
+        val_ctx.selected.set(Some(value.clone()));
+    }
+    if !label.is_empty() {
+        base.query.set(label.to_owned());
+    }
+    base.filtering_active.set(false);
+    val_ctx.on_change.call(value);
+    base.set_open.call(false);
+}
+
+fn sync_combobox_match(
+    base: &mut ComboboxBaseCtx,
+    mut last_reg: CopyValue<usize>,
+    idx: usize,
+    matches: bool,
+) {
+    if let Some(p) = last_reg.try_peek().ok().map(|g| *g).filter(|&p| p != idx) {
+        if let Ok(mut list) = base.matched.try_write() {
+            list.retain(|&m| m != p);
+        }
+        if let Ok(mut slot) = last_reg.try_write() {
+            *slot = idx;
+        }
+    }
+    let present = base.matched.peek().contains(&idx);
+    if matches && !present {
+        base.matched.write().push(idx);
+    } else if !matches && present {
+        base.matched.write().retain(|&m| m != idx);
+    }
+}
+
 /// Combobox option (`role="option"`, `aria-selected`, filtered by input query).
 #[component]
 pub fn Item<T: Clone + PartialEq + 'static>(props: ItemProps<T>) -> Element {
@@ -46,41 +85,34 @@ pub fn Item<T: Clone + PartialEq + 'static>(props: ItemProps<T>) -> Element {
         }
     }));
     let is_match = use_memo(move || {
-        let lbl = label_sig.read();
-        lbl.is_empty() || default_combobox_filter(&base.query.read(), &lbl)
+        !*base.filtering_active.read() || {
+            let lbl = label_sig.read();
+            lbl.is_empty() || default_combobox_filter(&base.query.read(), &lbl)
+        }
     });
 
+    let last_reg = use_hook(|| CopyValue::new(idx));
     let disabled_sig = props.disabled;
     use_effect(use_reactive!(|(idx,)| {
         let matches = !((base.disabled)() || disabled_sig()) && is_match();
-        let present = base.matched.peek().contains(&idx);
-        if matches && !present {
-            base.matched.write().push(idx);
-        } else if !matches && present {
-            base.matched.write().retain(|&m| m != idx);
-        }
+        sync_combobox_match(&mut base, last_reg, idx, matches);
     }));
     use_drop(move || {
+        let cur = last_reg.try_peek().ok().map_or(idx, |g| *g);
         if let Ok(mut list) = base.matched.try_write() {
-            list.retain(|&m| m != idx);
+            list.retain(|&m| m != cur);
         }
     });
 
-    let val_enter = props.value.clone();
-    let label_enter = label.clone();
+    let (val_enter, label_enter) = (props.value.clone(), label.clone());
     use_effect(use_reactive!(|(idx, val_enter, label_enter)| {
         let pending = *base.pending_select.read();
-        let disabled = (base.disabled)() || disabled_sig();
-        let matches =
-            label_enter.is_empty() || default_combobox_filter(&base.query.peek(), &label_enter);
-        if !disabled && pending == Some(idx) && matches {
+        let matches = !*base.filtering_active.peek()
+            || label_enter.is_empty()
+            || default_combobox_filter(&base.query.peek(), &label_enter);
+        if !((base.disabled)() || disabled_sig()) && pending == Some(idx) && matches {
             base.pending_select.set(None);
-            val_ctx.selected.set(Some(val_enter.clone()));
-            if !label_enter.is_empty() {
-                base.query.set(label_enter.clone());
-            }
-            val_ctx.on_change.call(val_enter.clone());
-            base.set_open.call(false);
+            commit_combobox_selection(&mut base, &mut val_ctx, val_enter.clone(), &label_enter);
         }
     }));
 
@@ -93,28 +125,19 @@ pub fn Item<T: Clone + PartialEq + 'static>(props: ItemProps<T>) -> Element {
     }));
     let selected = use_memo(move || val_ctx.selected.read().as_ref() == Some(&*val_sel.read()));
     use_context_provider(|| ComboboxItemCtx { selected });
-
     if !is_match() {
         return rsx! {};
     }
 
     let is_selected = selected();
-    let pid = base.popup_id.read().clone();
-    let opt_id = format!("{pid}-opt-{idx}");
-    let val_select = props.value;
-    let label_select = label;
+    let opt_id = format!("{}-opt-{idx}", base.popup_id.read());
+    let (val_select, label_select) = (props.value, label);
     let select_item = move || {
         if !((base.disabled)() || (props.disabled)()) {
-            val_ctx.selected.set(Some(val_select.clone()));
-            if !label_select.is_empty() {
-                base.query.set(label_select.clone());
-            }
-            val_ctx.on_change.call(val_select.clone());
-            base.set_open.call(false);
+            commit_combobox_selection(&mut base, &mut val_ctx, val_select.clone(), &label_select);
         }
     };
-    let mut select_click = select_item.clone();
-    let mut select_key = select_item;
+    let (mut select_click, mut select_key) = (select_item.clone(), select_item);
     rsx! {
         div {
             id: "{opt_id}",
@@ -125,6 +148,11 @@ pub fn Item<T: Clone + PartialEq + 'static>(props: ItemProps<T>) -> Element {
             "data-disabled": data_flag(is_disabled),
             "data-selected": aria_bool(is_selected),
             "data-highlighted": aria_bool(*base.roving.focused_index.read() == idx),
+            onmouseenter: move |_| {
+                if !((base.disabled)() || (props.disabled)()) {
+                    base.roving.set_focused(idx);
+                }
+            },
             onmousedown: move |evt| evt.prevent_default(),
             onclick: move |_| select_click(),
             onkeydown: move |evt: KeyboardEvent| {

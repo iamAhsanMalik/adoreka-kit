@@ -30,23 +30,23 @@ fn month_relation(date: CalendarDate, view: CalendarDate) -> &'static str {
     }
 }
 
-fn nav_target_for_key(date: CalendarDate, evt: &KeyboardEvent) -> Option<CalendarDate> {
+fn nav_target_for_key(date: CalendarDate, evt: &KeyboardEvent) -> Option<(CalendarDate, i64)> {
     let shift = evt.modifiers().shift();
     match evt.key() {
-        Key::Named(NamedKey::ArrowLeft) if shift => Some(date.add_months(-1)),
-        Key::Named(NamedKey::ArrowRight) if shift => Some(date.add_months(1)),
-        Key::Named(NamedKey::ArrowLeft) => Some(date.add_days(-1)),
-        Key::Named(NamedKey::ArrowRight) => Some(date.add_days(1)),
-        Key::Named(NamedKey::ArrowUp) => Some(date.add_days(-7)),
-        Key::Named(NamedKey::ArrowDown) => Some(date.add_days(7)),
-        Key::Named(NamedKey::PageUp) if shift => Some(date.add_months(-12)),
-        Key::Named(NamedKey::PageDown) if shift => Some(date.add_months(12)),
-        Key::Named(NamedKey::PageUp) => Some(date.add_months(-1)),
-        Key::Named(NamedKey::PageDown) => Some(date.add_months(1)),
-        Key::Named(NamedKey::Home) => Some(CalendarDate::new(date.year, date.month, 1)),
+        Key::Named(NamedKey::ArrowLeft) if shift => Some((date.add_months(-1), -1)),
+        Key::Named(NamedKey::ArrowRight) if shift => Some((date.add_months(1), 1)),
+        Key::Named(NamedKey::ArrowLeft) => Some((date.add_days(-1), -1)),
+        Key::Named(NamedKey::ArrowRight) => Some((date.add_days(1), 1)),
+        Key::Named(NamedKey::ArrowUp) => Some((date.add_days(-7), -1)),
+        Key::Named(NamedKey::ArrowDown) => Some((date.add_days(7), 1)),
+        Key::Named(NamedKey::PageUp) if shift => Some((date.add_months(-12), -1)),
+        Key::Named(NamedKey::PageDown) if shift => Some((date.add_months(12), 1)),
+        Key::Named(NamedKey::PageUp) => Some((date.add_months(-1), -1)),
+        Key::Named(NamedKey::PageDown) => Some((date.add_months(1), 1)),
+        Key::Named(NamedKey::Home) => Some((CalendarDate::new(date.year, date.month, 1), 1)),
         Key::Named(NamedKey::End) => {
             let last = CalendarDate::days_in_month(date.year, date.month);
-            Some(CalendarDate::new(date.year, date.month, last))
+            Some((CalendarDate::new(date.year, date.month, last), -1))
         }
         _ => None,
     }
@@ -74,7 +74,7 @@ pub fn Day(props: DayProps) -> Element {
     let outside = props.date.month != view.month;
     let month_attr = month_relation(props.date, view);
     let is_disabled = ctx.is_date_disabled(props.date);
-    let is_today = ctx.today == Some(props.date);
+    let is_today = *ctx.today.read() == Some(props.date);
     let is_focused = *ctx.focused_date.read() == props.date;
     let tab_index = if is_focused { "0" } else { "-1" };
     let iso = props.date.format_iso();
@@ -122,9 +122,9 @@ pub fn Day(props: DayProps) -> Element {
                         ctx.cancel_pending_range();
                         return;
                     }
-                    if let Some(next) = nav_target_for_key(props.date, &evt) {
+                    if let Some((next, dir)) = nav_target_for_key(props.date, &evt) {
                         evt.prevent_default();
-                        ctx.move_focus(next);
+                        ctx.move_focus_dir(next, dir);
                     }
                 },
                 ..props.attributes,

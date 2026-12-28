@@ -62,6 +62,21 @@ pub fn Root(props: RootProps) -> Element {
     let selected = use_signal(|| initial_selected);
     let range = use_signal(|| None::<DateRange>);
     let empty_range = use_signal(|| None::<DateRange>);
+    let mut min_sig = use_signal(|| props.min_date);
+    let mut max_sig = use_signal(|| props.max_date);
+    let mut today_sig = use_signal(|| props.today);
+    let (min_prop, max_prop, today_prop) = (props.min_date, props.max_date, props.today);
+    use_effect(use_reactive!(|(min_prop, max_prop, today_prop)| {
+        if *min_sig.peek() != min_prop {
+            min_sig.set(min_prop);
+        }
+        if *max_sig.peek() != max_prop {
+            max_sig.set(max_prop);
+        }
+        if *today_sig.peek() != today_prop {
+            today_sig.set(today_prop);
+        }
+    }));
     let pending_start = use_signal(|| None::<CalendarDate>);
     let mounted_days = use_hook(|| CopyValue::new(HashMap::new()));
     let pending_focus = use_signal(|| None::<CalendarDate>);
@@ -74,10 +89,10 @@ pub fn Root(props: RootProps) -> Element {
         range,
         controlled_range: ReadSignal::new(empty_range),
         pending_start,
-        min_date: props.min_date,
-        max_date: props.max_date,
+        min_date: min_sig,
+        max_date: max_sig,
         disabled_dates: props.disabled_dates,
-        today: props.today,
+        today: today_sig,
         is_range: false,
         disabled: props.disabled,
         on_select: props.on_value_change,
@@ -150,6 +165,21 @@ pub fn Range(props: RangeProps) -> Element {
     let selected = use_signal(|| None::<CalendarDate>);
     let empty_value = use_signal(|| None::<CalendarDate>);
     let range = use_signal(|| initial_range);
+    let mut min_sig = use_signal(|| props.min_date);
+    let mut max_sig = use_signal(|| props.max_date);
+    let mut today_sig = use_signal(|| props.today);
+    let (min_prop, max_prop, today_prop) = (props.min_date, props.max_date, props.today);
+    use_effect(use_reactive!(|(min_prop, max_prop, today_prop)| {
+        if *min_sig.peek() != min_prop {
+            min_sig.set(min_prop);
+        }
+        if *max_sig.peek() != max_prop {
+            max_sig.set(max_prop);
+        }
+        if *today_sig.peek() != today_prop {
+            today_sig.set(today_prop);
+        }
+    }));
     let pending_start = use_signal(|| None::<CalendarDate>);
     let mounted_days = use_hook(|| CopyValue::new(HashMap::new()));
     let pending_focus = use_signal(|| None::<CalendarDate>);
@@ -162,10 +192,10 @@ pub fn Range(props: RangeProps) -> Element {
         range,
         controlled_range: props.value,
         pending_start,
-        min_date: props.min_date,
-        max_date: props.max_date,
+        min_date: min_sig,
+        max_date: max_sig,
         disabled_dates: props.disabled_dates,
-        today: props.today,
+        today: today_sig,
         is_range: true,
         disabled: props.disabled,
         on_select: Callback::default(),
@@ -214,10 +244,10 @@ pub fn Grid(props: GridProps) -> Element {
                 }
             }
             tbody {
-                for week in weeks {
-                    tr { role: "row",
+                for (week_idx, week) in weeks.into_iter().enumerate() {
+                    tr { key: "{week_idx}", role: "row",
                         for date in week {
-                            Day { date }
+                            Day { key: "{date.year}-{date.month}-{date.day}", date }
                         }
                     }
                 }

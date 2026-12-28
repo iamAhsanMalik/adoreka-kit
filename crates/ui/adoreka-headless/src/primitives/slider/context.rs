@@ -51,7 +51,39 @@ pub(super) fn choose_active_thumb(
     if let Some(idx) = locked {
         return idx;
     }
-    range.map_or(0, |(lo, hi)| usize::from((snapped - lo).abs() > (snapped - hi).abs()))
+    range.map_or(0, |(lo, hi)| {
+        if (hi - lo).abs() <= f64::EPSILON {
+            return usize::from(snapped > lo);
+        }
+        usize::from((snapped - lo).abs() > (snapped - hi).abs())
+    })
+}
+
+/// Rounds floating-point slider step arithmetic to eliminate IEEE-754 noise.
+pub(super) fn round_step(v: f64) -> f64 {
+    ((v * 1e9).round() / 1e9) + 0.0
+}
+
+pub(super) fn capture_pointer(id: &str, pointer_id: i32) {
+    #[cfg(target_arch = "wasm32")]
+    if let Some(el) =
+        web_sys::window().and_then(|w| w.document()).and_then(|d| d.get_element_by_id(id))
+    {
+        let _ = el.set_pointer_capture(pointer_id);
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    let _ = (id, pointer_id);
+}
+
+pub(super) fn release_pointer(id: &str, pointer_id: i32) {
+    #[cfg(target_arch = "wasm32")]
+    if let Some(el) =
+        web_sys::window().and_then(|w| w.document()).and_then(|d| d.get_element_by_id(id))
+    {
+        let _ = el.release_pointer_capture(pointer_id);
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    let _ = (id, pointer_id);
 }
 
 impl SliderCtx {
@@ -129,7 +161,7 @@ impl SliderCtx {
             return;
         };
         let raw = min + ratio * (max - min);
-        let snapped = self.clamp(((raw - min) / step).round() * step + min);
+        let snapped = self.clamp(round_step(((raw - min) / step).round() * step + min));
         let locked = *self.active_thumb.peek();
         let idx = choose_active_thumb(locked, *self.range.peek(), snapped);
         if locked.is_none() && *self.dragging.peek() {
@@ -211,7 +243,7 @@ pub(super) fn use_sync_slider_ctx(
 
 #[cfg(test)]
 mod tests {
-    use super::{choose_active_thumb, ratio_from_rect};
+    use super::{choose_active_thumb, ratio_from_rect, round_step};
 
     #[test]
     fn active_thumb_lock_preserves_colliding_range_thumb() {
@@ -219,7 +251,16 @@ mod tests {
         assert_eq!(choose_active_thumb(Some(1), Some((50.0, 50.0)), 10.0), 1);
         assert_eq!(choose_active_thumb(None, Some((20.0, 80.0)), 25.0), 0);
         assert_eq!(choose_active_thumb(None, Some((20.0, 80.0)), 75.0), 1);
+        assert_eq!(choose_active_thumb(None, Some((50.0, 50.0)), 60.0), 1);
+        assert_eq!(choose_active_thumb(None, Some((50.0, 50.0)), 40.0), 0);
         assert_eq!(choose_active_thumb(None, None, 42.0), 0);
+    }
+
+    #[test]
+    fn round_step_removes_ieee754_noise() {
+        let noisy = 0.1_f64 + 0.2_f64;
+        assert!((round_step(noisy) - 0.3_f64).abs() <= f64::EPSILON);
+        assert!(!round_step(-0.0_f64).is_sign_negative());
     }
 
     #[test]
