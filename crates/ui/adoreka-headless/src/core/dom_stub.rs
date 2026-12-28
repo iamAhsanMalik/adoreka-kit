@@ -74,6 +74,13 @@ pub(crate) fn get_scroll_top(_id: &str) -> Option<f64> {
 pub(crate) struct TimeoutGuard(
     #[expect(dead_code, reason = "keeps stub non-ZST to match wasm32 TimeoutGuard handle")] i32,
 );
+impl TimeoutGuard {
+    // Signature mirrors wasm32 TimeoutGuard::is_fired(&self) on non-WASM stubs.
+    #[allow(clippy::unused_self)]
+    pub(crate) const fn is_fired(&self) -> bool {
+        false
+    }
+}
 impl Drop for TimeoutGuard {
     fn drop(&mut self) {}
 }

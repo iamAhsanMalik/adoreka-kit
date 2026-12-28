@@ -1,6 +1,6 @@
 //! Browser `wasm32` DOM guards backed by typed `web_sys` APIs (zero `document::eval`).
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::rc::Rc;
 
 use wasm_bindgen::JsCast;
@@ -11,6 +11,11 @@ use web_sys::{
 };
 
 use super::ImageLoadStatus;
+
+thread_local! {
+    static RETIRED_CLOSURES: RefCell<Vec<Closure<dyn FnMut()>>> =
+        const { RefCell::new(Vec::new()) };
+}
 
 #[path = "dom_focus.rs"]
 mod dom_focus;
@@ -83,6 +88,8 @@ pub(crate) fn add_document_keydown_listener(
     let target: EventTarget = document()?.into();
     EventListenerGuard::new(target, "keydown", false, None, move |evt| {
         if let Ok(kb) = evt.dyn_into::<KeyboardEvent>()
+            && !kb.is_composing()
+            && !kb.default_prevented()
             && kb.key() == target_key
         {
             on_match();
@@ -98,7 +105,10 @@ pub(crate) fn add_window_shortcut_listener(
 ) -> Option<EventListenerGuard> {
     let target: EventTarget = window()?.into();
     EventListenerGuard::new(target, "keydown", false, None, move |evt| {
-        if let Ok(kb) = evt.dyn_into::<KeyboardEvent>() {
+        if let Ok(kb) = evt.dyn_into::<KeyboardEvent>()
+            && !kb.is_composing()
+            && !kb.default_prevented()
+        {
             let mod_ok = !require_ctrl_or_meta || kb.meta_key() || kb.ctrl_key();
             if mod_ok && kb.key() == target_key {
                 kb.prevent_default();
@@ -120,8 +130,12 @@ pub(crate) fn add_outside_dismiss_listener(
     let make = |doc: Document, root_id: String, cb: Rc<RefCell<dyn FnMut()>>| {
         move |evt: Event| {
             let Some(root) = doc.get_element_by_id(&root_id) else { return };
-            let target_node = evt.target().and_then(|t| t.dyn_into::<Node>().ok());
-            if !root.contains(target_node.as_ref())
+            let Some(target) = evt.target() else { return };
+            let Ok(target_node) = target.dyn_into::<Node>() else { return };
+            if !target_node.is_connected() {
+                return;
+            }
+            if !root.contains(Some(&target_node))
                 && let Ok(mut handler) = cb.try_borrow_mut()
             {
                 handler();
@@ -148,11 +162,9 @@ pub(crate) fn add_outside_scroll_lock(root_id: String) -> Option<ListenerGroup> 
 
     let make = |doc: Document, root_id: String| {
         move |evt: Event| {
-            let inside = doc.get_element_by_id(&root_id).is_some_and(|root| {
-                let node = evt.target().and_then(|t| t.dyn_into::<Node>().ok());
-                root.contains(node.as_ref())
-            });
-            if !inside {
+            let Some(root) = doc.get_element_by_id(&root_id) else { return };
+            let node = evt.target().and_then(|t| t.dyn_into::<Node>().ok());
+            if !root.contains(node.as_ref()) {
                 evt.prevent_default();
             }
         }
@@ -246,25 +258,55 @@ pub(crate) fn get_scroll_top(id: &str) -> Option<f64> {
 /// Cancellable RAII timer guard that clears the browser timeout and frees its closure on drop.
 pub(crate) struct TimeoutGuard {
     handle: i32,
-    _closure: Closure<dyn FnMut()>,
+    fired: Rc<Cell<bool>>,
+    running: Rc<Cell<bool>>,
+    closure: Option<Closure<dyn FnMut()>>,
+}
+
+impl TimeoutGuard {
+    /// Returns `true` after the scheduled timeout callback has started firing.
+    pub(crate) fn is_fired(&self) -> bool {
+        self.fired.get()
+    }
 }
 
 impl Drop for TimeoutGuard {
     fn drop(&mut self) {
-        if let Some(win) = window() {
+        if !self.fired.get()
+            && let Some(win) = window()
+        {
             win.clear_timeout_with_handle(self.handle);
+        }
+        if let Some(closure) = self.closure.take()
+            && self.running.get()
+        {
+            RETIRED_CLOSURES.with(|retired| {
+                if let Ok(mut list) = retired.try_borrow_mut() {
+                    list.push(closure);
+                }
+            });
         }
     }
 }
 
 /// Schedules a cancellable one-shot browser timer invoking `on_fire` after `ms` milliseconds.
 pub(crate) fn schedule_timeout(ms: u32, on_fire: impl FnOnce() + 'static) -> Option<TimeoutGuard> {
+    let retired =
+        RETIRED_CLOSURES.with(|r| r.try_borrow_mut().map(|mut l| std::mem::take(&mut *l)).ok());
+    drop(retired);
     let win = window()?;
+    let fired = Rc::new(Cell::new(false));
+    let running = Rc::new(Cell::new(false));
+    let fired_cb = Rc::clone(&fired);
+    let running_cb = Rc::clone(&running);
     let mut cell = Some(on_fire);
     let closure = Closure::<dyn FnMut()>::new(move || {
+        fired_cb.set(true);
+        running_cb.set(true);
         if let Some(f) = cell.take() {
             f();
         }
+        running_cb.set(false);
     });
     let handle = win
         .set_timeout_with_callback_and_timeout_and_arguments_0(
@@ -272,5 +314,5 @@ pub(crate) fn schedule_timeout(ms: u32, on_fire: impl FnOnce() + 'static) -> Opt
             ms.try_into().unwrap_or(i32::MAX),
         )
         .ok()?;
-    Some(TimeoutGuard { handle, _closure: closure })
+    Some(TimeoutGuard { handle, fired, running, closure: Some(closure) })
 }

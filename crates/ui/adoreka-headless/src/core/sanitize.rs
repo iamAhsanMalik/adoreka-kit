@@ -19,9 +19,12 @@ pub(crate) fn is_safe_url(
         return false;
     }
     let lower = trimmed.to_ascii_lowercase();
+    let is_safe_blob = lower.starts_with("blob:https://")
+        || lower.starts_with("blob:http://")
+        || lower.starts_with("blob:null/");
     lower.starts_with("https://")
         || lower.starts_with("http://")
-        || (allow_blob && lower.starts_with("blob:"))
+        || (allow_blob && is_safe_blob)
         || (allow_mailto && lower.starts_with("mailto:"))
         || (allow_hash && trimmed.starts_with('#'))
         || trimmed.starts_with('/')
@@ -29,10 +32,16 @@ pub(crate) fn is_safe_url(
         || trimmed.starts_with("../")
 }
 
-/// Validates a resource, media, or PDF URL, permitting `http(s)`, `blob:`, and safe relative paths.
+/// Validates a resource, media, or PDF URL, permitting `http(s)`, safe `blob:`, and relative paths.
 pub(crate) fn sanitize_resource_url(url: &str) -> Option<String> {
     let trimmed = url.trim();
     is_safe_url(trimmed, true, false, false).then(|| trimmed.to_owned())
+}
+
+/// Validates a navigation hyperlink URL, permitting `http(s)`, `mailto:`, `#`, and relative paths.
+pub(crate) fn sanitize_href(url: &str) -> Option<String> {
+    let trimmed = url.trim();
+    is_safe_url(trimmed, false, true, true).then(|| trimmed.to_owned())
 }
 
 /// Escapes special characters for safe interpolation inside quoted XML/SVG attribute values.

@@ -1,6 +1,9 @@
 //! Accessible application settings layout with live search filtering and connected sections.
 
+use std::collections::HashSet;
+
 use dioxus::prelude::*;
+use dioxus_vdom::use_drop;
 
 use crate::core::{aria_bool, data_flag, use_controlled};
 
@@ -9,6 +12,12 @@ struct SettingsCtx {
     active_section: Memo<String>,
     set_section: Callback<String>,
     search: Signal<String>,
+}
+
+#[derive(Clone, Copy)]
+struct SectionCtx {
+    matched_items: Signal<HashSet<usize>>,
+    next_item: CopyValue<usize>,
 }
 
 /// Props for [`Root`].
@@ -36,16 +45,8 @@ pub fn Root(props: RootProps) -> Element {
         use_controlled(props.section, props.default_section, props.on_section_change);
     let search = use_signal(String::new);
     use_context_provider(|| SettingsCtx { active_section, set_section, search });
-    let query = search.read().clone();
-    rsx! {
-        div {
-            "data-slot": "settings",
-            "data-active-section": "{active_section()}",
-            "data-searching": aria_bool(!query.trim().is_empty()),
-            ..props.attributes,
-            {props.children}
-        }
-    }
+    let is_searching = use_memo(move || !search.read().trim().is_empty());
+    rsx! { div { "data-slot": "settings", "data-active-section": "{active_section()}", "data-searching": aria_bool(is_searching()), ..props.attributes, {props.children} } }
 }
 
 /// Props for [`Search`].
@@ -64,17 +65,7 @@ pub struct SearchProps {
 pub fn Search(props: SearchProps) -> Element {
     let mut ctx = use_context::<SettingsCtx>();
     let val = ctx.search.read().clone();
-    rsx! {
-        input {
-            r#type: "search",
-            aria_label: "Search settings",
-            value: "{val}",
-            placeholder: "{props.placeholder}",
-            "data-slot": "settings-search",
-            oninput: move |evt| ctx.search.set(evt.value()),
-            ..props.attributes,
-        }
-    }
+    rsx! { input { r#type: "search", aria_label: "Search settings", value: "{val}", placeholder: "{props.placeholder}", "data-slot": "settings-search", oninput: move |evt| ctx.search.set(evt.value()), ..props.attributes } }
 }
 
 /// Props for [`Sidebar`].
@@ -90,14 +81,7 @@ pub struct SidebarProps {
 /// Settings category navigation landmark (`<nav>`).
 #[component]
 pub fn Sidebar(props: SidebarProps) -> Element {
-    rsx! {
-        nav {
-            aria_label: "Settings sections",
-            "data-slot": "settings-sidebar",
-            ..props.attributes,
-            {props.children}
-        }
-    }
+    rsx! { nav { aria_label: "Settings sections", "data-slot": "settings-sidebar", ..props.attributes, {props.children} } }
 }
 
 /// Props for [`NavItem`].
@@ -118,18 +102,7 @@ pub fn NavItem(props: NavItemProps) -> Element {
     let ctx = use_context::<SettingsCtx>();
     let active = ctx.active_section.read().as_str() == props.section_id;
     let id = props.section_id.clone();
-    rsx! {
-        button {
-            r#type: "button",
-            aria_current: active.then_some("page"),
-            aria_pressed: aria_bool(active),
-            "data-slot": "settings-nav-item",
-            "data-active": data_flag(active),
-            onclick: move |_| ctx.set_section.call(id.clone()),
-            ..props.attributes,
-            {props.children}
-        }
-    }
+    rsx! { button { r#type: "button", aria_current: active.then_some("page"), aria_pressed: aria_bool(active), "data-slot": "settings-nav-item", "data-active": data_flag(active), onclick: move |_| ctx.set_section.call(id.clone()), ..props.attributes, {props.children} } }
 }
 
 /// Props for [`Content`].
@@ -167,6 +140,9 @@ pub struct SectionProps {
 #[component]
 pub fn Section(props: SectionProps) -> Element {
     let ctx = try_use_context::<SettingsCtx>();
+    let matched_items = use_signal(HashSet::new);
+    let next_item = use_hook(|| CopyValue::new(0usize));
+    use_context_provider(|| SectionCtx { matched_items, next_item });
     let (active, visible) = ctx.map_or((true, true), |c| {
         let active_id = c.active_section.read();
         let query = c.search.read();
@@ -178,20 +154,10 @@ pub fn Section(props: SectionProps) -> Element {
             let id_match = props.id.to_ascii_lowercase().contains(&q);
             let kw_match =
                 props.keywords.as_deref().is_some_and(|k| k.to_ascii_lowercase().contains(&q));
-            (is_active, id_match || kw_match)
+            (is_active, id_match || kw_match || !matched_items.read().is_empty())
         }
     });
-    rsx! {
-        section {
-            id: "{props.id}",
-            hidden: !visible,
-            "data-slot": "settings-section",
-            "data-active": data_flag(active),
-            "data-hidden": data_flag(!visible),
-            ..props.attributes,
-            {props.children}
-        }
-    }
+    rsx! { section { id: "{props.id}", hidden: !visible, "data-slot": "settings-section", "data-active": data_flag(active), "data-hidden": data_flag(!visible), ..props.attributes, {props.children} } }
 }
 
 /// Props for [`Group`].
@@ -223,27 +189,49 @@ pub struct ItemProps {
     pub children: Element,
 }
 
+fn use_section_item_match(
+    ctx: Option<SettingsCtx>,
+    sec: Option<SectionCtx>,
+    keywords: Option<String>,
+) {
+    let key = use_hook(|| {
+        sec.map(|mut s| {
+            let k = *s.next_item.peek();
+            s.next_item.set(k + 1);
+            k
+        })
+    });
+    use_effect(use_reactive!(|(keywords,)| {
+        let (Some(c), Some(mut s), Some(k)) = (ctx, sec, key) else { return };
+        let q = c.search.read().trim().to_ascii_lowercase();
+        let hit = !q.is_empty()
+            && keywords.as_deref().is_some_and(|kw| kw.to_ascii_lowercase().contains(&q));
+        if hit != s.matched_items.peek().contains(&k) {
+            let mut set = s.matched_items.write();
+            let _ = if hit { set.insert(k) } else { set.remove(&k) };
+        }
+    }));
+    use_drop(move || {
+        if let (Some(mut s), Some(k)) = (sec, key)
+            && let Ok(mut set) = s.matched_items.try_write()
+        {
+            set.remove(&k);
+        }
+    });
+}
+
 /// Single preference row filtered by [`Search`] when `keywords` is provided.
 #[component]
 pub fn Item(props: ItemProps) -> Element {
-    let visible = try_use_context::<SettingsCtx>().is_none_or(|c| {
-        let query = c.search.read();
-        let q = query.trim().to_ascii_lowercase();
-        if q.is_empty() {
-            true
-        } else {
-            props.keywords.as_deref().is_none_or(|k| k.to_ascii_lowercase().contains(&q))
-        }
+    let ctx = try_use_context::<SettingsCtx>();
+    let sec = try_use_context::<SectionCtx>();
+    let visible = ctx.is_none_or(|c| {
+        let q = c.search.read().trim().to_ascii_lowercase();
+        q.is_empty()
+            || props.keywords.as_deref().is_none_or(|k| k.to_ascii_lowercase().contains(&q))
     });
-    rsx! {
-        div {
-            hidden: !visible,
-            "data-slot": "settings-item",
-            "data-hidden": data_flag(!visible),
-            ..props.attributes,
-            {props.children}
-        }
-    }
+    use_section_item_match(ctx, sec, props.keywords);
+    rsx! { div { hidden: !visible, "data-slot": "settings-item", "data-hidden": data_flag(!visible), ..props.attributes, {props.children} } }
 }
 
 /// Props for [`ItemTitle`].
@@ -321,5 +309,38 @@ mod tests {
         let alerts_idx = html.find("id=\"alerts\"").expect("alerts section present");
         let alerts_slice = &html[alerts_idx.saturating_sub(20)..(alerts_idx + 120).min(html.len())];
         assert!(alerts_slice.contains("data-hidden=\"\""));
+    }
+
+    #[test]
+    fn section_stays_visible_when_child_item_matches_search() {
+        #[component]
+        fn Harness() -> Element {
+            let active_section = use_memo(|| "audio".to_string());
+            let search = use_signal(|| "contrast".to_string());
+            use_context_provider(|| SettingsCtx {
+                active_section,
+                set_section: Callback::new(|_| {}),
+                search,
+            });
+            rsx! {
+                Content {
+                    Section { id: "display".to_string(), Group { Item { keywords: Some("contrast theme".to_string()), "Contrast" } } }
+                    Section { id: "audio".to_string(), Group { Item { keywords: Some("volume gain".to_string()), "Volume" } } }
+                }
+            }
+        }
+        let mut dom = VirtualDom::new(Harness);
+        dom.rebuild_in_place();
+        for _ in 0..3 {
+            dom.render_immediate(&mut dioxus::core::NoOpMutations);
+        }
+        let html = dioxus_ssr::render(&dom);
+        let tag = |id: &str| {
+            html.split_once(&format!("id=\"{id}\""))
+                .and_then(|(_, r)| r.split_once('>').map(|(t, _)| t))
+                .unwrap_or("")
+        };
+        assert!(!tag("display").contains("data-hidden=\"\""), "child match keeps section visible");
+        assert!(tag("audio").contains("data-hidden=\"\""), "non-matching section hides");
     }
 }

@@ -101,25 +101,120 @@ impl QrTimerStyle {
 pub struct QrPayload;
 
 impl QrPayload {
-    /// Formats a Wi-Fi configuration QR string.
+    /// Formats a Wi-Fi configuration QR string with `ZXing` escaping.
     pub fn wifi(ssid: &str, password: &str, security: &str) -> String {
-        format!("WIFI:T:{security};S:{ssid};P:{password};;")
+        let sec = escape_wifi_field(security);
+        let s = escape_wifi_field(ssid);
+        let p = escape_wifi_field(password);
+        format!("WIFI:T:{sec};S:{s};P:{p};;")
     }
 
-    /// Formats a minimal vCard 3.0 payload string.
+    /// Formats a minimal vCard 3.0 payload string with RFC 2426 value escaping.
     pub fn vcard(name: &str, phone: &str, email: &str) -> String {
-        format!("BEGIN:VCARD\nVERSION:3.0\nFN:{name}\nTEL:{phone}\nEMAIL:{email}\nEND:VCARD")
+        let n = escape_vcard_value(name);
+        let t = escape_vcard_value(phone);
+        let e = escape_vcard_value(email);
+        format!("BEGIN:VCARD\nVERSION:3.0\nFN:{n}\nTEL:{t}\nEMAIL:{e}\nEND:VCARD")
     }
 
-    /// Formats a `mailto:` URI payload.
+    /// Formats a `mailto:` URI payload with control-byte stripping and percent encoding.
     pub fn mailto(email: &str, subject: &str) -> String {
-        format!("mailto:{email}?subject={subject}")
+        let e = encode_mailto_address(email);
+        let s = percent_encode_unreserved(subject);
+        format!("mailto:{e}?subject={s}")
     }
 
     /// Formats an `otpauth://totp/...` URI for authenticator apps.
     pub fn totp(issuer: &str, account: &str, secret: &str) -> String {
-        format!("otpauth://totp/{issuer}:{account}?secret={secret}&issuer={issuer}")
+        let iss = percent_encode_unreserved(issuer);
+        let acc = percent_encode_unreserved(account);
+        let sec = sanitize_totp_secret(secret);
+        format!("otpauth://totp/{iss}:{acc}?secret={sec}&issuer={iss}")
     }
+}
+
+fn escape_wifi_field(value: &str) -> String {
+    let mut out = String::with_capacity(value.len());
+    for ch in value.chars() {
+        if matches!(ch, '\r' | '\n') {
+            continue;
+        }
+        if matches!(ch, '\\' | ';' | ',' | ':' | '"') {
+            out.push('\\');
+        }
+        out.push(ch);
+    }
+    out
+}
+
+fn escape_vcard_value(value: &str) -> String {
+    let mut out = String::with_capacity(value.len());
+    let mut chars = value.chars().peekable();
+    while let Some(ch) = chars.next() {
+        match ch {
+            '\r' => {
+                if chars.peek() == Some(&'\n') {
+                    chars.next();
+                }
+                out.push_str("\\n");
+            }
+            '\n' => out.push_str("\\n"),
+            '\\' | ';' | ',' => {
+                out.push('\\');
+                out.push(ch);
+            }
+            _ => out.push(ch),
+        }
+    }
+    out
+}
+
+fn push_percent_encoded(out: &mut String, byte: u8) {
+    use std::fmt::Write;
+    let _ = write!(out, "%{byte:02X}");
+}
+
+fn percent_encode_unreserved(value: &str) -> String {
+    let mut out = String::with_capacity(value.len());
+    for b in value.bytes() {
+        if matches!(b, b'\r' | b'\n') {
+            continue;
+        }
+        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~') {
+            out.push(char::from(b));
+        } else {
+            push_percent_encoded(&mut out, b);
+        }
+    }
+    out
+}
+
+fn encode_mailto_address(email: &str) -> String {
+    let mut out = String::with_capacity(email.len());
+    for b in email.bytes() {
+        if matches!(b, b'\r' | b'\n') {
+            continue;
+        }
+        if b.is_ascii_alphanumeric() || matches!(b, b'-' | b'_' | b'.' | b'~' | b'@' | b'+') {
+            out.push(char::from(b));
+        } else {
+            push_percent_encoded(&mut out, b);
+        }
+    }
+    out
+}
+
+fn sanitize_totp_secret(secret: &str) -> String {
+    let trimmed = secret.trim();
+    let body = trimmed.trim_end_matches('=');
+    let pad_len = trimmed.len() - body.len();
+    let mut out: String = body
+        .chars()
+        .map(|ch| ch.to_ascii_uppercase())
+        .filter(|ch| matches!(ch, 'A'..='Z' | '2'..='7'))
+        .collect();
+    out.extend(std::iter::repeat_n('=', pad_len));
+    out
 }
 
 /// Deterministic square boolean module matrix (`size x size`).

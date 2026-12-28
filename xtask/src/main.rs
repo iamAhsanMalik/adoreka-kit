@@ -7,6 +7,7 @@ mod a11y_scan;
 mod component_scan;
 mod css_scan;
 mod guardrails;
+mod headless_scan;
 mod lexer;
 mod manifest;
 mod pre_pr;

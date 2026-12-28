@@ -217,9 +217,12 @@ pub fn Panel(props: PanelProps) -> Element {
     let tab_id = ctx.roving.item_id(props.index);
     let panel_id = format!("{tab_id}-panel");
     let idx = props.index;
+    let panel_value = props.value.clone();
+    let keep_mounted = props.keep_mounted;
     let pid_for_reg = panel_id.clone();
     use_effect_with_cleanup(move || {
-        let desired = should_render.then(|| pid_for_reg.clone());
+        let desired =
+            (ctx.value.read().as_str() == panel_value || keep_mounted).then(|| pid_for_reg.clone());
         if ctx.panel_ids.peek().get(idx).cloned().flatten() != desired {
             let mut list = ctx.panel_ids.write();
             if list.len() <= idx {

@@ -39,14 +39,16 @@ impl Toasts {
             && ms > 0
         {
             let mut items = self.items;
-            let mut timers = self.timers;
+            if let Ok(mut map) = self.timers.try_write() {
+                map.retain(|_, g| !g.is_fired());
+            }
             if let Some(guard) = dom::schedule_timeout(ms, move || {
                 if let Ok(mut list) = items.try_write() {
                     list.retain(|t| t.id != id);
                 }
-                let _ = timers.try_write().map(|mut map| map.remove(&id));
-            }) {
-                self.timers.write().insert(id, guard);
+            }) && let Ok(mut map) = self.timers.try_write()
+            {
+                map.insert(id, guard);
             }
         }
         id
@@ -180,11 +182,11 @@ pub fn List(props: ListProps) -> Element {
     });
     let rid = region_id.read().clone();
     let merged = merge_attributes(vec![
-        props.attributes,
         vec![
             Attribute::new("id", rid, None, false),
             Attribute::new("style", format!("--toast-count: {count};"), None, false),
         ],
+        props.attributes,
     ]);
     rsx! {
         div {
