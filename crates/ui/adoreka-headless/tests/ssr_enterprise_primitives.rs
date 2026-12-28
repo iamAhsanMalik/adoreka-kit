@@ -125,7 +125,8 @@ fn ssr_renders_controls_and_form_composites() {
     assert!(html.contains(r#"data-slot="copy-button""#));
     assert!(html.contains(r#"aria-haspopup="menu""#));
     assert!(html.contains(r#"data-slot="empty-state""#));
-    assert!(html.contains(r#"aria-busy="true""#));
+    assert!(html.contains(r#"data-slot="loading-state""#));
+    assert!(html.contains(r#"role="status""#));
     assert!(html.contains(r#"data-slot="skeleton""#));
     assert!(html.contains(r#"data-variant="segmented""#));
     assert!(html.contains(r#"role="alertdialog""#));

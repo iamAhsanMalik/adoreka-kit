@@ -132,7 +132,7 @@ pub struct SeparatorProps {
     pub attributes: Vec<Attribute>,
     /// Optional custom separator glyph (defaults to `"/"`).
     #[props(default)]
-    pub children: Element,
+    pub children: Option<Element>,
 }
 
 /// Decorative delimiter rendered between breadcrumb items (`aria-hidden="true"`).
@@ -144,7 +144,7 @@ pub fn Separator(props: SeparatorProps) -> Element {
             aria_hidden: "true",
             "data-slot": "breadcrumb-separator",
             ..props.attributes,
-            {props.children}
+            if let Some(children) = props.children { {children} } else { "/" }
         }
     }
 }
@@ -160,17 +160,18 @@ pub struct EllipsisProps {
     pub attributes: Vec<Attribute>,
 }
 
-/// Collapsed-segment indicator (`aria-hidden="true"` icon wrapper with screen-reader text).
+/// Collapsed-segment indicator with decorative `"..."` and accessible screen-reader label.
 #[component]
 pub fn Ellipsis(props: EllipsisProps) -> Element {
     rsx! {
         span {
-            role: "presentation",
-            aria_hidden: "true",
             "data-slot": "breadcrumb-ellipsis",
             ..props.attributes,
-            "..."
-            span { style: "position:absolute;width:1px;height:1px;overflow:hidden;", "{props.label}" }
+            span { role: "presentation", aria_hidden: "true", "..." }
+            span {
+                style: "position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip-path:inset(50%);white-space:nowrap;border:0;",
+                "{props.label}"
+            }
         }
     }
 }

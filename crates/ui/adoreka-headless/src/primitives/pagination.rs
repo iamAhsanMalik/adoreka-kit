@@ -3,7 +3,24 @@
 
 use dioxus::prelude::*;
 
-use crate::core::data_flag;
+use crate::core::{data_flag, use_controlled};
+
+/// Reactive pagination state shared by [`Root`] with descendant controls.
+#[derive(Clone, Copy)]
+pub struct PaginationContext {
+    /// Current one-based page number.
+    pub page: Memo<usize>,
+    /// Optional total number of pages.
+    pub total_pages: ReadSignal<Option<usize>>,
+    /// Requests navigation to a one-based page number.
+    pub on_page_change: Callback<usize>,
+}
+
+/// Returns the enclosing [`PaginationContext`] when rendered inside [`Root`].
+#[must_use]
+pub fn use_pagination() -> Option<PaginationContext> {
+    try_use_context::<PaginationContext>()
+}
 
 /// Token returned by [`pagination_pages`] representing a page number or collapsed gap.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -53,6 +70,15 @@ pub struct RootProps {
     /// Accessible navigation landmark label.
     #[props(default = "Pagination".to_string())]
     pub aria_label: String,
+    /// Optional controlled current one-based page number.
+    #[props(default)]
+    pub page: ReadSignal<Option<usize>>,
+    /// Optional total number of pages.
+    #[props(default)]
+    pub total_pages: ReadSignal<Option<usize>>,
+    /// Callback invoked when a page change is requested via [`PaginationContext`].
+    #[props(default)]
+    pub on_page_change: Callback<usize>,
     /// Additional HTML attributes.
     #[props(extends = GlobalAttributes)]
     pub attributes: Vec<Attribute>,
@@ -63,6 +89,19 @@ pub struct RootProps {
 /// Top-level pagination navigation landmark (`<nav>`).
 #[component]
 pub fn Root(props: RootProps) -> Element {
+    let (raw_page, on_page_change) = use_controlled(props.page, 1usize, props.on_page_change);
+    let page = use_memo(move || {
+        let cur = raw_page().max(1);
+        match (props.total_pages)() {
+            Some(total) if total > 0 => cur.min(total),
+            _ => cur,
+        }
+    });
+    use_context_provider(|| PaginationContext {
+        page,
+        total_pages: props.total_pages,
+        on_page_change,
+    });
     rsx! {
         nav {
             aria_label: "{props.aria_label}",

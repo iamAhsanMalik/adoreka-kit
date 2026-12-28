@@ -2,8 +2,10 @@
 
 use dioxus::prelude::*;
 
-use crate::core::{aria_bool, data_flag};
-use crate::primitives::theme::ThemeMode;
+use crate::core::{RovingState, aria_bool, data_flag, use_roving_state};
+use crate::primitives::theme::{ThemeContext, ThemeMode};
+
+const SEGMENTED_MODES: [ThemeMode; 3] = [ThemeMode::Light, ThemeMode::Dark, ThemeMode::System];
 
 /// Visual layout mode emitted via `data-variant` on [`ThemeToggle`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -29,13 +31,13 @@ impl ThemeToggleVariant {
     }
 }
 
-/// Accessible color-scheme switcher supporting controlled and uncontrolled usage.
+/// Accessible color-scheme switcher supporting controlled, context-bound, and uncontrolled usage.
 #[component]
 pub fn ThemeToggle(
     /// Controlled theme mode override.
     #[props(default)]
     mode: Option<ThemeMode>,
-    /// Initial theme mode when uncontrolled.
+    /// Initial theme mode when uncontrolled and no [`ThemeContext`] is present.
     #[props(default)]
     default_mode: ThemeMode,
     /// Layout mode emitted via `data-variant`.
@@ -51,11 +53,24 @@ pub fn ThemeToggle(
     #[props(extends = GlobalAttributes)]
     attributes: Vec<Attribute>,
 ) -> Element {
+    let theme_ctx = try_use_context::<ThemeContext>();
     let mut internal_mode = use_signal(|| default_mode);
-    let current = mode.unwrap_or_else(|| *internal_mode.read());
+    let current = match (mode, theme_ctx) {
+        (Some(explicit), _) => explicit,
+        (None, Some(ctx)) => *ctx.mode.read(),
+        (None, None) => *internal_mode.read(),
+    };
+    let initial_idx = SEGMENTED_MODES.iter().position(|&m| m == current).unwrap_or(0);
+    let roving = use_roving_state(initial_idx);
+    roving.sync_items(
+        SEGMENTED_MODES.iter().enumerate().map(|(idx, _)| (roving.item_id(idx), false)).collect(),
+    );
+
     let mut select_mode = move |next: ThemeMode| {
-        if mode.is_none() {
-            internal_mode.set(next);
+        match (mode, theme_ctx) {
+            (Some(_), _) => {}
+            (None, Some(mut ctx)) => ctx.set_mode(next),
+            (None, None) => internal_mode.set(next),
         }
         if let Some(handler) = on_change {
             handler.call(next);
@@ -63,35 +78,7 @@ pub fn ThemeToggle(
     };
 
     if toggle_variant == ThemeToggleVariant::Segmented {
-        let modes = [ThemeMode::Light, ThemeMode::Dark, ThemeMode::System];
-        return rsx! {
-            div {
-                role: "group",
-                "aria-label": "Color theme",
-                "data-slot": "theme-toggle",
-                "data-mode": current.as_str(),
-                "data-variant": toggle_variant.as_str(),
-                ..attributes,
-                for candidate in modes {
-                    {
-                        let active = current == candidate;
-                        let label = mode_label(candidate);
-                        rsx! {
-                            button {
-                                key: "{candidate.as_str()}",
-                                r#type: "button",
-                                "data-slot": "theme-toggle-option",
-                                "data-mode": candidate.as_str(),
-                                "data-active": data_flag(active),
-                                aria_pressed: aria_bool(active),
-                                onclick: move |_| select_mode(candidate),
-                                {label}
-                            }
-                        }
-                    }
-                }
-            }
-        };
+        return render_segmented_toggle(current, toggle_variant, roving, select_mode, attributes);
     }
 
     let next_mode = current.next();
@@ -110,6 +97,72 @@ pub fn ThemeToggle(
             ..attributes,
             if show_label {
                 span { "data-slot": "theme-toggle-label", {label} }
+            }
+        }
+    }
+}
+
+fn render_segmented_toggle(
+    current: ThemeMode,
+    toggle_variant: ThemeToggleVariant,
+    roving: RovingState,
+    mut select_mode: impl FnMut(ThemeMode) + Copy + 'static,
+    attributes: Vec<Attribute>,
+) -> Element {
+    rsx! {
+        div {
+            role: "radiogroup",
+            "aria-label": "Color theme",
+            "data-slot": "theme-toggle",
+            "data-mode": current.as_str(),
+            "data-variant": toggle_variant.as_str(),
+            ..attributes,
+            for (idx, candidate) in SEGMENTED_MODES.into_iter().enumerate() {
+                {
+                    let active = current == candidate;
+                    let label = mode_label(candidate);
+                    let id = roving.item_id(idx);
+                    let tab_index = if roving.is_tab_stop(idx) { "0" } else { "-1" };
+                    rsx! {
+                        button {
+                            key: "{candidate.as_str()}",
+                            id: "{id}",
+                            r#type: "button",
+                            role: "radio",
+                            tabindex: "{tab_index}",
+                            "data-slot": "theme-toggle-option",
+                            "data-mode": candidate.as_str(),
+                            "data-active": data_flag(active),
+                            aria_checked: aria_bool(active),
+                            onmounted: move |evt: MountedEvent| roving.register_mounted(idx, evt.data()),
+                            onfocus: move |_| roving.set_focused(idx),
+                            onclick: move |_| {
+                                roving.set_focused(idx);
+                                select_mode(candidate);
+                            },
+                            onkeydown: move |evt: KeyboardEvent| {
+                                let target = match evt.key() {
+                                    Key::Named(NamedKey::ArrowRight | NamedKey::ArrowDown) => {
+                                        Some(roving.focus_move(idx, 1, true))
+                                    }
+                                    Key::Named(NamedKey::ArrowLeft | NamedKey::ArrowUp) => {
+                                        Some(roving.focus_move(idx, -1, true))
+                                    }
+                                    Key::Named(NamedKey::Home) => Some(roving.focus_first()),
+                                    Key::Named(NamedKey::End) => Some(roving.focus_last()),
+                                    _ => None,
+                                };
+                                if let Some(next_idx) = target
+                                    && let Some(&next_mode) = SEGMENTED_MODES.get(next_idx)
+                                {
+                                    evt.prevent_default();
+                                    select_mode(next_mode);
+                                }
+                            },
+                            {label}
+                        }
+                    }
+                }
             }
         }
     }

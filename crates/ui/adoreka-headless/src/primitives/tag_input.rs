@@ -28,6 +28,30 @@ pub fn can_add_tag(
     Some(trimmed.to_owned())
 }
 
+fn split_committed_tags(
+    input: &str,
+    existing: &[String],
+    max_tags: Option<usize>,
+    allow_duplicates: bool,
+) -> (Vec<String>, String) {
+    let mut parts: Vec<&str> = input.split(',').collect();
+    let trailing = parts.pop().unwrap_or_default();
+    let mut simulated = existing.to_vec();
+    let mut added = Vec::new();
+    for segment in parts {
+        if let Some(clean) = can_add_tag(&simulated, segment, max_tags, allow_duplicates) {
+            simulated.push(clean.clone());
+            added.push(clean);
+        }
+    }
+    let next_draft = if max_tags.is_some_and(|limit| simulated.len() >= limit) {
+        String::new()
+    } else {
+        trailing.trim_start().to_owned()
+    };
+    (added, next_draft)
+}
+
 /// Interactive chip/tag input supporting Enter, comma, and Backspace removal.
 #[component]
 pub fn TagInput(
@@ -56,8 +80,11 @@ pub fn TagInput(
     attributes: Vec<Attribute>,
 ) -> Element {
     let mut draft = use_signal(String::new);
+    let mut announcement = use_signal(String::new);
     let at_limit = max_tags.is_some_and(|limit| tags.len() >= limit);
+    let tags_for_input = tags.clone();
     let tags_for_enter = tags.clone();
+    let last_tag = tags.last().cloned();
     let tag_count = tags.len();
 
     rsx! {
@@ -71,6 +98,7 @@ pub fn TagInput(
                 for (idx, tag) in tags.into_iter().enumerate() {
                     {
                         let remove_label = format!("Remove tag {tag}");
+                        let removed_name = tag.clone();
                         rsx! {
                             li {
                                 key: "{idx}-{tag}",
@@ -83,6 +111,7 @@ pub fn TagInput(
                                     "aria-label": remove_label,
                                     onclick: move |_| {
                                         if !disabled && let Some(handler) = on_remove {
+                                            announcement.set(format!("Removed tag {removed_name}"));
                                             handler.call(idx);
                                         }
                                     },
@@ -97,10 +126,35 @@ pub fn TagInput(
                 r#type: "text",
                 value: draft(),
                 placeholder,
-                disabled: disabled || at_limit,
+                disabled,
+                readonly: at_limit,
+                aria_readonly: at_limit.then_some("true"),
                 "aria-label": "Add tag",
                 "data-slot": "tag-input-control",
-                oninput: move |evt| draft.set(evt.value()),
+                oninput: move |evt| {
+                    if disabled || at_limit {
+                        if !draft.peek().is_empty() {
+                            draft.set(String::new());
+                        }
+                        return;
+                    }
+                    let val = evt.value();
+                    if !val.contains(',') {
+                        draft.set(val);
+                        return;
+                    }
+                    let (added, next_draft) =
+                        split_committed_tags(&val, &tags_for_input, max_tags, allow_duplicates);
+                    draft.set(next_draft);
+                    if !added.is_empty() {
+                        announcement.set(format!("Added tag {}", added.join(", ")));
+                        if let Some(handler) = on_add {
+                            for clean in added {
+                                handler.call(clean);
+                            }
+                        }
+                    }
+                },
                 onkeydown: move |evt| {
                     if disabled {
                         return;
@@ -114,6 +168,7 @@ pub fn TagInput(
                             can_add_tag(&tags_for_enter, &draft(), max_tags, allow_duplicates)
                         {
                             draft.set(String::new());
+                            announcement.set(format!("Added tag {clean}"));
                             if let Some(handler) = on_add {
                                 handler.call(clean);
                             }
@@ -123,9 +178,19 @@ pub fn TagInput(
                         && tag_count > 0
                         && let Some(handler) = on_remove
                     {
+                        if let Some(name) = &last_tag {
+                            announcement.set(format!("Removed tag {name}"));
+                        }
                         handler.call(tag_count - 1);
                     }
                 },
+            }
+            span {
+                role: "status",
+                aria_live: "polite",
+                aria_atomic: "true",
+                style: "position:absolute;width:1px;height:1px;overflow:hidden;",
+                "{announcement()}"
             }
         }
     }

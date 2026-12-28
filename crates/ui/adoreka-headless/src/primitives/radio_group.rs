@@ -16,6 +16,7 @@ struct RadioGroupCtx {
     disabled: ReadSignal<bool>,
     roving: RovingState,
     values: Signal<Vec<String>>,
+    disabled_items: Signal<Vec<bool>>,
 }
 
 /// Props for [`Root`].
@@ -58,6 +59,7 @@ pub fn Root(props: RootProps) -> Element {
         use_controlled(props.value, props.default_value, props.on_value_change);
     let roving = use_roving_state(0);
     let values = use_signal(Vec::new);
+    let disabled_items = use_signal(Vec::new);
 
     use_context_provider(|| RadioGroupCtx {
         value,
@@ -67,6 +69,7 @@ pub fn Root(props: RootProps) -> Element {
         disabled: props.disabled,
         roving,
         values,
+        disabled_items,
     });
 
     let orientation =
@@ -113,7 +116,7 @@ pub fn Item(props: ItemProps) -> Element {
 
     let val_reg = props.value.clone();
     let idx = props.index;
-    use_effect(use_reactive!(|(idx, val_reg)| {
+    use_effect(use_reactive!(|(idx, val_reg, is_disabled)| {
         let needs_update = ctx.values.peek().get(idx) != Some(&val_reg);
         if needs_update {
             let mut list = ctx.values.write();
@@ -124,12 +127,27 @@ pub fn Item(props: ItemProps) -> Element {
                 slot.clone_from(&val_reg);
             }
         }
+        let needs_disabled = ctx.disabled_items.peek().get(idx).copied() != Some(is_disabled);
+        if needs_disabled {
+            let mut list = ctx.disabled_items.write();
+            if list.len() <= idx {
+                list.resize(idx + 1, true);
+            }
+            if let Some(slot) = list.get_mut(idx) {
+                *slot = is_disabled;
+            }
+        }
     }));
     use_hook(move || {
-        if is_checked {
+        if is_checked && !is_disabled {
             ctx.roving.set_focused(idx);
         }
     });
+    use_effect(use_reactive!(|(is_checked, is_disabled, idx)| {
+        if is_checked && !is_disabled {
+            ctx.roving.set_focused(idx);
+        }
+    }));
 
     let tab_index = if ctx.roving.is_tab_stop(props.index) { 0 } else { -1 };
     let val_click = props.value.clone();
@@ -159,6 +177,9 @@ pub fn Item(props: ItemProps) -> Element {
                 }
             },
             onkeydown: move |evt: KeyboardEvent| {
+                if (ctx.disabled)() {
+                    return;
+                }
                 let target = match ((ctx.horizontal)(), evt.key()) {
                     (true, Key::Named(NamedKey::ArrowRight))
                     | (false, Key::Named(NamedKey::ArrowDown)) => {
@@ -173,7 +194,9 @@ pub fn Item(props: ItemProps) -> Element {
                     _ => return,
                 };
                 evt.prevent_default();
-                if let Some(next_val) = ctx.values.peek().get(target).filter(|v| !v.is_empty())
+                let target_enabled = ctx.disabled_items.peek().get(target).copied() == Some(false);
+                if target_enabled
+                    && let Some(next_val) = ctx.values.peek().get(target).filter(|v| !v.is_empty())
                     && ctx.value.peek().as_str() != next_val.as_str()
                 {
                     ctx.set_value.call(next_val.clone());

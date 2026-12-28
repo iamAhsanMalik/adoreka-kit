@@ -2,8 +2,10 @@
 
 use dioxus::prelude::*;
 
+use crate::core::attributes::{extract_id_attr, use_sync_explicit_id};
 use crate::core::{
-    aria_bool, data_flag, use_escape_layer, use_focus_trap, use_outside_scroll_lock, use_unique_id,
+    aria_bool, merge_attributes, use_escape_layer, use_focus_trap, use_outside_scroll_lock,
+    use_unique_id,
 };
 
 /// Semantic intent tone emitted via `data-tone` on [`ConfirmDialog`].
@@ -68,6 +70,7 @@ pub fn ConfirmDialog(
     let title_id = use_unique_id()();
     let desc_id = use_unique_id()();
     let dialog_id = use_unique_id();
+    use_sync_explicit_id(dialog_id, &attributes);
     let mut open_sig = use_signal(|| open);
     let mut loading_sig = use_signal(|| loading);
     let mut on_cancel_sig = use_signal(|| on_cancel);
@@ -96,11 +99,27 @@ pub fn ConfirmDialog(
     if !open {
         return rsx! {};
     }
-    let did = dialog_id.read().clone();
+    let did = extract_id_attr(&attributes).unwrap_or_else(|| dialog_id.read().clone());
 
     let has_desc = description.is_some();
     let confirm_text = confirm_label.unwrap_or_else(|| "Confirm".to_owned());
     let cancel_text = cancel_label.unwrap_or_else(|| "Cancel".to_owned());
+    let mut base_attrs = vec![
+        Attribute::new("id", did, None, false),
+        Attribute::new("role", "alertdialog", None, false),
+        Attribute::new("tabindex", "-1", None, false),
+        Attribute::new("aria-modal", aria_bool(true), None, false),
+        Attribute::new("aria-labelledby", title_id.clone(), None, false),
+        Attribute::new("aria-busy", aria_bool(loading), None, false),
+        Attribute::new("data-tone", tone.as_str(), None, false),
+    ];
+    if has_desc {
+        base_attrs.push(Attribute::new("aria-describedby", desc_id.clone(), None, false));
+    }
+    if loading {
+        base_attrs.push(Attribute::new("data-loading", "", None, false));
+    }
+    let merged_attrs = merge_attributes(vec![base_attrs, attributes]);
 
     rsx! {
         div {
@@ -109,25 +128,18 @@ pub fn ConfirmDialog(
                 role: "presentation",
                 "data-slot": "confirm-dialog-backdrop",
                 "data-tone": tone.as_str(),
-                onclick: move |_| {
-                    if !loading && let Some(handler) = on_cancel {
-                        handler.call(());
-                    }
-                },
-                // Escape dismissal is handled once by `use_escape_layer`.
-                onkeydown: move |_| {},
             }
             div {
-                id: "{did}",
-                role: "alertdialog",
-                aria_modal: aria_bool(true),
-                aria_labelledby: title_id.clone(),
-                aria_describedby: has_desc.then_some(desc_id.clone()),
-                aria_busy: aria_bool(loading),
                 "data-slot": "confirm-dialog",
-                "data-tone": tone.as_str(),
-                "data-loading": data_flag(loading),
-                ..attributes,
+                onkeydown: move |evt: KeyboardEvent| {
+                    if matches!(evt.key(), Key::Named(NamedKey::Escape)) && !loading_sig() {
+                        evt.stop_propagation();
+                        if let Some(handler) = *on_cancel_sig.peek() {
+                            handler.call(());
+                        }
+                    }
+                },
+                ..merged_attrs,
                 h2 { id: title_id, "data-slot": "confirm-dialog-title", {title} }
                 if let Some(desc) = description {
                     p { id: desc_id.clone(), "data-slot": "confirm-dialog-description", {desc} }

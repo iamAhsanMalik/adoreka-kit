@@ -2,7 +2,7 @@
 
 use dioxus::prelude::*;
 
-use crate::core::data_flag;
+use crate::core::{data_flag, merge_attributes};
 
 /// Accessible loading status region announcing in-progress background work.
 #[component]
@@ -21,7 +21,6 @@ pub fn LoadingState(
         div {
             role: "status",
             aria_live: "polite",
-            aria_busy: "true",
             "data-slot": "loading-state",
             "data-compact": data_flag(compact),
             ..attributes,
@@ -47,20 +46,22 @@ pub fn Skeleton(
     #[props(extends = GlobalAttributes)]
     attributes: Vec<Attribute>,
 ) -> Element {
-    let style_value = match (width, height) {
-        (Some(w), Some(h)) => Some(format!("width: {w}; height: {h};")),
-        (Some(w), None) => Some(format!("width: {w};")),
-        (None, Some(h)) => Some(format!("height: {h};")),
-        (None, None) => None,
+    let base_style = match (width, height) {
+        (Some(w), Some(h)) => {
+            vec![Attribute::new("style", format!("width: {w}; height: {h};"), None, false)]
+        }
+        (Some(w), None) => vec![Attribute::new("style", format!("width: {w};"), None, false)],
+        (None, Some(h)) => vec![Attribute::new("style", format!("height: {h};"), None, false)],
+        (None, None) => Vec::new(),
     };
+    let merged = merge_attributes(vec![base_style, attributes]);
 
     rsx! {
         div {
             aria_hidden: "true",
             "data-slot": "skeleton",
             "data-rounded": data_flag(rounded),
-            style: style_value,
-            ..attributes,
+            ..merged,
         }
     }
 }

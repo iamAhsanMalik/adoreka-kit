@@ -49,6 +49,11 @@ pub fn TablePaginationBar(
     let current = page.clamp(1, total_pages);
     let at_start = current <= 1;
     let at_end = current >= total_pages;
+    let mut effective_options = page_size_options;
+    if !effective_options.is_empty() && !effective_options.contains(&page_size) {
+        effective_options.push(page_size);
+        effective_options.sort_unstable();
+    }
 
     rsx! {
         nav {
@@ -60,11 +65,13 @@ pub fn TablePaginationBar(
                 aria_live: "polite",
                 if total_items == 0 {
                     "0 {item_label}"
+                } else if page_size == 0 {
+                    "{total_items} {item_label}"
                 } else {
                     "{start}–{end} of {total_items} {item_label}"
                 }
             }
-            if !page_size_options.is_empty() {
+            if !effective_options.is_empty() {
                 select {
                     "aria-label": "Rows per page",
                     "data-slot": "table-pagination-size",
@@ -76,7 +83,7 @@ pub fn TablePaginationBar(
                             handler.call(next_size);
                         }
                     },
-                    for option in page_size_options {
+                    for option in effective_options {
                         option {
                             key: "{option}",
                             value: "{option}",
