@@ -44,7 +44,7 @@ pub(crate) fn add_outside_dismiss_listener(
     None
 }
 
-pub(crate) fn add_outside_scroll_lock(_root_id: String) -> Option<ListenerGroup> {
+pub(crate) fn add_outside_scroll_lock(_root_id: &str) -> Option<ListenerGroup> {
     None
 }
 
@@ -89,5 +89,17 @@ pub(crate) fn schedule_timeout(
     _ms: u32,
     _on_fire: impl FnOnce() + 'static,
 ) -> Option<TimeoutGuard> {
+    None
+}
+
+pub(crate) struct ExitAnimationGuard;
+impl Drop for ExitAnimationGuard {
+    fn drop(&mut self) {}
+}
+
+pub(crate) fn await_element_exit_animation<T>(
+    _el: &T,
+    _on_done: impl FnOnce() + 'static,
+) -> Option<ExitAnimationGuard> {
     None
 }

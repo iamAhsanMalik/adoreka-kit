@@ -6,15 +6,15 @@ use std::rc::Rc;
 use wasm_bindgen::JsCast;
 use wasm_bindgen::closure::Closure;
 use web_sys::{
-    AddEventListenerOptions, Document, DragEvent, Event, EventTarget, HtmlElement,
+    AddEventListenerOptions, Document, DragEvent, Element, Event, EventTarget, HtmlElement,
     HtmlImageElement, HtmlInputElement, KeyboardEvent, Node, Window,
 };
 
 use super::ImageLoadStatus;
 
 thread_local! {
-    static RETIRED_CLOSURES: RefCell<Vec<Closure<dyn FnMut()>>> =
-        const { RefCell::new(Vec::new()) };
+    static RETIRED_CLOSURES: RefCell<Vec<Closure<dyn FnMut()>>> = const { RefCell::new(Vec::new()) };
+    static PENDING_FOCUS: RefCell<Option<TimeoutGuard>> = const { RefCell::new(None) };
 }
 
 #[path = "dom_focus.rs"]
@@ -51,14 +51,12 @@ impl EventListenerGuard {
         if let Some(p) = passive {
             options.set_passive(p);
         }
+        let cb = closure.as_ref().unchecked_ref();
         target
             .add_event_listener_with_callback_and_add_event_listener_options(
-                event_type,
-                closure.as_ref().unchecked_ref(),
-                &options,
+                event_type, cb, &options,
             )
             .ok()?;
-
         Some(Self { target, event_type, capture, closure: Some(closure) })
     }
 }
@@ -85,8 +83,7 @@ pub(crate) fn add_document_keydown_listener(
     target_key: &'static str,
     mut on_match: impl FnMut() + 'static,
 ) -> Option<EventListenerGuard> {
-    let target: EventTarget = document()?.into();
-    EventListenerGuard::new(target, "keydown", false, None, move |evt| {
+    EventListenerGuard::new(document()?.into(), "keydown", false, None, move |evt| {
         if let Ok(kb) = evt.dyn_into::<KeyboardEvent>()
             && !kb.is_composing()
             && !kb.default_prevented()
@@ -103,17 +100,15 @@ pub(crate) fn add_window_shortcut_listener(
     require_ctrl_or_meta: bool,
     mut on_match: impl FnMut() + 'static,
 ) -> Option<EventListenerGuard> {
-    let target: EventTarget = window()?.into();
-    EventListenerGuard::new(target, "keydown", false, None, move |evt| {
+    EventListenerGuard::new(window()?.into(), "keydown", false, None, move |evt| {
         if let Ok(kb) = evt.dyn_into::<KeyboardEvent>()
             && !kb.is_composing()
             && !kb.default_prevented()
+            && (!require_ctrl_or_meta || kb.meta_key() || kb.ctrl_key())
+            && kb.key() == target_key
         {
-            let mod_ok = !require_ctrl_or_meta || kb.meta_key() || kb.ctrl_key();
-            if mod_ok && kb.key() == target_key {
-                kb.prevent_default();
-                on_match();
-            }
+            kb.prevent_default();
+            on_match();
         }
     })
 }
@@ -126,60 +121,44 @@ pub(crate) fn add_outside_dismiss_listener(
     let doc = document()?;
     let target: EventTarget = doc.clone().into();
     let cb: Rc<RefCell<dyn FnMut()>> = Rc::new(RefCell::new(on_dismiss));
-
     let make = |doc: Document, root_id: String, cb: Rc<RefCell<dyn FnMut()>>| {
         move |evt: Event| {
-            let Some(root) = doc.get_element_by_id(&root_id) else { return };
-            let Some(target) = evt.target() else { return };
-            let Ok(target_node) = target.dyn_into::<Node>() else { return };
-            if !target_node.is_connected() {
-                return;
-            }
-            if !root.contains(Some(&target_node))
+            if let Some(root) = doc.get_element_by_id(&root_id)
+                && let Some(node) = evt.target().and_then(|t| t.dyn_into::<Node>().ok())
+                && node.is_connected()
+                && !root.contains(Some(&node))
                 && let Ok(mut handler) = cb.try_borrow_mut()
             {
                 handler();
             }
         }
     };
-
-    let pointer = EventListenerGuard::new(
-        target.clone(),
-        "pointerdown",
-        true,
-        None,
-        make(doc.clone(), root_id.clone(), Rc::clone(&cb)),
-    )?;
+    let (d1, r1, cb1) = (doc.clone(), root_id.clone(), Rc::clone(&cb));
+    let pointer =
+        EventListenerGuard::new(target.clone(), "pointerdown", true, None, make(d1, r1, cb1))?;
     let focus = EventListenerGuard::new(target, "focusin", true, None, make(doc, root_id, cb))?;
     Some(ListenerGroup { _guards: vec![pointer, focus] })
 }
 
 /// Prevents background wheel/touchmove scrolling outside `root_id`.
-pub(crate) fn add_outside_scroll_lock(root_id: String) -> Option<ListenerGroup> {
+pub(crate) fn add_outside_scroll_lock(root_id: &str) -> Option<ListenerGroup> {
     let win = window()?;
     let doc = win.document()?;
     let target: EventTarget = win.into();
-
-    let make = |doc: Document, root_id: String| {
-        move |evt: Event| {
-            let Some(root) = doc.get_element_by_id(&root_id) else { return };
-            let node = evt.target().and_then(|t| t.dyn_into::<Node>().ok());
-            if !root.contains(node.as_ref()) {
-                evt.prevent_default();
-            }
-        }
-    };
-
-    let wheel = EventListenerGuard::new(
-        target.clone(),
-        "wheel",
-        true,
-        Some(false),
-        make(doc.clone(), root_id.clone()),
-    )?;
-    let touch =
-        EventListenerGuard::new(target, "touchmove", true, Some(false), make(doc, root_id))?;
-    Some(ListenerGroup { _guards: vec![wheel, touch] })
+    let guards = ["wheel", "touchmove"]
+        .into_iter()
+        .map(|ev| {
+            let (doc, root_id) = (doc.clone(), root_id.to_owned());
+            EventListenerGuard::new(target.clone(), ev, true, Some(false), move |evt| {
+                if let Some(root) = doc.get_element_by_id(&root_id)
+                    && !root.contains(evt.target().and_then(|t| t.dyn_into::<Node>().ok()).as_ref())
+                {
+                    evt.prevent_default();
+                }
+            })
+        })
+        .collect::<Option<Vec<_>>>()?;
+    Some(ListenerGroup { _guards: guards })
 }
 
 /// Syncs a hidden `<input type="checkbox">` element's `checked` and `indeterminate` flags.
@@ -232,10 +211,6 @@ pub(crate) fn add_document_drag_drop_listener(
     })?;
     let end_g = EventListenerGuard::new(target, "dragend", false, None, move |_| on_end())?;
     Some(ListenerGroup { _guards: vec![over, drop_g, end_g] })
-}
-
-thread_local! {
-    static PENDING_FOCUS: RefCell<Option<TimeoutGuard>> = const { RefCell::new(None) };
 }
 
 /// Defers `el.focus()` to a fresh JS task so it cannot re-enter an active delegated event closure.
@@ -309,14 +284,10 @@ impl Drop for TimeoutGuard {
 
 /// Schedules a cancellable one-shot browser timer invoking `on_fire` after `ms` milliseconds.
 pub(crate) fn schedule_timeout(ms: u32, on_fire: impl FnOnce() + 'static) -> Option<TimeoutGuard> {
-    let retired =
-        RETIRED_CLOSURES.with(|r| r.try_borrow_mut().map(|mut l| std::mem::take(&mut *l)).ok());
-    drop(retired);
+    let _ = RETIRED_CLOSURES.with(|r| r.try_borrow_mut().map(|mut l| std::mem::take(&mut *l)));
     let win = window()?;
-    let fired = Rc::new(Cell::new(false));
-    let running = Rc::new(Cell::new(false));
-    let fired_cb = Rc::clone(&fired);
-    let running_cb = Rc::clone(&running);
+    let (fired, running) = (Rc::new(Cell::new(false)), Rc::new(Cell::new(false)));
+    let (fired_cb, running_cb) = (Rc::clone(&fired), Rc::clone(&running));
     let mut cell = Some(on_fire);
     let closure = Closure::<dyn FnMut()>::new(move || {
         fired_cb.set(true);
@@ -326,11 +297,54 @@ pub(crate) fn schedule_timeout(ms: u32, on_fire: impl FnOnce() + 'static) -> Opt
         }
         running_cb.set(false);
     });
-    let handle = win
-        .set_timeout_with_callback_and_timeout_and_arguments_0(
-            closure.as_ref().unchecked_ref(),
-            ms.try_into().unwrap_or(i32::MAX),
-        )
-        .ok()?;
+    let timeout_ms = ms.try_into().unwrap_or(i32::MAX);
+    let cb = closure.as_ref().unchecked_ref();
+    let handle = win.set_timeout_with_callback_and_timeout_and_arguments_0(cb, timeout_ms).ok()?;
     Some(TimeoutGuard { handle, fired, running, closure: Some(closure) })
+}
+
+/// Holds exit animation/transition listeners and a safety timeout until completion or drop.
+pub(crate) struct ExitAnimationGuard {
+    _listeners: Vec<EventListenerGuard>,
+    _timeout: TimeoutGuard,
+}
+
+/// Waits for active CSS exit animations/transitions on `el` before running `on_done` once.
+pub(crate) fn await_element_exit_animation(
+    el: &Element,
+    on_done: impl FnOnce() + 'static,
+) -> Option<ExitAnimationGuard> {
+    use crate::core::hooks::parse_max_css_duration_ms as parse_ms;
+    let style = window()?.get_computed_style(el).ok().flatten()?;
+    let prop = |name: &str| style.get_property_value(name).unwrap_or_default();
+    let total_ms = parse_ms(&prop("animation-duration"), &prop("animation-delay"))
+        .max(parse_ms(&prop("transition-duration"), &prop("transition-delay")));
+    if total_ms == 0 {
+        return None;
+    }
+    let (done, cb) = (Rc::new(Cell::new(false)), Rc::new(RefCell::new(Some(on_done))));
+    let finish = {
+        let (done, cb) = (Rc::clone(&done), Rc::clone(&cb));
+        move || {
+            if !done.replace(true)
+                && let Some(f) = cb.try_borrow_mut().ok().and_then(|mut s| s.take())
+            {
+                f();
+            }
+        }
+    };
+    let target: EventTarget = el.clone().into();
+    let listeners = ["animationend", "transitionend"]
+        .into_iter()
+        .filter_map(|ev| {
+            let (f, self_t) = (finish.clone(), target.clone());
+            EventListenerGuard::new(target.clone(), ev, false, None, move |e| {
+                if e.target().as_ref() == Some(&self_t) {
+                    f();
+                }
+            })
+        })
+        .collect();
+    let timeout = schedule_timeout(total_ms.saturating_add(50), finish)?;
+    Some(ExitAnimationGuard { _listeners: listeners, _timeout: timeout })
 }

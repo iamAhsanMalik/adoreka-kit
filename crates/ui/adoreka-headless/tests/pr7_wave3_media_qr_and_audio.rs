@@ -17,7 +17,7 @@ fn render(app: fn() -> Element) -> String {
 
 #[test]
 fn qr_encoder_emits_iso_finder_timing_dark_module_and_scales_versions() {
-    let v1 = encode_qr_matrix(b"HELLO WORLD", QrErrorCorrection::Low);
+    let v1 = encode_qr_matrix(b"HELLO WORLD", QrErrorCorrection::Low).unwrap();
     assert_eq!(v1.size, 21);
     // Standard 7x7 finder corners and centers.
     assert!(v1.get(0, 0));
@@ -38,7 +38,7 @@ fn qr_encoder_emits_iso_finder_timing_dark_module_and_scales_versions() {
 
     // Larger payload auto-selects Version 2+ (25x25 or larger).
     let long_payload = b"https://adoreka.dev/docs/ui/qr-code?version=auto&parity=iso-18004";
-    let larger = encode_qr_matrix(long_payload, QrErrorCorrection::Medium);
+    let larger = encode_qr_matrix(long_payload, QrErrorCorrection::Medium).unwrap();
     assert!(larger.size >= 29);
     assert_eq!((larger.size - 17) % 4, 0);
 }
@@ -46,13 +46,13 @@ fn qr_encoder_emits_iso_finder_timing_dark_module_and_scales_versions() {
 #[test]
 fn code128b_encoder_emits_iso_module_width_and_quiet_zone() {
     // Start B (11) + 3 chars (33) + checksum (11) + Stop (13) = 68 modules.
-    let (width, bars) = encode_code128_bars("ABC");
+    let (width, bars) = encode_code128_bars("ABC").unwrap();
     assert_eq!(width, 68);
     assert!(bars.len() > 10);
     // Stop pattern ends at x = 68 with final 2-module bar at x = 66.
     assert_eq!(bars.last().copied(), Some((66, 2)));
 
-    let svg = render_code128_svg("ABC", 40, "#000", "#fff");
+    let svg = render_code128_svg("ABC", 40, "#000", "#fff").unwrap();
     assert!(svg.contains("viewBox=\"0 0 88 40\""));
 }
 

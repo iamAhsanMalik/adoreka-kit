@@ -170,8 +170,8 @@ fn number_field_unbounded_default_avoids_extreme_bounds() {
         }),
         1,
     );
-    assert!(html.contains("aria-valuemin=\"-1000000\""), "unexpected min bound in: {html}");
-    assert!(html.contains("aria-valuemax=\"1000000\""), "unexpected max bound in: {html}");
+    assert!(!html.contains("aria-valuemin"), "unexpected min bound in: {html}");
+    assert!(!html.contains("aria-valuemax"), "unexpected max bound in: {html}");
 }
 
 #[test]

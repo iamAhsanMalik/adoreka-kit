@@ -1,9 +1,8 @@
 //! ISO/IEC 18004 QR Code matrix builder, masking, and penalty scorer.
 
-use super::matrix::{QrErrorCorrection, QrMatrix};
-use super::qr_tables::{
-    ALIGN_CENTERS, encode_data_codewords, format_ec_bits, interleave_blocks, select_spec,
-};
+use super::matrix::{QrEncodeError, QrErrorCorrection, QrMatrix};
+use super::qr_tables::{encode_data_codewords, format_ec_bits, interleave_blocks, select_spec};
+use super::qr_versions::ALIGN_CENTERS;
 
 struct Grid {
     size: usize,
@@ -229,10 +228,10 @@ impl Grid {
 }
 
 /// Encodes `data` into a standards-compliant ISO/IEC 18004 QR Code matrix.
-pub fn encode_qr(data: &[u8], level: QrErrorCorrection) -> QrMatrix {
-    let spec = select_spec(data.len(), level);
+pub fn encode_qr(data: &[u8], level: QrErrorCorrection) -> Result<QrMatrix, QrEncodeError> {
+    let spec = select_spec(data.len(), level)?;
     let size = 17 + 4 * spec.version;
-    let data_cw = encode_data_codewords(data, spec);
+    let data_cw = encode_data_codewords(data, spec, level)?;
     let all_cw = interleave_blocks(&data_cw, spec);
     let mut base = Grid::new(size);
     base.draw_function_patterns(spec.version);
@@ -251,5 +250,43 @@ pub fn encode_qr(data: &[u8], level: QrErrorCorrection) -> QrMatrix {
     }
     base.apply_mask(best_mask);
     base.draw_format_bits(level, best_mask);
-    QrMatrix::from_modules(size, base.modules)
+    Ok(QrMatrix::from_modules(size, base.modules))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::super::qr_versions::SPECS;
+    use super::*;
+
+    #[test]
+    fn all_160_iso_table_entries_match_grid_capacity() {
+        let levels = [
+            QrErrorCorrection::Low,
+            QrErrorCorrection::Medium,
+            QrErrorCorrection::Quartile,
+            QrErrorCorrection::High,
+        ];
+        for (vi, row) in SPECS.iter().enumerate() {
+            let v = vi + 1;
+            let mut grid = Grid::new(17 + 4 * v);
+            grid.draw_function_patterns(v);
+            let free_bits = grid.is_fn.iter().filter(|&&f| !f).count();
+            let expected_codewords = free_bits / 8;
+            for (li, spec) in row.iter().enumerate() {
+                assert_eq!(spec.version, v, "version mismatch at v={v} level={:?}", levels[li]);
+                assert_eq!(
+                    spec.total_codewords(),
+                    expected_codewords,
+                    "codeword mismatch at v={v} level={:?}",
+                    levels[li]
+                );
+            }
+        }
+        assert_eq!(SPECS[0][0].max_byte_capacity(), 17);
+        assert_eq!(SPECS[9][0].max_byte_capacity(), 271);
+        assert_eq!(SPECS[39][0].max_byte_capacity(), 2953);
+        assert_eq!(SPECS[39][1].max_byte_capacity(), 2331);
+        assert_eq!(SPECS[39][2].max_byte_capacity(), 1663);
+        assert_eq!(SPECS[39][3].max_byte_capacity(), 1273);
+    }
 }

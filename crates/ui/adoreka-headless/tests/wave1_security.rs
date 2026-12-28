@@ -233,9 +233,9 @@ fn qr_payload_formatters_escape_delimiter_and_query_injection() {
 #[test]
 fn qr_frame_and_barcode_components_include_iso_quiet_zones() {
     let payload = "ADOREKA-QR";
-    let matrix = encode_qr_matrix(payload.as_bytes(), QrErrorCorrection::Medium);
+    let matrix = encode_qr_matrix(payload.as_bytes(), QrErrorCorrection::Medium).unwrap();
     let expected_qr_box = format!("viewBox=\"0 0 {} {}\"", matrix.size + 8, matrix.size + 8);
-    let (bar_w, _) = encode_code128_bars("ABC");
+    let (bar_w, _) = encode_code128_bars("ABC").unwrap();
     let expected_bar_box = format!("viewBox=\"0 0 {} 32\"", bar_w + 20);
 
     #[component]

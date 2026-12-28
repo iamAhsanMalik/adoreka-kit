@@ -5,6 +5,7 @@ mod components;
 mod matrix;
 mod qr_encode;
 mod qr_tables;
+mod qr_versions;
 
 pub use components::{
     Actions, ActionsProps, Barcode, BarcodeProps, Caption, CaptionProps, Frame, FrameProps,
@@ -12,6 +13,6 @@ pub use components::{
     StatusOverlayProps, Timer, TimerProps,
 };
 pub use matrix::{
-    QrErrorCorrection, QrMatrix, QrPayload, QrShape, QrStatus, QrTimerStyle, encode_code128_bars,
-    encode_qr_matrix, render_code128_svg,
+    BarcodeEncodeError, QrEncodeError, QrErrorCorrection, QrMatrix, QrPayload, QrShape, QrStatus,
+    QrTimerStyle, encode_code128_bars, encode_qr_matrix, render_code128_svg,
 };

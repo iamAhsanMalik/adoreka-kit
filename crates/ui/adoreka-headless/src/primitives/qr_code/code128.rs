@@ -115,16 +115,45 @@ const STOP_PATTERN: [u8; 7] = [2, 3, 3, 1, 1, 1, 2];
 
 const START_CODE_B: usize = 104;
 
+/// Error returned when a Code 128B input contains characters outside printable ASCII.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum BarcodeEncodeError {
+    /// Character at byte index `index` is outside printable ASCII (`0x20..=0x7E`).
+    UnsupportedCharacter {
+        /// Byte offset of the unsupported character in the input string.
+        index: usize,
+        /// The unsupported character encountered.
+        ch: char,
+    },
+}
+
+impl std::fmt::Display for BarcodeEncodeError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::UnsupportedCharacter { index, ch } => {
+                write!(f, "unsupported Code 128B character {ch:?} at byte index {index}")
+            }
+        }
+    }
+}
+
+impl std::error::Error for BarcodeEncodeError {}
+
 /// Encodes printable ASCII `input` into standards-compliant Code 128B `(total_width, bars)`.
-pub fn encode_code128_b(input: &str) -> (usize, Vec<(usize, usize)>) {
+pub fn encode_code128_b(input: &str) -> Result<(usize, Vec<(usize, usize)>), BarcodeEncodeError> {
     let mut codes = Vec::with_capacity(input.len() + 2);
     codes.push(START_CODE_B);
     let mut checksum = START_CODE_B;
-    for (idx, b) in input.bytes().enumerate() {
-        let clamped = b.clamp(32, 126);
-        let code = usize::from(clamped - 32);
+    for (pos, (index, ch)) in input.char_indices().enumerate() {
+        let Ok(byte) = u8::try_from(ch) else {
+            return Err(BarcodeEncodeError::UnsupportedCharacter { index, ch });
+        };
+        if !matches!(byte, 0x20..=0x7E) {
+            return Err(BarcodeEncodeError::UnsupportedCharacter { index, ch });
+        }
+        let code = usize::from(byte - 32);
         codes.push(code);
-        checksum = checksum.saturating_add(code.saturating_mul(idx + 1));
+        checksum = checksum.saturating_add(code.saturating_mul(pos + 1));
     }
     codes.push(checksum % 103);
 
@@ -148,5 +177,5 @@ pub fn encode_code128_b(input: &str) -> (usize, Vec<(usize, usize)>) {
         }
         x += width;
     }
-    (x, bars)
+    Ok((x, bars))
 }

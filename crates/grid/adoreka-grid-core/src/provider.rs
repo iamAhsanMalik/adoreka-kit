@@ -113,8 +113,12 @@ impl<'c, T: Clone + 'static> LocalProvider<'c, T> {
     ///
     /// Sort keys are extracted exactly once per row (O(N) Schwartzian transform).
     pub fn filtered_indices(&self, query: &GridQuery) -> Vec<usize> {
-        let resolved_filters: Vec<(CompiledFilter, Option<BorrowedProjection<'_, T>>)> =
-            query.filters.filters.iter().map(|f| (f.compile(), self.project(&f.key))).collect();
+        let resolved_filters: Vec<(CompiledFilter, BorrowedProjection<'_, T>)> = query
+            .filters
+            .filters
+            .iter()
+            .filter_map(|f| self.project(&f.key).map(|p| (f.compile(), p)))
+            .collect();
 
         let needle = query.search.trim();
         let mut idx: Vec<usize> = (0..self.rows.len())
@@ -168,13 +172,14 @@ impl<'c, T: Clone + 'static> LocalProvider<'c, T> {
         for i in idx {
             let Some(row) = self.rows.get(i) else { continue };
             let label = cell_label(&proj(row));
-            if let Some(&pos) = positions.get(&label) {
+            let key_norm = label.to_lowercase();
+            if let Some(&pos) = positions.get(&key_norm) {
                 if let Some((_, list)) = groups.get_mut(pos) {
                     list.push(i);
                 }
             } else {
                 let pos = groups.len();
-                positions.insert(label.clone(), pos);
+                positions.insert(key_norm, pos);
                 groups.push((label, vec![i]));
             }
         }
@@ -230,7 +235,7 @@ impl<'c, T: Clone + 'static> LocalProvider<'c, T> {
         row: &T,
         needle: &str,
         filter_model: &FilterModel,
-        resolved: &[(CompiledFilter, Option<BorrowedProjection<'_, T>>)],
+        resolved: &[(CompiledFilter, BorrowedProjection<'_, T>)],
     ) -> bool {
         if !needle.is_empty()
             && let Some(hay) = self.search_text
@@ -238,14 +243,12 @@ impl<'c, T: Clone + 'static> LocalProvider<'c, T> {
         {
             return false;
         }
-        let matches_one =
-            |(f, proj): &(CompiledFilter, Option<BorrowedProjection<'_, T>>)| match proj {
-                Some(p) => f.matches_value(&p(row)),
-                None => true,
-            };
+        if resolved.is_empty() {
+            return true;
+        }
         match filter_model.combine {
-            Combine::All => resolved.iter().all(matches_one),
-            Combine::Any => resolved.is_empty() || resolved.iter().any(matches_one),
+            Combine::All => resolved.iter().all(|(f, p)| f.matches_value(&p(row))),
+            Combine::Any => resolved.iter().any(|(f, p)| f.matches_value(&p(row))),
         }
     }
 
