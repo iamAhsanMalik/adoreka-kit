@@ -4,13 +4,15 @@ mod parts;
 
 use std::rc::Rc;
 
+#[cfg(not(target_arch = "wasm32"))]
 use dioxus::prelude::keyboard_types::{Key, NamedKey};
 use dioxus::prelude::*;
 
 use crate::core::attributes::use_sync_explicit_id;
 use crate::core::{
-    aria_bool, dom, merge_attributes, use_controlled, use_escape_layer, use_focus_trap,
-    use_outside_scroll_lock, use_unique_id,
+    aria_bool, data_flag, dom, merge_attributes, use_animated_open, use_controlled,
+    use_escape_layer, use_focus_trap, use_outside_dismiss_when, use_outside_scroll_lock,
+    use_unique_id,
 };
 
 pub use parts::{
@@ -49,7 +51,7 @@ pub(super) struct DrawerCtx {
     pub(super) open: Memo<bool>,
     pub(super) set_open: Callback<bool>,
     pub(super) side: Signal<DrawerSide>,
-    pub(super) is_modal: ReadSignal<bool>,
+    pub(super) is_modal: Signal<bool>,
     pub(super) trigger_id: Signal<String>,
     pub(super) trigger_mounted: CopyValue<Option<Rc<MountedData>>>,
     pub(super) popup_id: Signal<String>,
@@ -82,8 +84,8 @@ pub struct RootProps {
     #[props(default)]
     pub side: DrawerSide,
     /// Marks the drawer modal (`aria-modal="true"`, focus trap, outside scroll lock).
-    #[props(default = ReadSignal::new(Signal::new(true)))]
-    pub is_modal: ReadSignal<bool>,
+    #[props(default = true)]
+    pub is_modal: bool,
     /// Callback fired when open state changes.
     #[props(default)]
     pub on_open_change: Callback<bool>,
@@ -102,6 +104,13 @@ pub fn Root(props: RootProps) -> Element {
             side.set(side_prop);
         }
     }));
+    let is_modal_prop = props.is_modal;
+    let mut is_modal = use_signal(|| is_modal_prop);
+    use_effect(use_reactive!(|(is_modal_prop,)| {
+        if *is_modal.peek() != is_modal_prop {
+            is_modal.set(is_modal_prop);
+        }
+    }));
     let trigger_id = use_unique_id();
     let trigger_mounted = use_hook(|| CopyValue::new(None::<Rc<MountedData>>));
     let popup_id = use_unique_id();
@@ -113,7 +122,7 @@ pub fn Root(props: RootProps) -> Element {
         open,
         set_open,
         side,
-        is_modal: props.is_modal,
+        is_modal,
         trigger_id,
         trigger_mounted,
         popup_id,
@@ -150,7 +159,7 @@ pub fn Trigger(props: TriggerProps) -> Element {
             r#type: "button",
             aria_haspopup: "dialog",
             aria_expanded: aria_bool(is_open),
-            aria_controls: "{pid}",
+            aria_controls: is_open.then_some(pid),
             "data-slot": "drawer-trigger",
             onmounted: move |evt| ctx.trigger_mounted.set(Some(evt.data())),
             onclick: move |_| ctx.set_open.call(true),
@@ -172,24 +181,31 @@ pub struct BackdropProps {
 #[component]
 pub fn Backdrop(props: BackdropProps) -> Element {
     let ctx = use_context::<DrawerCtx>();
-    if !(ctx.open)() {
+    let anim = use_animated_open(ctx.open);
+    if !anim.render() {
         return rsx! {};
     }
+    let is_open = (ctx.open)();
     let side_attr = ctx.side.read().as_str();
     rsx! {
         div {
             role: "presentation",
             aria_hidden: "true",
             "data-slot": "drawer-backdrop",
-            "data-state": "open",
+            "data-state": if is_open { "open" } else { "closed" },
+            "data-open": data_flag(is_open),
             "data-side": side_attr,
+            onmounted: move |evt| anim.onmounted(evt.data()),
             onclick: move |_| ctx.close_and_restore_focus(),
             onkeydown: move |evt: KeyboardEvent| {
+                #[cfg(not(target_arch = "wasm32"))]
                 if matches!(evt.key(), Key::Named(NamedKey::Escape)) {
                     evt.prevent_default();
                     evt.stop_propagation();
                     ctx.close_and_restore_focus();
                 }
+                #[cfg(target_arch = "wasm32")]
+                let _ = (evt, ctx);
             },
             ..props.attributes,
         }
@@ -211,23 +227,30 @@ pub struct PopupProps {
 pub fn Popup(props: PopupProps) -> Element {
     let ctx = use_context::<DrawerCtx>();
     use_sync_explicit_id(ctx.popup_id, &props.attributes);
-    let modal_open = use_memo(move || (ctx.is_modal)() && (ctx.open)());
+    let anim = use_animated_open(ctx.open);
+    let modal_open = use_memo(move || *ctx.is_modal.read() && (ctx.open)());
     use_focus_trap(ctx.popup_id, modal_open);
     use_outside_scroll_lock(ctx.popup_id, modal_open);
+    use_outside_dismiss_when(ctx.popup_id, ctx.open, move || {
+        if (ctx.open)() {
+            ctx.close_and_restore_focus();
+        }
+    });
     use_escape_layer(ctx.open, move || {
         ctx.close_and_restore_focus();
     });
 
-    if !(ctx.open)() {
+    if !anim.render() {
         return rsx! {};
     }
+    let is_open = (ctx.open)();
     let pid = ctx.popup_id.read().clone();
     let tid = ctx.title_id.read().clone();
     let did = ctx.desc_id.read().clone();
     let labelledby = (*ctx.has_title.read()).then_some(tid);
     let describedby = (*ctx.has_desc.read()).then_some(did);
     let side_attr = ctx.side.read().as_str();
-    let is_modal = (ctx.is_modal)();
+    let is_modal = *ctx.is_modal.read();
     let base_attrs = vec![Attribute::new("id", pid, None, false)];
     let merged = merge_attributes(vec![base_attrs, props.attributes]);
     rsx! {
@@ -238,14 +261,19 @@ pub fn Popup(props: PopupProps) -> Element {
             aria_describedby: describedby,
             tabindex: "-1",
             "data-slot": "drawer-popup",
-            "data-state": "open",
+            "data-state": if is_open { "open" } else { "closed" },
+            "data-open": data_flag(is_open),
             "data-side": side_attr,
+            onmounted: move |evt| anim.onmounted(evt.data()),
             onkeydown: move |evt: KeyboardEvent| {
+                #[cfg(not(target_arch = "wasm32"))]
                 if matches!(evt.key(), Key::Named(NamedKey::Escape)) {
                     evt.prevent_default();
                     evt.stop_propagation();
                     ctx.close_and_restore_focus();
                 }
+                #[cfg(target_arch = "wasm32")]
+                let _ = (evt, ctx);
             },
             ..merged,
             {props.children}

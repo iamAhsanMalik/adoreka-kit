@@ -4,7 +4,7 @@ use dioxus::prelude::keyboard_types::{Key, NamedKey};
 use dioxus::prelude::*;
 use dioxus_vdom::use_drop;
 
-use super::context::SliderCtx;
+use super::context::{SliderCtx, capture_pointer, release_pointer, round_step};
 use crate::core::{aria_bool, data_flag, merge_attributes};
 
 /// Props for [`Thumb`].
@@ -62,13 +62,20 @@ pub fn Thumb(props: ThumbProps) -> Element {
             "data-dragging": aria_bool(*ctx.dragging.read()),
             "data-index": "{idx}",
             onmounted: move |evt| ctx.register_thumb_mounted(idx, evt.data()),
-            onpointerdown: move |_| {
+            onpointerdown: move |evt: PointerEvent| {
                 if !(ctx.disabled)() {
+                    evt.stop_propagation();
+                    let thumb_id = format!("{}-thumb-{idx}", ctx.track_id.peek());
+                    capture_pointer(&thumb_id, evt.data().pointer_id());
                     ctx.active_thumb.set(Some(idx));
                     ctx.dragging.set(true);
                 }
             },
-            onpointerup: move |_| ctx.clear_drag(),
+            onpointerup: move |evt: PointerEvent| {
+                let thumb_id = format!("{}-thumb-{idx}", ctx.track_id.peek());
+                release_pointer(&thumb_id, evt.data().pointer_id());
+                ctx.clear_drag();
+            },
             onpointercancel: move |_| ctx.clear_drag(),
             onlostpointercapture: move |_| ctx.clear_drag(),
             onkeydown: move |evt: KeyboardEvent| handle_thumb_keydown(&mut ctx, idx, &evt),
@@ -99,6 +106,6 @@ fn handle_thumb_keydown(ctx: &mut SliderCtx, idx: usize, evt: &KeyboardEvent) {
     };
     if let Some(raw) = next_opt {
         evt.prevent_default();
-        ctx.update_value(idx, ctx.clamp(raw));
+        ctx.update_value(idx, ctx.clamp(round_step(raw)));
     }
 }

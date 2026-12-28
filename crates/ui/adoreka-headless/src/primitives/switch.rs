@@ -5,7 +5,7 @@ use std::rc::Rc;
 use dioxus::prelude::keyboard_types::{Key, NamedKey};
 use dioxus::prelude::*;
 
-use crate::core::{data_flag, use_controlled};
+use crate::core::{aria_bool, data_flag, use_controlled};
 
 #[derive(Clone, Copy)]
 struct SwitchCtx {
@@ -67,7 +67,7 @@ pub fn Root(props: RootProps) -> Element {
             "data-state": if is_checked { "checked" } else { "unchecked" },
             "data-checked": data_flag(is_checked),
             "data-unchecked": data_flag(!is_checked),
-            "data-disabled": if is_disabled { "true" } else { "false" },
+            "data-disabled": aria_bool(is_disabled),
             onmounted: move |evt| btn_ref.set(Some(evt.data())),
             onkeydown: move |evt: KeyboardEvent| {
                 if evt.key() == Key::Named(NamedKey::Enter) {
@@ -122,7 +122,7 @@ pub fn Thumb(props: ThumbProps) -> Element {
             "data-state": if is_checked { "checked" } else { "unchecked" },
             "data-checked": data_flag(is_checked),
             "data-unchecked": data_flag(!is_checked),
-            "data-disabled": data_flag(is_disabled),
+            "data-disabled": aria_bool(is_disabled),
             ..props.attributes,
             {props.children}
         }

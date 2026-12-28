@@ -89,6 +89,10 @@ pub fn YearSegment(props: YearSegmentProps) -> Element {
     let is_disabled = (ctx.disabled)();
     let bound_attr = if props.bound == DateBound::End { "end" } else { "start" };
     let key = (props.bound, SegmentKind::Year);
+    let display = {
+        let b = buf.read();
+        if b.is_empty() { format!("{:04}", d.year) } else { b.clone() }
+    };
     rsx! {
         button {
             id: "{id}",
@@ -102,7 +106,15 @@ pub fn YearSegment(props: YearSegmentProps) -> Element {
             "data-slot": "date-segment-year",
             "data-bound": bound_attr,
             onmounted: move |evt| on_mount.call(evt.data()),
-            onblur: move |_| buf.set(String::new()),
+            onblur: move |_| {
+                let pending = buf.take();
+                if let Ok(y) = pending.parse::<i32>()
+                    && (1..=9999).contains(&y)
+                {
+                    let cur = ctx.peek_date(props.bound);
+                    ctx.update_bound(props.bound, CalendarDate::new(y, cur.month, cur.day));
+                }
+            },
             onkeydown: move |evt: KeyboardEvent| {
                 if (ctx.disabled)() || handle_common_nav(&ctx, key, &evt, &mut buf) {
                     return;
@@ -130,7 +142,9 @@ pub fn YearSegment(props: YearSegmentProps) -> Element {
                             evt.prevent_default();
                             let (next_buf, next_date, advance) = apply_year_digit(&buf.peek(), digit, cur);
                             buf.set(next_buf);
-                            ctx.update_bound(props.bound, next_date);
+                            if next_date != cur {
+                                ctx.update_bound(props.bound, next_date);
+                            }
                             if advance {
                                 ctx.move_segment(key, 1);
                             }
@@ -140,7 +154,7 @@ pub fn YearSegment(props: YearSegmentProps) -> Element {
                 }
             },
             ..props.attributes,
-            "{d.year:04}"
+            "{display}"
         }
     }
 }

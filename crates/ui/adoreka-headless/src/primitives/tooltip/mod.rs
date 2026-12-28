@@ -1,31 +1,37 @@
 //! Accessible tooltip primitives (`role="tooltip"`, `aria-describedby`, Escape dismissal).
 
+mod parts;
+
+#[cfg(not(target_arch = "wasm32"))]
 use dioxus::prelude::keyboard_types::{Key, NamedKey};
 use dioxus::prelude::*;
+use dioxus_vdom::{AttributeValue, ListenerCallback};
 
 use crate::core::attributes::use_sync_explicit_id;
 use crate::core::dom::{self, TimeoutGuard};
-use crate::core::{
-    ContentAlign, ContentSide, FloatingOptions, aria_bool, data_flag, merge_attributes,
-    use_controlled, use_escape_layer, use_floating, use_unique_id,
-};
+use crate::core::{aria_bool, merge_attributes, use_controlled, use_unique_id};
+
+pub use parts::{Popup, PopupProps};
+
+/// Alias matching Radix/shadcn naming (`Tooltip::Content`).
+pub use Popup as Content;
 
 #[derive(Clone, Copy)]
-struct TooltipCtx {
-    open: Memo<bool>,
-    set_open: Callback<bool>,
-    disabled: ReadSignal<bool>,
-    close_delay_ms: Signal<u32>,
-    close_timer: CopyValue<Option<TimeoutGuard>>,
-    trigger_id: Signal<String>,
-    popup_id: Signal<String>,
-    trigger_hovered: Signal<bool>,
-    popup_hovered: Signal<bool>,
-    focused: Signal<bool>,
+pub(super) struct TooltipCtx {
+    pub(super) open: Memo<bool>,
+    pub(super) set_open: Callback<bool>,
+    pub(super) disabled: ReadSignal<bool>,
+    pub(super) close_delay_ms: Signal<u32>,
+    pub(super) close_timer: CopyValue<Option<TimeoutGuard>>,
+    pub(super) trigger_id: Signal<String>,
+    pub(super) popup_id: Signal<String>,
+    pub(super) trigger_hovered: Signal<bool>,
+    pub(super) popup_hovered: Signal<bool>,
+    pub(super) focused: Signal<bool>,
 }
 
 impl TooltipCtx {
-    fn sync_open(self) {
+    pub(super) fn sync_open(self) {
         let should_open = !(self.disabled)()
             && (*self.trigger_hovered.peek() || *self.popup_hovered.peek() || *self.focused.peek());
         if should_open != (self.open)() {
@@ -33,13 +39,13 @@ impl TooltipCtx {
         }
     }
 
-    fn cancel_close(mut self) {
+    pub(super) fn cancel_close(mut self) {
         if let Ok(mut slot) = self.close_timer.try_write() {
             *slot = None;
         }
     }
 
-    fn schedule_close(mut self) {
+    pub(super) fn schedule_close(mut self) {
         if (self.disabled)() {
             self.cancel_close();
             if (self.open)() {
@@ -73,7 +79,7 @@ impl TooltipCtx {
         }
     }
 
-    fn dismiss_immediately(mut self) {
+    pub(super) fn dismiss_immediately(mut self) {
         self.cancel_close();
         self.trigger_hovered.set(false);
         self.popup_hovered.set(false);
@@ -82,6 +88,17 @@ impl TooltipCtx {
             self.set_open.call(false);
         }
     }
+}
+
+fn make_listener<Data, F>(name: &'static str, mut handler: F) -> Attribute
+where
+    Data: for<'a> From<&'a dioxus::html::PlatformEventData> + 'static,
+    F: FnMut(Event<Data>) + 'static,
+{
+    let cb = ListenerCallback::new(move |event: Event<dioxus::html::PlatformEventData>| {
+        handler(event.map(|data| Data::from(data)));
+    });
+    Attribute::new(name, AttributeValue::Listener(cb.erase()), None, false)
 }
 
 /// Props for [`Root`].
@@ -155,7 +172,7 @@ pub fn Root(props: RootProps) -> Element {
 /// Props for [`Trigger`].
 #[derive(Props, Clone, PartialEq)]
 pub struct TriggerProps {
-    /// Optional custom element renderer receiving merged ARIA/slot attributes.
+    /// Optional custom element renderer receiving merged ARIA/slot/event attributes.
     #[props(default)]
     pub r#as: Option<Callback<Vec<Attribute>, Element>>,
     /// Additional HTML attributes.
@@ -163,6 +180,45 @@ pub struct TriggerProps {
     pub attributes: Vec<Attribute>,
     /// Trigger label or icon content.
     pub children: Element,
+}
+
+fn build_trigger_listeners(mut ctx: TooltipCtx) -> Vec<Attribute> {
+    let base = vec![
+        make_listener::<PointerData, _>("onpointerenter", move |_| {
+            ctx.cancel_close();
+            ctx.trigger_hovered.set(true);
+            ctx.sync_open();
+        }),
+        make_listener::<PointerData, _>("onpointerleave", move |_| {
+            ctx.trigger_hovered.set(false);
+            ctx.schedule_close();
+        }),
+        make_listener::<FocusData, _>("onfocus", move |_| {
+            ctx.cancel_close();
+            ctx.focused.set(true);
+            ctx.sync_open();
+        }),
+        make_listener::<FocusData, _>("onblur", move |_| {
+            ctx.focused.set(false);
+            ctx.schedule_close();
+        }),
+    ];
+    #[cfg(target_arch = "wasm32")]
+    {
+        base
+    }
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        let mut listeners = base;
+        listeners.push(make_listener::<KeyboardData, _>("onkeydown", move |evt: KeyboardEvent| {
+            if matches!(evt.key(), Key::Named(NamedKey::Escape)) {
+                evt.prevent_default();
+                evt.stop_propagation();
+                ctx.dismiss_immediately();
+            }
+        }));
+        listeners
+    }
 }
 
 /// Focusable trigger button displaying the tooltip on pointer enter or keyboard focus.
@@ -185,6 +241,7 @@ pub fn Trigger(props: TriggerProps) -> Element {
             None,
             false,
         ));
+        base_attrs.extend(build_trigger_listeners(ctx));
         let merged = merge_attributes(vec![base_attrs, props.attributes]);
         return render.call(merged);
     }
@@ -200,16 +257,7 @@ pub fn Trigger(props: TriggerProps) -> Element {
                 ctx.trigger_hovered.set(true);
                 ctx.sync_open();
             },
-            onmouseenter: move |_| {
-                ctx.cancel_close();
-                ctx.trigger_hovered.set(true);
-                ctx.sync_open();
-            },
             onpointerleave: move |_| {
-                ctx.trigger_hovered.set(false);
-                ctx.schedule_close();
-            },
-            onmouseleave: move |_| {
                 ctx.trigger_hovered.set(false);
                 ctx.schedule_close();
             },
@@ -222,116 +270,18 @@ pub fn Trigger(props: TriggerProps) -> Element {
                 ctx.focused.set(false);
                 ctx.schedule_close();
             },
-            ..merged,
-            {props.children}
-        }
-    }
-}
-
-/// Props for [`Popup`].
-#[derive(Props, Clone, PartialEq)]
-pub struct PopupProps {
-    /// Preferred side relative to the trigger.
-    #[props(default)]
-    pub side: ContentSide,
-    /// Alignment along the trigger axis.
-    #[props(default)]
-    pub align: ContentAlign,
-    /// Offset gap between trigger and tooltip in pixels.
-    #[props(default = 6.0)]
-    pub side_offset: f64,
-    /// Automatically flip/shift within the viewport using `use_floating` on `wasm32`.
-    #[props(default = true)]
-    pub auto_position: bool,
-    /// Additional HTML attributes.
-    #[props(extends = GlobalAttributes)]
-    pub attributes: Vec<Attribute>,
-    /// Tooltip copy.
-    pub children: Element,
-}
-
-/// Floating tooltip bubble (`role="tooltip"`) dismissible via Escape.
-#[component]
-pub fn Popup(props: PopupProps) -> Element {
-    let mut ctx = use_context::<TooltipCtx>();
-    use_sync_explicit_id(ctx.popup_id, &props.attributes);
-    let auto_pos_prop = props.auto_position;
-    let mut auto_pos = use_signal(|| auto_pos_prop);
-    use_effect(use_reactive!(|(auto_pos_prop,)| {
-        if *auto_pos.peek() != auto_pos_prop {
-            auto_pos.set(auto_pos_prop);
-        }
-    }));
-    let float_open = use_memo(move || *auto_pos.read() && (ctx.open)());
-    let floating = use_floating(
-        float_open,
-        ctx.trigger_id,
-        ctx.popup_id,
-        FloatingOptions {
-            side: props.side,
-            align: props.align,
-            side_offset: props.side_offset,
-            ..FloatingOptions::default()
-        },
-    );
-    use_escape_layer(ctx.open, move || {
-        ctx.dismiss_immediately();
-    });
-
-    if !(ctx.open)() {
-        return rsx! {};
-    }
-    let pid = ctx.popup_id.read().clone();
-    let placement = if props.auto_position { floating.read().clone() } else { None };
-    let (side_attr, align_attr, style_attr) = match placement {
-        Some(pos) => (pos.side.as_str(), pos.align.as_str(), Some(pos.style)),
-        None => (props.side.as_str(), props.align.as_str(), None),
-    };
-
-    let mut base_attrs = vec![Attribute::new("id", pid, None, false)];
-    if let Some(st) = style_attr {
-        base_attrs.push(Attribute::new("style", st, None, false));
-    }
-    let merged = merge_attributes(vec![base_attrs, props.attributes]);
-
-    rsx! {
-        div {
-            role: "tooltip",
-            "data-slot": "tooltip-popup",
-            "data-state": "open",
-            "data-open": data_flag(true),
-            "data-side": side_attr,
-            "data-align": align_attr,
-            onpointerenter: move |_| {
-                ctx.cancel_close();
-                ctx.popup_hovered.set(true);
-                ctx.sync_open();
-            },
-            onmouseenter: move |_| {
-                ctx.cancel_close();
-                ctx.popup_hovered.set(true);
-                ctx.sync_open();
-            },
-            onpointerleave: move |_| {
-                ctx.popup_hovered.set(false);
-                ctx.schedule_close();
-            },
-            onmouseleave: move |_| {
-                ctx.popup_hovered.set(false);
-                ctx.schedule_close();
-            },
             onkeydown: move |evt: KeyboardEvent| {
+                #[cfg(not(target_arch = "wasm32"))]
                 if matches!(evt.key(), Key::Named(NamedKey::Escape)) {
                     evt.prevent_default();
                     evt.stop_propagation();
                     ctx.dismiss_immediately();
                 }
+                #[cfg(target_arch = "wasm32")]
+                let _ = (evt, ctx);
             },
             ..merged,
             {props.children}
         }
     }
 }
-
-/// Alias matching Radix/shadcn naming (`Tooltip::Content`).
-pub use Popup as Content;

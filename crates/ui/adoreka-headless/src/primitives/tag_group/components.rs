@@ -4,12 +4,16 @@ use dioxus::prelude::*;
 use dioxus_vdom::use_drop;
 
 use super::context::{TagGroupCtx, TagSelectionCtx};
+use crate::core::attributes::use_sync_explicit_id;
 use crate::core::{aria_bool, data_flag, use_roving_state, use_unique_id};
 
 /// Props for [`Root`].
 #[derive(Props, Clone, PartialEq)]
 pub struct RootProps<T: Clone + PartialEq + 'static = String> {
-    /// Initial selected tag value.
+    /// Controlled selected tag value (`Some(None)` forces empty selection).
+    #[props(default)]
+    pub value: ReadSignal<Option<Option<T>>>,
+    /// Initial selected tag value when uncontrolled.
     #[props(default)]
     pub default_value: Option<T>,
     /// Disables all tags in the group.
@@ -36,7 +40,8 @@ pub fn Root<T: Clone + PartialEq + 'static>(props: RootProps<T>) -> Element {
     let roving = use_roving_state(0);
     let focused_index = roving.focused_index;
     let item_count = use_signal(|| 0usize);
-    let selected = use_signal(|| props.default_value.into_iter().collect::<Vec<T>>());
+    let initial = props.value.cloned().unwrap_or(props.default_value);
+    let selected = use_signal(|| initial.into_iter().collect::<Vec<T>>());
 
     use_context_provider(|| TagGroupCtx {
         label_id,
@@ -47,8 +52,12 @@ pub fn Root<T: Clone + PartialEq + 'static>(props: RootProps<T>) -> Element {
         focused_index,
         item_count,
     });
+    let controlled_val = props.value;
+    let controlled =
+        use_memo(move || controlled_val.read().clone().map(|opt| opt.into_iter().collect()));
     use_context_provider(|| TagSelectionCtx {
         selected,
+        controlled,
         multiple: false,
         on_change: props.on_value_change,
         on_remove: props.on_remove,
@@ -67,7 +76,10 @@ pub fn Root<T: Clone + PartialEq + 'static>(props: RootProps<T>) -> Element {
 /// Props for [`Multi`].
 #[derive(Props, Clone, PartialEq)]
 pub struct MultiProps<T: Clone + PartialEq + 'static = String> {
-    /// Initial selected tag values.
+    /// Controlled selected tag values.
+    #[props(default)]
+    pub values: ReadSignal<Option<Vec<T>>>,
+    /// Initial selected tag values when uncontrolled.
     #[props(default)]
     pub default_value: Vec<T>,
     /// Disables all tags in the group.
@@ -94,7 +106,7 @@ pub fn Multi<T: Clone + PartialEq + 'static>(props: MultiProps<T>) -> Element {
     let roving = use_roving_state(0);
     let focused_index = roving.focused_index;
     let item_count = use_signal(|| 0usize);
-    let selected = use_signal(|| props.default_value);
+    let selected = use_signal(|| props.values.cloned().unwrap_or(props.default_value));
 
     use_context_provider(|| TagGroupCtx {
         label_id,
@@ -105,8 +117,11 @@ pub fn Multi<T: Clone + PartialEq + 'static>(props: MultiProps<T>) -> Element {
         focused_index,
         item_count,
     });
+    let controlled_vals = props.values;
+    let controlled = use_memo(move || controlled_vals.read().clone());
     use_context_provider(|| TagSelectionCtx {
         selected,
+        controlled,
         multiple: true,
         on_change: props.on_value_change,
         on_remove: props.on_remove,
@@ -137,6 +152,7 @@ pub struct LabelProps {
 #[component]
 pub fn Label(props: LabelProps) -> Element {
     let mut ctx = use_context::<TagGroupCtx>();
+    use_sync_explicit_id(ctx.label_id, &props.attributes);
     use_effect(move || {
         if !*ctx.has_label.peek() {
             ctx.has_label.set(true);

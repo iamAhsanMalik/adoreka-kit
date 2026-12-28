@@ -1,10 +1,14 @@
 //! Menubar [`Menu`], [`Trigger`], [`Popup`], and [`Item`] parts.
 
+use std::cell::Cell;
+
 use dioxus::prelude::keyboard_types::{Key, NamedKey};
 use dioxus::prelude::*;
 
 use super::MenubarCtx;
-use crate::core::{RovingState, aria_bool, data_flag, use_roving_state, use_unique_id};
+use crate::core::{
+    RovingState, aria_bool, data_flag, use_animated_open, use_roving_state, use_unique_id,
+};
 
 #[derive(Clone, Copy)]
 pub(super) struct MenuCtx {
@@ -12,11 +16,12 @@ pub(super) struct MenuCtx {
     pub(super) popup_id: Signal<String>,
     pub(super) item_roving: RovingState,
     pub(super) pending_focus_first: Signal<bool>,
+    pub(super) pending_focus_last: Signal<bool>,
 }
 
 #[derive(Clone, Copy)]
 pub(super) struct MenuPopupCtx {
-    pub(super) next_item_idx: Signal<usize>,
+    pub(super) next_item_idx: CopyValue<Cell<usize>>,
 }
 
 /// Props for [`Menu`].
@@ -45,7 +50,14 @@ pub fn Menu(props: MenuProps) -> Element {
     let popup_id = use_unique_id();
     let item_roving = use_roving_state(0);
     let pending_focus_first = use_signal(|| false);
-    use_context_provider(|| MenuCtx { index, popup_id, item_roving, pending_focus_first });
+    let pending_focus_last = use_signal(|| false);
+    use_context_provider(|| MenuCtx {
+        index,
+        popup_id,
+        item_roving,
+        pending_focus_first,
+        pending_focus_last,
+    });
 
     let is_open = *bar.active_menu.read() == Some(*index.read());
     rsx! {
@@ -91,7 +103,7 @@ pub fn Trigger(props: TriggerProps) -> Element {
             role: "menuitem",
             aria_haspopup: "menu",
             aria_expanded: aria_bool(is_open),
-            aria_controls: "{pid}",
+            aria_controls: is_open.then_some(pid),
             disabled: is_disabled,
             tabindex: "{tab_index}",
             "data-slot": "menubar-trigger",
@@ -124,12 +136,25 @@ pub fn Trigger(props: TriggerProps) -> Element {
                     Key::Named(NamedKey::End) => bar.roving.focus_last(),
                     Key::Named(NamedKey::ArrowDown) => {
                         evt.prevent_default();
+                        menu.pending_focus_last.set(false);
                         menu.pending_focus_first.set(true);
                         if *bar.active_menu.peek() != Some(cur_idx) {
                             bar.active_menu.set(Some(cur_idx));
                         } else if menu.item_roving.has_enabled_item() {
                             menu.pending_focus_first.set(false);
                             menu.item_roving.focus_first();
+                        }
+                        return;
+                    }
+                    Key::Named(NamedKey::ArrowUp) => {
+                        evt.prevent_default();
+                        menu.pending_focus_first.set(false);
+                        menu.pending_focus_last.set(true);
+                        if *bar.active_menu.peek() != Some(cur_idx) {
+                            bar.active_menu.set(Some(cur_idx));
+                        } else if menu.item_roving.has_enabled_item() {
+                            menu.pending_focus_last.set(false);
+                            menu.item_roving.focus_last();
                         }
                         return;
                     }
@@ -159,7 +184,7 @@ pub struct PopupProps {
 
 #[component]
 pub(super) fn PopupScope(children: Element) -> Element {
-    let next_item_idx = use_signal(|| 0usize);
+    let next_item_idx = use_hook(|| CopyValue::new(Cell::new(0usize)));
     use_context_provider(|| MenuPopupCtx { next_item_idx });
     rsx! { {children} }
 }
@@ -167,40 +192,61 @@ pub(super) fn PopupScope(children: Element) -> Element {
 /// Popup menu list revealed under the active [`Menu`].
 #[component]
 pub fn Popup(props: PopupProps) -> Element {
+    #[cfg(not(target_arch = "wasm32"))]
     let mut bar = use_context::<MenubarCtx>();
+    #[cfg(target_arch = "wasm32")]
+    let bar = use_context::<MenubarCtx>();
     let mut menu = use_context::<MenuCtx>();
+    let is_open_memo = use_memo(move || *bar.active_menu.read() == Some(*menu.index.read()));
+    let anim = use_animated_open(is_open_memo);
     use_effect(move || {
-        let is_open = *bar.active_menu.read() == Some(*menu.index.read());
-        if !is_open {
+        if !is_open_memo() {
             if *menu.pending_focus_first.peek() {
                 menu.pending_focus_first.set(false);
             }
+            if *menu.pending_focus_last.peek() {
+                menu.pending_focus_last.set(false);
+            }
             return;
         }
-        if *menu.pending_focus_first.read() && menu.item_roving.has_enabled_item() {
-            menu.pending_focus_first.set(false);
-            menu.item_roving.focus_first();
+        let want_first = *menu.pending_focus_first.read();
+        let want_last = *menu.pending_focus_last.read();
+        if (want_first || want_last) && menu.item_roving.has_enabled_item() {
+            if want_first {
+                menu.pending_focus_first.set(false);
+                menu.item_roving.focus_first();
+            } else {
+                menu.pending_focus_last.set(false);
+                menu.item_roving.focus_last();
+            }
         }
     });
-    if *bar.active_menu.read() != Some(*menu.index.read()) {
+    if !anim.render() {
         return rsx! {};
     }
+    let is_open = is_open_memo();
     let pid = menu.popup_id.read().clone();
     rsx! {
         div {
             id: "{pid}",
             role: "menu",
             "data-slot": "menubar-popup",
-            "data-state": "open",
-            "data-open": data_flag(true),
+            "data-state": if is_open { "open" } else { "closed" },
+            "data-open": data_flag(is_open),
+            onmounted: move |evt| anim.onmounted(evt.data()),
             onkeydown: move |evt: KeyboardEvent| {
+                #[cfg(not(target_arch = "wasm32"))]
                 if matches!(evt.key(), Key::Named(NamedKey::Escape)) {
                     evt.prevent_default();
                     evt.stop_propagation();
+                    let cur_idx = *menu.index.peek();
                     if bar.active_menu.peek().is_some() {
                         bar.active_menu.set(None);
                     }
+                    bar.roving.focus_index(cur_idx);
                 }
+                #[cfg(target_arch = "wasm32")]
+                let _ = (evt, bar, menu);
             },
             ..props.attributes,
             PopupScope { {props.children} }

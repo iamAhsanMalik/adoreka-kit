@@ -25,7 +25,7 @@ pub struct ItemProps<T: Clone + PartialEq + 'static = String> {
 }
 
 fn toggle_tag_selection<T: Clone + PartialEq + 'static>(sctx: &mut TagSelectionCtx<T>, val: T) {
-    let mut next = sctx.selected.read().clone();
+    let mut next = sctx.peek_selected();
     if sctx.multiple {
         if let Some(pos) = next.iter().position(|v| v == &val) {
             next.remove(pos);
@@ -35,8 +35,7 @@ fn toggle_tag_selection<T: Clone + PartialEq + 'static>(sctx: &mut TagSelectionC
     } else {
         next = vec![val];
     }
-    sctx.selected.set(next.clone());
-    sctx.on_change.call(next);
+    sctx.set_selected(next);
 }
 
 fn handle_tag_keydown<T: Clone + PartialEq + 'static>(
@@ -44,6 +43,7 @@ fn handle_tag_keydown<T: Clone + PartialEq + 'static>(
     mut sctx: TagSelectionCtx<T>,
     idx: usize,
     val: &T,
+    removable: bool,
     remove_item: Callback<()>,
     evt: &KeyboardEvent,
 ) {
@@ -72,12 +72,11 @@ fn handle_tag_keydown<T: Clone + PartialEq + 'static>(
             evt.prevent_default();
             toggle_tag_selection(&mut sctx, val.clone());
         }
-        Key::Named(NamedKey::Escape) if !sctx.selected.peek().is_empty() => {
+        Key::Named(NamedKey::Escape) if !sctx.peek_selected().is_empty() => {
             evt.prevent_default();
-            sctx.selected.set(Vec::new());
-            sctx.on_change.call(Vec::new());
+            sctx.set_selected(Vec::new());
         }
-        Key::Named(NamedKey::Backspace | NamedKey::Delete) => {
+        Key::Named(NamedKey::Backspace | NamedKey::Delete) if removable => {
             evt.prevent_default();
             remove_item.call(());
         }
@@ -89,8 +88,16 @@ fn handle_tag_keydown<T: Clone + PartialEq + 'static>(
 #[component]
 pub fn Item<T: Clone + PartialEq + 'static>(props: ItemProps<T>) -> Element {
     let mut gctx = use_context::<TagGroupCtx>();
-    let sctx = use_context::<TagSelectionCtx<T>>();
+    let mut sctx = use_context::<TagSelectionCtx<T>>();
     let mut registered = use_hook(|| CopyValue::new(false));
+    let mut cur_index = use_hook(|| CopyValue::new(props.index));
+    let mut cur_value = use_hook(|| CopyValue::new(props.value.clone()));
+    if let Ok(mut slot) = cur_index.try_write() {
+        *slot = props.index;
+    }
+    if let Ok(mut slot) = cur_value.try_write() {
+        slot.clone_from(&props.value);
+    }
     use_effect(move || {
         if !registered.peek().eq(&true) {
             registered.set(true);
@@ -107,21 +114,28 @@ pub fn Item<T: Clone + PartialEq + 'static>(props: ItemProps<T>) -> Element {
     });
 
     let item_disabled = use_memo(move || (gctx.disabled)() || (props.disabled)());
+    let has_remove_btn = use_signal(|| false);
     let idx = props.index;
-    let val_remove = props.value.clone();
     let remove_item = use_callback(move |()| {
         if item_disabled() {
             return;
         }
-        let next = gctx.roving.focus_move(idx, 1, false);
-        if next == idx {
-            gctx.roving.focus_move(idx, -1, false);
+        let Some(live_idx) = cur_index.try_peek().ok().map(|g| *g) else { return };
+        let Some(live_val) = cur_value.try_peek().ok().map(|g| g.clone()) else { return };
+        let next = gctx.roving.focus_move(live_idx, 1, false);
+        if next == live_idx {
+            gctx.roving.focus_move(live_idx, -1, false);
         }
-        sctx.on_remove.call(val_remove.clone());
+        sctx.remove_value(&live_val);
+        sctx.on_remove.call(live_val);
     });
-    use_context_provider(|| TagItemCtx { disabled: item_disabled, remove: remove_item });
+    use_context_provider(|| TagItemCtx {
+        disabled: item_disabled,
+        has_remove_btn,
+        remove: remove_item,
+    });
 
-    let is_selected = sctx.selected.read().contains(&props.value);
+    let is_selected = sctx.current_selected().contains(&props.value);
     let is_disabled = item_disabled();
     let item_id = gctx.roving.item_id(idx);
     gctx.roving.register(idx, item_id.clone(), is_disabled);
@@ -151,7 +165,8 @@ pub fn Item<T: Clone + PartialEq + 'static>(props: ItemProps<T>) -> Element {
             },
             onkeydown: move |evt: KeyboardEvent| {
                 if !item_disabled() {
-                    handle_tag_keydown(&gctx, sctx, idx, &val_key, remove_item, &evt);
+                    let removable = *has_remove_btn.peek();
+                    handle_tag_keydown(&gctx, sctx, idx, &val_key, removable, remove_item, &evt);
                 }
             },
             ..props.attributes,
@@ -186,6 +201,20 @@ pub struct RemoveButtonProps {
 #[component]
 pub fn RemoveButton(props: RemoveButtonProps) -> Element {
     let item_ctx = try_use_context::<TagItemCtx>();
+    use_effect(move || {
+        if let Some(mut ctx) = item_ctx
+            && !*ctx.has_remove_btn.peek()
+        {
+            ctx.has_remove_btn.set(true);
+        }
+    });
+    use_drop(move || {
+        if let Some(mut ctx) = item_ctx
+            && let Ok(mut has) = ctx.has_remove_btn.try_write()
+        {
+            *has = false;
+        }
+    });
     let item_disabled = item_ctx.is_some_and(|c| (c.disabled)());
     rsx! {
         button {

@@ -59,15 +59,16 @@ pub fn Root(props: RootProps) -> Element {
     let is_open = open();
     let is_disabled = (props.disabled)();
     if let Some(render) = props.r#as {
-        let merged = merge_attributes(vec![
-            vec![
-                Attribute::new("data-slot", "collapsible", None, false),
-                Attribute::new("data-state", if is_open { "open" } else { "closed" }, None, false),
-                Attribute::new("data-open", aria_bool(is_open), None, false),
-                Attribute::new("data-disabled", aria_bool(is_disabled), None, false),
-            ],
-            props.attributes,
-        ]);
+        let mut base = vec![
+            Attribute::new("data-slot", "collapsible", None, false),
+            Attribute::new("data-state", if is_open { "open" } else { "closed" }, None, false),
+            Attribute::new("data-open", aria_bool(is_open), None, false),
+            Attribute::new("data-disabled", aria_bool(is_disabled), None, false),
+        ];
+        if !is_open {
+            base.push(Attribute::new("data-closed", "", None, false));
+        }
+        let merged = merge_attributes(vec![base, props.attributes]);
         return render.call(merged);
     }
     rsx! {
@@ -86,6 +87,9 @@ pub fn Root(props: RootProps) -> Element {
 /// Props for [`Trigger`].
 #[derive(Props, Clone, PartialEq)]
 pub struct TriggerProps {
+    /// Optional custom element renderer receiving merged attributes.
+    #[props(default)]
+    pub r#as: Option<Callback<Vec<Attribute>, Element>>,
     /// Additional HTML attributes.
     #[props(extends = GlobalAttributes)]
     pub attributes: Vec<Attribute>,
@@ -100,12 +104,35 @@ pub fn Trigger(props: TriggerProps) -> Element {
     let is_open = (ctx.open)();
     let is_disabled = (ctx.disabled)();
     let cid = ctx.content_id.read().clone();
+    let aria_controls = is_open.then_some(cid);
+
+    if let Some(render) = props.r#as {
+        let mut base = vec![
+            Attribute::new("type", "button", None, false),
+            Attribute::new("aria-expanded", aria_bool(is_open), None, false),
+            Attribute::new("data-slot", "collapsible-trigger", None, false),
+            Attribute::new("data-state", if is_open { "open" } else { "closed" }, None, false),
+            Attribute::new("data-open", aria_bool(is_open), None, false),
+            Attribute::new("data-disabled", aria_bool(is_disabled), None, false),
+        ];
+        if let Some(ref ctrl) = aria_controls {
+            base.push(Attribute::new("aria-controls", ctrl.clone(), None, false));
+        }
+        if is_disabled {
+            base.push(Attribute::new("disabled", "", None, false));
+        }
+        if !is_open {
+            base.push(Attribute::new("data-closed", "", None, false));
+        }
+        let merged = merge_attributes(vec![base, props.attributes]);
+        return render.call(merged);
+    }
 
     rsx! {
         button {
             r#type: "button",
             aria_expanded: if is_open { "true" } else { "false" },
-            aria_controls: "{cid}",
+            aria_controls,
             disabled: is_disabled,
             "data-slot": "collapsible-trigger",
             "data-state": if is_open { "open" } else { "closed" },

@@ -61,6 +61,14 @@ pub(crate) fn add_document_drag_drop_listener(
     None
 }
 
+// Shared DOM pointer-capture helper wired by pointer-drag primitives in sibling PR #60 groups.
+#[allow(dead_code)]
+pub(crate) fn set_pointer_capture(_el_id: &str, _pointer_id: i32) {}
+
+// Shared DOM pointer-capture helper wired by pointer-drag primitives in sibling PR #60 groups.
+#[allow(dead_code)]
+pub(crate) fn release_pointer_capture(_el_id: &str, _pointer_id: i32) {}
+
 pub(crate) fn focus_element_by_id(_id: &str) {}
 
 pub(crate) fn get_element_rect(_id: &str) -> Option<(f64, f64, f64, f64)> {

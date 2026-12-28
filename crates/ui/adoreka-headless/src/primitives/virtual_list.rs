@@ -4,6 +4,7 @@ use std::rc::Rc;
 
 use dioxus::prelude::*;
 
+use crate::core::attributes::use_sync_explicit_id;
 use crate::core::{dom, merge_attributes, use_unique_id};
 
 /// Computes `(start, end, top_spacer_px, bottom_spacer_px)` for a fixed-height virtual list.
@@ -21,7 +22,7 @@ pub fn virtual_range(
     let max_scroll = (total as f64 * item_height - vp).max(0.0);
     let scroll = if scroll_top.is_finite() { scroll_top.clamp(0.0, max_scroll) } else { 0.0 };
     let first_visible = (scroll / item_height).floor() as usize;
-    let visible_count = (vp / item_height).ceil() as usize;
+    let visible_count = ((vp + (scroll % item_height)) / item_height).ceil() as usize;
     let start = first_visible.saturating_sub(overscan).min(total);
     let end = first_visible.saturating_add(visible_count).saturating_add(overscan).min(total);
     let top_px = start as f64 * item_height;
@@ -66,6 +67,7 @@ pub struct RootProps {
 #[component]
 pub fn Root(props: RootProps) -> Element {
     let list_id = use_unique_id();
+    use_sync_explicit_id(list_id, &props.attributes);
     let mut scroll_top = use_hook(|| CopyValue::new(0.0f64));
     let mut measured_height = use_signal(|| None::<f64>);
     let mut mounted_el = use_hook(|| CopyValue::new(None::<Rc<MountedData>>));
@@ -101,17 +103,19 @@ pub fn Root(props: RootProps) -> Element {
 
     let (start, end, top_px, bottom_px) = *rendered_window.read();
     let lid = list_id.read().clone();
-    let base_style = vec![Attribute::new(
-        "style",
-        format!("overflow-y: auto; height: {}px;", props.viewport_height),
-        None,
-        false,
-    )];
-    let merged_attrs = merge_attributes(vec![base_style, props.attributes]);
+    let base_attrs = vec![
+        Attribute::new("id", lid, None, false),
+        Attribute::new(
+            "style",
+            format!("overflow-y: auto; height: {}px;", props.viewport_height),
+            None,
+            false,
+        ),
+    ];
+    let merged_attrs = merge_attributes(vec![base_attrs, props.attributes]);
 
     rsx! {
         div {
-            id: "{lid}",
             role: "list",
             aria_label: props.aria_label,
             tabindex: "0",

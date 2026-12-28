@@ -1,33 +1,39 @@
 //! Accessible modal dialog primitives with focus trap, Escape stack, and scroll lock.
 
+mod parts;
+
 use std::rc::Rc;
 
+#[cfg(not(target_arch = "wasm32"))]
 use dioxus::prelude::keyboard_types::{Key, NamedKey};
 use dioxus::prelude::*;
-use dioxus_vdom::use_drop;
 
 use crate::core::attributes::use_sync_explicit_id;
 use crate::core::{
-    aria_bool, data_flag, dom, merge_attributes, use_controlled, use_escape_layer, use_focus_trap,
-    use_outside_dismiss_when, use_outside_scroll_lock, use_unique_id,
+    aria_bool, data_flag, dom, merge_attributes, use_animated_open, use_controlled,
+    use_escape_layer, use_focus_trap, use_outside_dismiss_when, use_outside_scroll_lock,
+    use_unique_id,
 };
 
+pub use Popup as Content;
+pub use parts::{Close, CloseProps, Description, DescriptionProps, Title, TitleProps};
+
 #[derive(Clone, Copy)]
-struct DialogCtx {
-    open: Memo<bool>,
-    set_open: Callback<bool>,
-    is_modal: Signal<bool>,
-    trigger_id: Signal<String>,
-    trigger_mounted: CopyValue<Option<Rc<MountedData>>>,
-    popup_id: Signal<String>,
-    title_id: Signal<String>,
-    desc_id: Signal<String>,
-    has_title: Signal<bool>,
-    has_desc: Signal<bool>,
+pub(super) struct DialogCtx {
+    pub(super) open: Memo<bool>,
+    pub(super) set_open: Callback<bool>,
+    pub(super) is_modal: Signal<bool>,
+    pub(super) trigger_id: Signal<String>,
+    pub(super) trigger_mounted: CopyValue<Option<Rc<MountedData>>>,
+    pub(super) popup_id: Signal<String>,
+    pub(super) title_id: Signal<String>,
+    pub(super) desc_id: Signal<String>,
+    pub(super) has_title: Signal<bool>,
+    pub(super) has_desc: Signal<bool>,
 }
 
 impl DialogCtx {
-    fn close_and_restore_focus(self) {
+    pub(super) fn close_and_restore_focus(self) {
         if (self.open)() {
             self.set_open.call(false);
         }
@@ -116,7 +122,7 @@ pub fn Trigger(props: TriggerProps) -> Element {
             r#type: "button",
             aria_haspopup: "dialog",
             aria_expanded: aria_bool(is_open),
-            aria_controls: "{pid}",
+            aria_controls: is_open.then_some(pid),
             "data-slot": "dialog-trigger",
             "data-state": if is_open { "open" } else { "closed" },
             onmounted: move |evt| ctx.trigger_mounted.set(Some(evt.data())),
@@ -139,15 +145,18 @@ pub struct BackdropProps {
 #[component]
 pub fn Backdrop(props: BackdropProps) -> Element {
     let ctx = use_context::<DialogCtx>();
-    if !(ctx.open)() {
+    let anim = use_animated_open(ctx.open);
+    if !anim.render() {
         return rsx! {};
     }
+    let is_open = (ctx.open)();
     rsx! {
         div {
             aria_hidden: "true",
             "data-slot": "dialog-backdrop",
-            "data-state": "open",
-            "data-open": data_flag(true),
+            "data-state": if is_open { "open" } else { "closed" },
+            "data-open": data_flag(is_open),
+            onmounted: move |evt| anim.onmounted(evt.data()),
             ..props.attributes,
         }
     }
@@ -168,6 +177,7 @@ pub struct PopupProps {
 pub fn Popup(props: PopupProps) -> Element {
     let ctx = use_context::<DialogCtx>();
     use_sync_explicit_id(ctx.popup_id, &props.attributes);
+    let anim = use_animated_open(ctx.open);
     let is_open = (ctx.open)();
     let modal_open = use_memo(move || *ctx.is_modal.read() && (ctx.open)());
 
@@ -182,7 +192,7 @@ pub fn Popup(props: PopupProps) -> Element {
         }
     });
 
-    if !is_open {
+    if !anim.render() {
         return rsx! {};
     }
     let pid = ctx.popup_id.read().clone();
@@ -202,123 +212,21 @@ pub fn Popup(props: PopupProps) -> Element {
             aria_describedby: describedby,
             tabindex: "-1",
             "data-slot": "dialog-popup",
-            "data-state": "open",
-            "data-open": data_flag(true),
+            "data-state": if is_open { "open" } else { "closed" },
+            "data-open": data_flag(is_open),
+            onmounted: move |evt| anim.onmounted(evt.data()),
             onkeydown: move |evt: KeyboardEvent| {
+                #[cfg(not(target_arch = "wasm32"))]
                 if matches!(evt.key(), Key::Named(NamedKey::Escape)) {
                     evt.prevent_default();
                     evt.stop_propagation();
                     ctx.close_and_restore_focus();
                 }
+                #[cfg(target_arch = "wasm32")]
+                let _ = (evt, ctx);
             },
             ..merged,
             {props.children}
         }
     }
 }
-
-/// Props for [`Title`].
-#[derive(Props, Clone, PartialEq)]
-pub struct TitleProps {
-    /// Additional HTML attributes.
-    #[props(extends = GlobalAttributes)]
-    pub attributes: Vec<Attribute>,
-    /// Heading text.
-    pub children: Element,
-}
-
-/// Accessible dialog heading wired via `aria-labelledby`.
-#[component]
-pub fn Title(props: TitleProps) -> Element {
-    let mut ctx = use_context::<DialogCtx>();
-    use_sync_explicit_id(ctx.title_id, &props.attributes);
-    use_effect(move || {
-        if !*ctx.has_title.peek() {
-            ctx.has_title.set(true);
-        }
-    });
-    use_drop(move || {
-        if ctx.has_title.try_peek().is_ok_and(|v| *v)
-            && let Ok(mut has) = ctx.has_title.try_write()
-        {
-            *has = false;
-        }
-    });
-    let tid = ctx.title_id.read().clone();
-    let merged =
-        merge_attributes(vec![vec![Attribute::new("id", tid, None, false)], props.attributes]);
-    rsx! {
-        h2 {
-            "data-slot": "dialog-title",
-            ..merged,
-            {props.children}
-        }
-    }
-}
-
-/// Props for [`Description`].
-#[derive(Props, Clone, PartialEq)]
-pub struct DescriptionProps {
-    /// Additional HTML attributes.
-    #[props(extends = GlobalAttributes)]
-    pub attributes: Vec<Attribute>,
-    /// Supporting description copy.
-    pub children: Element,
-}
-
-/// Accessible dialog description wired via `aria-describedby`.
-#[component]
-pub fn Description(props: DescriptionProps) -> Element {
-    let mut ctx = use_context::<DialogCtx>();
-    use_sync_explicit_id(ctx.desc_id, &props.attributes);
-    use_effect(move || {
-        if !*ctx.has_desc.peek() {
-            ctx.has_desc.set(true);
-        }
-    });
-    use_drop(move || {
-        if ctx.has_desc.try_peek().is_ok_and(|v| *v)
-            && let Ok(mut has) = ctx.has_desc.try_write()
-        {
-            *has = false;
-        }
-    });
-    let did = ctx.desc_id.read().clone();
-    let merged =
-        merge_attributes(vec![vec![Attribute::new("id", did, None, false)], props.attributes]);
-    rsx! {
-        p {
-            "data-slot": "dialog-description",
-            ..merged,
-            {props.children}
-        }
-    }
-}
-
-/// Props for [`Close`].
-#[derive(Props, Clone, PartialEq)]
-pub struct CloseProps {
-    /// Additional HTML attributes.
-    #[props(extends = GlobalAttributes)]
-    pub attributes: Vec<Attribute>,
-    /// Button label.
-    pub children: Element,
-}
-
-/// Button closing the parent dialog.
-#[component]
-pub fn Close(props: CloseProps) -> Element {
-    let ctx = use_context::<DialogCtx>();
-    rsx! {
-        button {
-            r#type: "button",
-            "data-slot": "dialog-close",
-            onclick: move |_| ctx.close_and_restore_focus(),
-            ..props.attributes,
-            {props.children}
-        }
-    }
-}
-
-/// Alias matching Radix/shadcn naming (`Dialog::Content`).
-pub use Popup as Content;

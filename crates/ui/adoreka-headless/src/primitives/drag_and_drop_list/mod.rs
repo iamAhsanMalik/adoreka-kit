@@ -24,41 +24,61 @@ pub fn compute_drop_index(from: usize, target: usize, after: bool, len: usize) -
 #[derive(Clone, Copy)]
 pub(crate) struct DndCtx {
     pub items: Signal<Vec<String>>,
+    pub controlled_items: ReadSignal<Option<Vec<String>>>,
     pub grabbed: Signal<Option<usize>>,
     pub grab_snapshot: Signal<Option<(usize, Vec<String>)>>,
     pub dragging: Signal<Option<usize>>,
     pub drop_target: Signal<Option<(usize, bool)>>,
     pub announcement: Signal<String>,
     pub instructions_id: Signal<String>,
+    pub has_instructions: Signal<bool>,
     pub roving: RovingState,
     pub on_reorder: Callback<Vec<String>>,
     pub on_remove: Option<Callback<usize>>,
 }
 
 impl DndCtx {
-    pub fn move_item(&mut self, from: usize, to: usize) {
-        let mut list = self.items.read().clone();
+    pub fn current_items(&self) -> Vec<String> {
+        self.controlled_items.peek().clone().unwrap_or_else(|| self.items.peek().clone())
+    }
+
+    fn set_items_uncontrolled(&mut self, list: Vec<String>) {
+        if self.controlled_items.peek().is_none() {
+            self.items.set(list);
+        }
+    }
+
+    fn move_item_inner(&mut self, from: usize, to: usize, keep_grabbed: bool) {
+        let mut list = self.current_items();
         if from >= list.len() || to >= list.len() || from == to {
             return;
         }
         let item = list.remove(from);
         list.insert(to, item.clone());
         let len = list.len();
-        self.items.set(list.clone());
-        self.grabbed.set(Some(to));
+        self.set_items_uncontrolled(list.clone());
+        self.grabbed.set(keep_grabbed.then_some(to));
         self.roving.focus_index(to);
         self.announcement.set(format!("Moved {item} to position {} of {len}.", to + 1));
         self.on_reorder.call(list);
     }
 
+    pub fn move_item(&mut self, from: usize, to: usize) {
+        self.move_item_inner(from, to, true);
+    }
+
+    pub fn move_item_drop(&mut self, from: usize, to: usize) {
+        self.move_item_inner(from, to, false);
+    }
+
     pub fn remove_item(&mut self, index: usize, on_remove: Callback<usize>) {
-        let mut list = self.items.read().clone();
+        let mut list = self.current_items();
         if index >= list.len() {
             return;
         }
         let removed = list.remove(index);
         let next_len = list.len();
-        self.items.set(list);
+        self.set_items_uncontrolled(list);
         self.grabbed.set(None);
         self.grab_snapshot.set(None);
         self.drop_target.set(None);
@@ -75,7 +95,7 @@ impl DndCtx {
             self.grab_snapshot.set(None);
             self.announcement.set("Dropped item.".to_string());
         } else {
-            let snap = self.items.peek().clone();
+            let snap = self.current_items();
             self.grab_snapshot.set(Some((index, snap)));
             self.grabbed.set(Some(index));
             self.announcement.set(format!("Grabbed item at position {}.", index + 1));
@@ -84,8 +104,8 @@ impl DndCtx {
 
     pub fn cancel_grab(&mut self) {
         if let Some((origin_idx, snap)) = self.grab_snapshot.take() {
-            if *self.items.peek() != snap {
-                self.items.set(snap.clone());
+            if self.current_items() != snap {
+                self.set_items_uncontrolled(snap.clone());
                 self.on_reorder.call(snap);
             }
             self.roving.focus_index(origin_idx);
@@ -103,7 +123,10 @@ impl DndCtx {
 /// Props for [`Root`].
 #[derive(Props, Clone, PartialEq)]
 pub struct RootProps {
-    /// Initial ordered list item identifiers.
+    /// Optional controlled ordered list item identifiers.
+    #[props(default)]
+    pub items: ReadSignal<Option<Vec<String>>>,
+    /// Initial ordered list item identifiers when uncontrolled.
     #[props(default)]
     pub default_items: Vec<String>,
     /// Callback invoked after items are reordered.
@@ -122,22 +145,25 @@ pub struct RootProps {
 /// Top-level reorderable list coordinator supporting keyboard Space/Enter + Arrow moves.
 #[component]
 pub fn Root(props: RootProps) -> Element {
-    let items = use_signal(|| props.default_items);
+    let items = use_signal(|| props.items.cloned().unwrap_or(props.default_items));
     let grabbed = use_signal(|| None::<usize>);
     let grab_snapshot = use_signal(|| None::<(usize, Vec<String>)>);
     let dragging = use_signal(|| None::<usize>);
     let drop_target = use_signal(|| None::<(usize, bool)>);
     let announcement = use_signal(String::new);
     let instructions_id = use_unique_id();
+    let has_instructions = use_signal(|| false);
     let roving = use_roving_state(0);
     let mut ctx = DndCtx {
         items,
+        controlled_items: props.items,
         grabbed,
         grab_snapshot,
         dragging,
         drop_target,
         announcement,
         instructions_id,
+        has_instructions,
         roving,
         on_reorder: props.on_reorder,
         on_remove: props.on_remove,
@@ -178,13 +204,13 @@ pub struct ItemsProps {
 #[component]
 pub fn Items(props: ItemsProps) -> Element {
     let ctx = use_context::<DndCtx>();
-    let desc_id = ctx.instructions_id.read().clone();
+    let desc_id = (*ctx.has_instructions.read()).then(|| ctx.instructions_id.read().clone());
     rsx! {
         div {
             role: "list",
             aria_roledescription: "sortable list",
             aria_label: "{props.aria_label}",
-            aria_describedby: "{desc_id}",
+            aria_describedby: desc_id,
             "data-slot": "dnd-items",
             ..props.attributes,
             {props.children}
@@ -206,7 +232,25 @@ pub struct InstructionsProps {
 /// Assistive-tech instructions describing keyboard reordering shortcuts.
 #[component]
 pub fn Instructions(props: InstructionsProps) -> Element {
-    let ctx = use_context::<DndCtx>();
+    let mut ctx = use_context::<DndCtx>();
+    use_hook(|| {
+        // Set synchronously so SSR renders emit aria-describedby on frame one when Instructions precedes Items.
+        if !*ctx.has_instructions.peek()
+            && let Ok(mut has) = ctx.has_instructions.try_write()
+        {
+            *has = true;
+        }
+    });
+    use_effect(move || {
+        if !*ctx.has_instructions.peek() {
+            ctx.has_instructions.set(true);
+        }
+    });
+    dioxus_vdom::use_drop(move || {
+        if let Ok(mut has) = ctx.has_instructions.try_write() {
+            *has = false;
+        }
+    });
     let id = ctx.instructions_id.read().clone();
     rsx! { div { id: "{id}", "data-slot": "dnd-instructions", ..props.attributes, {props.children} } }
 }

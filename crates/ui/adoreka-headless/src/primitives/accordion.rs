@@ -4,9 +4,12 @@ use std::collections::HashSet;
 
 use dioxus::prelude::keyboard_types::{Key, NamedKey};
 use dioxus::prelude::*;
+use dioxus_vdom::use_drop;
 
+use crate::core::attributes::use_sync_explicit_id;
 use crate::core::{
-    Orientation, RovingState, aria_bool, data_flag, use_roving_state, use_unique_id,
+    Orientation, RovingState, aria_bool, data_flag, merge_attributes, use_animated_open,
+    use_roving_state, use_unique_id,
 };
 
 #[derive(Clone, Copy)]
@@ -22,9 +25,9 @@ struct AccordionCtx {
 
 #[derive(Clone, Copy)]
 struct AccordionItemCtx {
-    index: usize,
+    index: Signal<usize>,
     disabled: ReadSignal<bool>,
-    on_trigger_click: Callback<()>,
+    on_trigger_click: Signal<Callback<()>>,
     trigger_id: Signal<String>,
     content_id: Signal<String>,
 }
@@ -113,27 +116,55 @@ pub fn Item(props: ItemProps) -> Element {
     let mut ctx = use_context::<AccordionCtx>();
     let trigger_id = use_unique_id();
     let content_id = use_unique_id();
+    let (index_prop, click_prop, change_prop) =
+        (props.index, props.on_trigger_click, props.on_change);
+    let mut index_sig = use_signal(|| index_prop);
+    let mut on_trigger_click = use_signal(|| click_prop);
+    let mut on_change = use_signal(|| change_prop);
+    use_effect(use_reactive!(|(index_prop, click_prop, change_prop)| {
+        if *index_sig.peek() != index_prop {
+            index_sig.set(index_prop);
+        }
+        if *on_trigger_click.peek() != click_prop {
+            on_trigger_click.set(click_prop);
+        }
+        if *on_change.peek() != change_prop {
+            on_change.set(change_prop);
+        }
+    }));
 
     use_hook(move || {
         if props.default_open {
-            ctx.open_items.write().insert(props.index);
+            let allow_multi = *ctx.allow_multiple.peek();
+            let mut open = ctx.open_items.write();
+            if allow_multi || open.is_empty() {
+                open.insert(props.index);
+            }
         }
     });
 
-    let is_open = ctx.open_items.read().contains(&props.index);
+    use_drop(move || {
+        if let Ok(idx) = index_sig.try_peek().map(|g| *g)
+            && let Ok(mut open) = ctx.open_items.try_write()
+        {
+            open.remove(&idx);
+        }
+    });
+
+    let cur_index = *index_sig.read();
+    let is_open = ctx.open_items.read().contains(&cur_index);
     let is_disabled = (ctx.disabled)() || (props.disabled)();
     let mut prev_open = use_hook(|| CopyValue::new(is_open));
-    let on_change = props.on_change;
     use_effect(use_reactive!(|(is_open,)| {
         if *prev_open.peek() != is_open {
             prev_open.set(is_open);
-            on_change.call(is_open);
+            on_change.peek().call(is_open);
         }
     }));
     use_context_provider(|| AccordionItemCtx {
-        index: props.index,
+        index: index_sig,
         disabled: props.disabled,
-        on_trigger_click: props.on_trigger_click,
+        on_trigger_click,
         trigger_id,
         content_id,
     });
@@ -188,15 +219,18 @@ pub struct TriggerProps {
 pub fn Trigger(props: TriggerProps) -> Element {
     let mut root = use_context::<AccordionCtx>();
     let item = use_context::<AccordionItemCtx>();
-    let is_open = root.open_items.read().contains(&item.index);
+    use_sync_explicit_id(item.trigger_id, &props.attributes);
+    let idx = *item.index.read();
+    let is_open = root.open_items.read().contains(&idx);
     let is_disabled = (root.disabled)() || (item.disabled)();
     let tid = item.trigger_id.read().clone();
     let cid = item.content_id.read().clone();
-    root.roving.register(item.index, tid.clone(), is_disabled);
+    root.roving.register(idx, tid.clone(), is_disabled);
+    let merged =
+        merge_attributes(vec![vec![Attribute::new("id", tid, None, false)], props.attributes]);
 
     rsx! {
         button {
-            id: "{tid}",
             r#type: "button",
             disabled: is_disabled,
             aria_expanded: if is_open { "true" } else { "false" },
@@ -206,26 +240,28 @@ pub fn Trigger(props: TriggerProps) -> Element {
             "data-open": aria_bool(is_open),
             "data-closed": data_flag(!is_open),
             "data-disabled": aria_bool(is_disabled),
-            onmounted: move |evt| root.roving.register_mounted(item.index, evt.data()),
-            onfocus: move |_| root.roving.set_focused(item.index),
+            onmounted: move |evt| root.roving.register_mounted(*item.index.peek(), evt.data()),
+            onfocus: move |_| root.roving.set_focused(*item.index.peek()),
             onclick: move |_| {
                 if (root.disabled)() || (item.disabled)() {
                     return;
                 }
-                item.on_trigger_click.call(());
+                let cur = *item.index.peek();
+                item.on_trigger_click.peek().call(());
                 let mut open = root.open_items.write();
-                if open.contains(&item.index) {
+                if open.contains(&cur) {
                     if (root.collapsible)() || open.len() > 1 {
-                        open.remove(&item.index);
+                        open.remove(&cur);
                     }
                 } else {
                     if !(root.allow_multiple)() {
                         open.clear();
                     }
-                    open.insert(item.index);
+                    open.insert(cur);
                 }
             },
             onkeydown: move |evt: KeyboardEvent| {
+                let cur = *item.index.peek();
                 let delta = match ((root.horizontal)(), evt.key()) {
                     (true, Key::Named(NamedKey::ArrowRight))
                     | (false, Key::Named(NamedKey::ArrowDown)) => 1,
@@ -244,9 +280,9 @@ pub fn Trigger(props: TriggerProps) -> Element {
                     _ => return,
                 };
                 evt.prevent_default();
-                root.roving.focus_move(item.index, delta, (root.roving_loop)());
+                root.roving.focus_move(cur, delta, (root.roving_loop)());
             },
-            ..props.attributes,
+            ..merged,
             {props.children}
         }
     }
@@ -267,21 +303,28 @@ pub struct ContentProps {
 pub fn Content(props: ContentProps) -> Element {
     let root = use_context::<AccordionCtx>();
     let item = use_context::<AccordionItemCtx>();
-    if !root.open_items.read().contains(&item.index) {
+    use_sync_explicit_id(item.content_id, &props.attributes);
+    let open_memo = use_memo(move || root.open_items.read().contains(&*item.index.read()));
+    let anim = use_animated_open(open_memo);
+    if !anim.render() {
         return rsx! {};
     }
+    let is_open = open_memo();
     let tid = item.trigger_id.read().clone();
     let cid = item.content_id.read().clone();
+    let merged =
+        merge_attributes(vec![vec![Attribute::new("id", cid, None, false)], props.attributes]);
 
     rsx! {
         div {
-            id: "{cid}",
             role: "region",
             aria_labelledby: "{tid}",
             "data-slot": "accordion-content",
-            "data-state": "open",
-            "data-open": "true",
-            ..props.attributes,
+            "data-state": if is_open { "open" } else { "closed" },
+            "data-open": aria_bool(is_open),
+            "data-closed": data_flag(!is_open),
+            onmounted: move |evt| anim.onmounted(evt.data()),
+            ..merged,
             {props.children}
         }
     }

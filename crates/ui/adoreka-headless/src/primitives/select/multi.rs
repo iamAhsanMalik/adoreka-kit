@@ -79,13 +79,17 @@ pub fn Multi<T: Clone + PartialEq + 'static>(props: MultiProps<T>) -> Element {
     });
 
     let controlled_vals = props.value;
+    let is_controlled = use_memo(move || controlled_vals.read().is_some());
     use_effect(move || {
         if let Some(ext) = controlled_vals.cloned()
             && *selected.peek() != ext
         {
             let next_labels: Vec<String> = ext.iter().filter_map(fallback_label).collect();
+            let clear_or_has_label = ext.is_empty() || !next_labels.is_empty();
             selected.set(ext);
-            selected_labels.set(next_labels);
+            if clear_or_has_label {
+                selected_labels.set(next_labels);
+            }
         }
     });
 
@@ -106,6 +110,7 @@ pub fn Multi<T: Clone + PartialEq + 'static>(props: MultiProps<T>) -> Element {
     });
     use_context_provider(|| SelectValueCtx {
         selected,
+        is_controlled,
         multiple: true,
         on_change: props.on_value_change,
     });

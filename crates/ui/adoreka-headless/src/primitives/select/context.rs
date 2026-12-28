@@ -40,6 +40,7 @@ pub(crate) struct SelectItemCtx {
 /// Typed value state consumed only by generic [`super::Item<T>`].
 pub(crate) struct SelectValueCtx<T: Clone + PartialEq + 'static> {
     pub selected: Signal<Vec<T>>,
+    pub is_controlled: Memo<bool>,
     pub multiple: bool,
     pub on_change: Callback<Vec<T>>,
 }
@@ -78,9 +79,14 @@ impl<T: Clone + PartialEq + 'static> SelectValueCtx<T> {
             next = vec![val];
             next_labels = if resolved_label.is_empty() { Vec::new() } else { vec![resolved_label] };
             base.set_open.call(false);
+            let mounted = base.trigger_mounted.try_peek().ok().and_then(|g| g.clone());
+            let tid = base.trigger_id.peek().clone();
+            crate::core::dom::focus_mounted(mounted, &tid);
         }
-        self.selected.set(next.clone());
-        base.selected_labels.set(next_labels);
+        if !*self.is_controlled.peek() {
+            self.selected.set(next.clone());
+            base.selected_labels.set(next_labels);
+        }
         self.on_change.call(next);
     }
 }

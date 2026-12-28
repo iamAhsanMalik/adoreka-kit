@@ -23,12 +23,29 @@ fn is_top_trap(trap_id: usize) -> bool {
 
 use super::{EventListenerGuard, document, focus_element_deferred, window};
 
-const FOCUSABLE_SELECTOR: &str =
-    "a[href], input:not([type='hidden']), button, select, textarea, [tabindex]";
+const FOCUSABLE_SELECTOR: &str = "a[href], input:not([type='hidden']), button, select, textarea, summary, [contenteditable]:not([contenteditable='false']), iframe, [tabindex]";
+
+fn is_rendered_visible(el: &Element) -> bool {
+    let Some(win) = window() else {
+        return true;
+    };
+    let mut cur = Some(el.clone());
+    while let Some(node) = cur {
+        if let Some(style) = win.get_computed_style(&node).ok().flatten()
+            && (style.get_property_value("display").ok().as_deref() == Some("none")
+                || style.get_property_value("visibility").ok().as_deref() == Some("hidden"))
+        {
+            return false;
+        }
+        cur = node.parent_element();
+    }
+    true
+}
 
 fn is_focusable(el: &HtmlElement) -> bool {
     if el.tab_index() < 0
         || el.has_attribute("disabled")
+        || el.matches(":disabled").unwrap_or(false)
         || el.has_attribute("hidden")
         || el.has_attribute("inert")
         || el.get_attribute("aria-hidden").as_deref() == Some("true")
@@ -36,10 +53,7 @@ fn is_focusable(el: &HtmlElement) -> bool {
     {
         return false;
     }
-    if let Some(style) = window().and_then(|w| w.get_computed_style(el).ok().flatten())
-        && (style.get_property_value("display").ok().as_deref() == Some("none")
-            || style.get_property_value("visibility").ok().as_deref() == Some("hidden"))
-    {
+    if !is_rendered_visible(el) {
         return false;
     }
     match el.tag_name().as_str() {
@@ -47,8 +61,8 @@ fn is_focusable(el: &HtmlElement) -> bool {
             .dyn_ref::<HtmlAnchorElement>()
             .is_some_and(|a| !a.href().is_empty() && a.rel() != "ignore"),
         "INPUT" => el.dyn_ref::<HtmlInputElement>().is_some_and(|i| i.type_() != "hidden"),
-        "BUTTON" | "SELECT" | "TEXTAREA" => true,
-        _ => el.tab_index() >= 0,
+        "BUTTON" | "SELECT" | "TEXTAREA" | "SUMMARY" | "IFRAME" => true,
+        _ => el.is_content_editable() || el.tab_index() >= 0,
     }
 }
 
@@ -60,9 +74,13 @@ fn collect_focusable(container: &Element) -> Vec<HtmlElement> {
         .collect()
 }
 
+fn pick_initial_focus(list: &[HtmlElement]) -> Option<&HtmlElement> {
+    list.iter().find(|el| el.has_attribute("autofocus")).or_else(|| list.first())
+}
+
 fn focus_first_or_container(container: &Element) {
     let list = collect_focusable(container);
-    if let Some(first) = list.first() {
+    if let Some(first) = pick_initial_focus(&list) {
         let _ = first.focus();
     } else if let Some(host) = container.dyn_ref::<HtmlElement>() {
         let _ = host.focus();
@@ -71,7 +89,7 @@ fn focus_first_or_container(container: &Element) {
 
 fn focus_first_or_container_deferred(container: &Element) {
     let list = collect_focusable(container);
-    if let Some(first) = list.first() {
+    if let Some(first) = pick_initial_focus(&list) {
         focus_element_deferred(first.clone());
     } else if let Some(host) = container.dyn_ref::<HtmlElement>() {
         focus_element_deferred(host.clone());

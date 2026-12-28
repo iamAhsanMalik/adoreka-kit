@@ -3,8 +3,10 @@
 use dioxus::prelude::keyboard_types::{Key, NamedKey};
 use dioxus::prelude::*;
 
+use crate::core::attributes::use_sync_explicit_id;
 use crate::core::{
-    Orientation, RovingState, aria_bool, data_flag, use_controlled, use_roving_state, use_unique_id,
+    Orientation, RovingState, aria_bool, data_flag, merge_attributes, use_controlled,
+    use_roving_state, use_unique_id,
 };
 
 struct ListboxCtx<T: Clone + PartialEq + 'static> {
@@ -12,7 +14,7 @@ struct ListboxCtx<T: Clone + PartialEq + 'static> {
     set_selected: Callback<Vec<T>>,
     multiple: Signal<bool>,
     horizontal: Signal<bool>,
-    roving_loop: ReadSignal<bool>,
+    roving_loop: ReadSignal<Option<bool>>,
     disabled: ReadSignal<bool>,
     roving: RovingState,
 }
@@ -42,9 +44,9 @@ pub struct RootProps<T: Clone + PartialEq + 'static> {
     /// Horizontal navigation when `true`, vertical when `false`.
     #[props(default = false)]
     pub horizontal: bool,
-    /// Wraps keyboard roving focus at ends when `true`.
-    #[props(default = ReadSignal::new(Signal::new(true)))]
-    pub roving_loop: ReadSignal<bool>,
+    /// Wraps keyboard roving focus at ends when `true` (defaults to `true`).
+    #[props(default)]
+    pub roving_loop: ReadSignal<Option<bool>>,
     /// Disables all options.
     #[props(default)]
     pub disabled: ReadSignal<bool>,
@@ -77,6 +79,7 @@ pub fn Root<T: Clone + PartialEq + 'static>(props: RootProps<T>) -> Element {
     }));
     let roving = use_roving_state(0);
     let list_id = use_unique_id();
+    use_sync_explicit_id(list_id, &props.attributes);
 
     use_context_provider(|| ListboxCtx {
         selected,
@@ -91,16 +94,17 @@ pub fn Root<T: Clone + PartialEq + 'static>(props: RootProps<T>) -> Element {
     let orientation =
         if props.horizontal { Orientation::Horizontal } else { Orientation::Vertical };
     let lid = list_id.read().clone();
+    let merged =
+        merge_attributes(vec![vec![Attribute::new("id", lid, None, false)], props.attributes]);
     rsx! {
         div {
-            id: "{lid}",
             role: "listbox",
             aria_orientation: orientation.as_str(),
             aria_multiselectable: aria_bool(props.multiple),
             "data-slot": "listbox",
             "data-orientation": orientation.as_str(),
             "data-disabled": data_flag((props.disabled)()),
-            ..props.attributes,
+            ..merged,
             {props.children}
         }
     }
@@ -160,13 +164,16 @@ pub fn OptionItem<T: Clone + PartialEq + 'static>(props: OptionProps<T>) -> Elem
                         next.push(val.clone());
                     }
                 } else {
+                    if next.len() == 1 && next.first() == Some(&val) {
+                        return;
+                    }
                     next = vec![val.clone()];
                 }
                 ctx.set_selected.call(next);
             },
             onkeydown: move |evt: KeyboardEvent| {
                 let horiz = *ctx.horizontal.peek();
-                let should_loop = *ctx.roving_loop.peek();
+                let should_loop = ctx.roving_loop.peek().unwrap_or(true);
                 match evt.key() {
                     Key::Named(NamedKey::ArrowDown) if !horiz => {
                         evt.prevent_default();

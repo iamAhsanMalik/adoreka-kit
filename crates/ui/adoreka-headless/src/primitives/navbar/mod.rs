@@ -6,9 +6,10 @@ use dioxus::prelude::keyboard_types::{Key, NamedKey};
 use dioxus::prelude::*;
 use dioxus_vdom::use_drop;
 
+use crate::core::attributes::use_sync_explicit_id;
 use crate::core::{
-    RovingState, aria_bool, data_flag, dom, use_escape_layer, use_outside_dismiss_when,
-    use_roving_state, use_unique_id,
+    RovingState, aria_bool, data_flag, dom, merge_attributes, use_escape_layer,
+    use_outside_dismiss_when, use_roving_state, use_unique_id,
 };
 
 pub use item::{Item, ItemProps, Popup, PopupProps};
@@ -75,6 +76,8 @@ impl NavbarCtx {
 pub(crate) struct NavCtx {
     pub index: Signal<usize>,
     pub popup_id: Signal<String>,
+    pub item_roving: RovingState,
+    pub pending_focus_first: Signal<bool>,
 }
 
 /// Props for [`Root`].
@@ -95,6 +98,7 @@ pub struct RootProps {
 pub fn Root(props: RootProps) -> Element {
     let mut active_nav = use_signal(|| None::<usize>);
     let root_id = use_unique_id();
+    use_sync_explicit_id(root_id, &props.attributes);
     let roving = use_roving_state(0);
     let mut hover_open = use_hook(|| CopyValue::new(None::<dom::TimeoutGuard>));
     let mut hover_close = use_hook(|| CopyValue::new(None::<dom::TimeoutGuard>));
@@ -117,16 +121,21 @@ pub fn Root(props: RootProps) -> Element {
     });
     use_escape_layer(has_active, move || {
         bar_ctx.cancel_timers();
-        active_nav.set(None);
+        let cur = *active_nav.peek();
+        if let Some(idx) = cur {
+            active_nav.set(None);
+            roving.focus_index(idx);
+        }
     });
 
     let rid = root_id.read().clone();
+    let merged =
+        merge_attributes(vec![vec![Attribute::new("id", rid, None, false)], props.attributes]);
     rsx! {
         nav {
-            id: "{rid}",
             aria_label: "{props.aria_label}",
             "data-slot": "navbar",
-            ..props.attributes,
+            ..merged,
             {props.children}
         }
     }
@@ -156,7 +165,14 @@ pub fn Nav(props: NavProps) -> Element {
         }
     }));
     let popup_id = use_unique_id();
-    use_context_provider(|| NavCtx { index: index_sig, popup_id });
+    let item_roving = use_roving_state(0);
+    let pending_focus_first = use_signal(|| false);
+    use_context_provider(|| NavCtx {
+        index: index_sig,
+        popup_id,
+        item_roving,
+        pending_focus_first,
+    });
     let idx = *index_sig.read();
     let is_open = *bar.active_nav.read() == Some(idx);
     rsx! {
@@ -178,7 +194,13 @@ pub fn Nav(props: NavProps) -> Element {
     }
 }
 
-fn handle_trigger_keydown(mut bar: NavbarCtx, idx: usize, disabled: bool, evt: &KeyboardEvent) {
+fn handle_trigger_keydown(
+    mut bar: NavbarCtx,
+    mut nav: NavCtx,
+    idx: usize,
+    disabled: bool,
+    evt: &KeyboardEvent,
+) {
     match evt.key() {
         Key::Named(NamedKey::ArrowRight) => {
             evt.prevent_default();
@@ -215,8 +237,15 @@ fn handle_trigger_keydown(mut bar: NavbarCtx, idx: usize, disabled: bool, evt: &
         Key::Named(NamedKey::ArrowDown) if !disabled => {
             evt.prevent_default();
             bar.cancel_timers();
-            bar.active_nav.set(Some(idx));
+            nav.pending_focus_first.set(true);
+            if *bar.active_nav.peek() != Some(idx) {
+                bar.active_nav.set(Some(idx));
+            } else if nav.item_roving.has_enabled_item() {
+                nav.pending_focus_first.set(false);
+                nav.item_roving.focus_first();
+            }
         }
+        #[cfg(not(target_arch = "wasm32"))]
         Key::Named(NamedKey::Escape) if bar.active_nav.peek().is_some() => {
             evt.prevent_default();
             bar.cancel_timers();
@@ -258,7 +287,7 @@ pub fn Trigger(props: TriggerProps) -> Element {
             r#type: "button",
             tabindex: tab_index,
             aria_expanded: aria_bool(is_open),
-            aria_controls: "{pid}",
+            aria_controls: is_open.then_some(pid),
             disabled: is_disabled,
             "data-slot": "navbar-trigger",
             "data-state": if is_open { "open" } else { "closed" },
@@ -289,7 +318,7 @@ pub fn Trigger(props: TriggerProps) -> Element {
                 }
             },
             onkeydown: move |evt: KeyboardEvent| {
-                handle_trigger_keydown(bar, *nav.index.peek(), (props.disabled)(), &evt);
+                handle_trigger_keydown(bar, nav, *nav.index.peek(), (props.disabled)(), &evt);
             },
             ..props.attributes,
             {props.children}

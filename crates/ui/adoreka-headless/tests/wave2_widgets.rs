@@ -226,8 +226,11 @@ fn navbar_guards_disabled_links_and_assigns_roving_tabindex() {
 fn virtual_list_range_guard_and_style_merge() {
     let w1 = virtual_list::virtual_range(100, 40.0, 200.0, 0.0, 2);
     let w2 = virtual_list::virtual_range(100, 40.0, 200.0, 15.0, 2);
+    let w2b = virtual_list::virtual_range(100, 40.0, 200.0, 25.0, 2);
     let w3 = virtual_list::virtual_range(100, 40.0, 200.0, 45.0, 2);
-    assert!(!virtual_list::window_range_changed(w1, w2));
+    // Viewport 15..215 touches row 5 (200..240), so end advances from 7 to 8 vs scroll=0.
+    assert!(virtual_list::window_range_changed(w1, w2));
+    assert!(!virtual_list::window_range_changed(w2, w2b));
     assert!(virtual_list::window_range_changed(w1, w3));
 
     #[component]

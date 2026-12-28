@@ -2,12 +2,15 @@
 
 use std::collections::HashMap;
 use std::rc::Rc;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 use dioxus::prelude::*;
 use dioxus_vdom::use_drop;
 
 use crate::core::dom;
 use crate::core::hooks::use_unique_id;
+
+static NEXT_ROVING_TOKEN: AtomicU64 = AtomicU64::new(1);
 
 /// Axis orientation for roving focus and ARIA `aria-orientation` attributes.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -119,25 +122,24 @@ fn next_enabled_entry(
 struct RovingEntry {
     id: String,
     disabled: bool,
+    token: u64,
 }
 
 fn clear_roving_slot(
     mut items: Signal<Vec<RovingEntry>>,
     mut mounted: CopyValue<HashMap<usize, Rc<MountedData>>>,
     old_idx: usize,
-    old_id: &str,
+    token: u64,
 ) {
-    let matches = items
-        .try_peek()
-        .ok()
-        .and_then(|list| list.get(old_idx).map(|cur| cur.id == old_id))
-        .unwrap_or(false);
+    let matches =
+        items.try_peek().is_ok_and(|list| list.get(old_idx).is_some_and(|cur| cur.token == token));
     if matches {
         if let Ok(mut list) = items.try_write()
             && let Some(slot) = list.get_mut(old_idx)
         {
             slot.id.clear();
             slot.disabled = true;
+            slot.token = 0;
         }
         if let Ok(mut map) = mounted.try_write() {
             map.remove(&old_idx);
@@ -151,6 +153,7 @@ pub struct RovingState {
     base_id: Signal<String>,
     /// Currently active roving tab-stop index.
     pub focused_index: Signal<usize>,
+    has_active: Signal<bool>,
     items: Signal<Vec<RovingEntry>>,
     mounted: CopyValue<HashMap<usize, Rc<MountedData>>>,
     tabbable_when_empty: bool,
@@ -160,15 +163,16 @@ pub struct RovingState {
 pub fn use_roving_state(initial_index: usize) -> RovingState {
     let base_id = use_unique_id();
     let focused_index = use_signal(|| initial_index);
+    let has_active = use_signal(|| false);
     let items = use_signal(Vec::new);
     let mounted = use_hook(|| CopyValue::new(HashMap::new()));
-    RovingState { base_id, focused_index, items, mounted, tabbable_when_empty: false }
+    RovingState { base_id, focused_index, has_active, items, mounted, tabbable_when_empty: false }
 }
 
 impl RovingState {
     /// Returns a deterministic DOM element ID for item `index`.
     pub fn item_id(self, index: usize) -> String {
-        let base = self.base_id.read();
+        let base = self.base_id.peek();
         format!("{base}-item-{index}")
     }
 
@@ -181,39 +185,39 @@ impl RovingState {
 
     /// Registers or reactively updates item `index` and cleans up its slot on unmount.
     pub fn register(mut self, index: usize, id: String, disabled: bool) {
-        let mut last_reg = use_hook(|| CopyValue::new(None::<(usize, String)>));
+        let token = use_hook(|| NEXT_ROVING_TOKEN.fetch_add(1, Ordering::Relaxed));
+        let mut last_idx = use_hook(|| CopyValue::new(None::<usize>));
         use_effect(use_reactive!(|(index, id, disabled)| {
-            let prev = last_reg.peek().clone();
-            if prev.as_ref().is_none_or(|(oi, oid)| *oi != index || oid != &id) {
-                last_reg.set(Some((index, id.clone())));
+            if let Some(old_idx) = last_idx.peek().filter(|&oi| oi != index) {
+                clear_roving_slot(self.items, self.mounted, old_idx, token);
             }
-            if let Some((old_idx, old_id)) = prev
-                && old_idx != index
-            {
-                clear_roving_slot(self.items, self.mounted, old_idx, &old_id);
+            if *last_idx.peek() != Some(index) {
+                last_idx.set(Some(index));
             }
             let needs_update = self
                 .items
                 .peek()
                 .get(index)
-                .is_none_or(|cur| cur.id != id || cur.disabled != disabled);
+                .is_none_or(|c| c.id != id || c.disabled != disabled || c.token != token);
             if needs_update {
                 let mut list = self.items.write();
                 if list.len() <= index {
                     list.resize_with(index + 1, || RovingEntry {
                         id: String::new(),
                         disabled: true,
+                        token: 0,
                     });
                 }
                 if let Some(slot) = list.get_mut(index) {
                     slot.id.clone_from(&id);
                     slot.disabled = disabled;
+                    slot.token = token;
                 }
             }
         }));
         use_drop(move || {
-            if let Some((reg_idx, reg_id)) = last_reg.try_write().ok().and_then(|mut g| g.take()) {
-                clear_roving_slot(self.items, self.mounted, reg_idx, &reg_id);
+            if let Some(reg_idx) = last_idx.try_write().ok().and_then(|mut g| g.take()) {
+                clear_roving_slot(self.items, self.mounted, reg_idx, token);
             }
         });
     }
@@ -228,9 +232,28 @@ impl RovingState {
     /// Synchronizes all roving entries in a single hook call (safe when item counts vary dynamically).
     pub fn sync_items(mut self, entries: Vec<(String, bool)>) {
         use_effect(use_reactive!(|(entries,)| {
-            let next: Vec<RovingEntry> =
-                entries.into_iter().map(|(id, disabled)| RovingEntry { id, disabled }).collect();
-            if *self.items.peek() != next {
+            let next: Vec<RovingEntry> = entries
+                .into_iter()
+                .map(|(id, disabled)| RovingEntry { id, disabled, token: 0 })
+                .collect();
+            let changed = {
+                let prev = self.items.peek();
+                let same = prev.len() == next.len()
+                    && prev
+                        .iter()
+                        .zip(&next)
+                        .all(|(a, b)| a.id == b.id && a.disabled == b.disabled);
+                if !same && let Ok(mut map) = self.mounted.try_write() {
+                    map.retain(|&idx, _| {
+                        idx < next.len()
+                            && prev
+                                .get(idx)
+                                .is_none_or(|p| next.get(idx).is_some_and(|n| p.id == n.id))
+                    });
+                }
+                !same
+            };
+            if changed {
                 self.items.set(next);
             }
         }));
@@ -238,11 +261,12 @@ impl RovingState {
 
     /// Returns `true` when `index` is the active `tabindex="0"` stop (falling back to first enabled).
     pub fn is_tab_stop(self, index: usize) -> bool {
-        let focused = *self.focused_index.read();
         let items = self.items.read();
         if items.is_empty() {
-            return self.tabbable_when_empty || focused == index;
+            return (self.tabbable_when_empty && !*self.has_active.read())
+                || *self.focused_index.read() == index;
         }
+        let focused = *self.focused_index.read();
         let active = match items.get(focused) {
             Some(e) if !e.disabled => Some(focused),
             _ => items.iter().position(|it| !it.disabled),
@@ -250,16 +274,26 @@ impl RovingState {
         active == Some(index)
     }
 
+    /// Resets active focus state so `with_tabbable_when_empty` groups return to tabbable mode.
+    pub fn clear_focus(mut self) {
+        if *self.has_active.peek() {
+            self.has_active.set(false);
+        }
+    }
+
     /// Updates `focused_index` to `index` without forcing DOM focus (use in `onfocus`).
     pub fn set_focused(mut self, index: usize) {
+        if !*self.has_active.peek() {
+            self.has_active.set(true);
+        }
         if *self.focused_index.peek() != index {
             self.focused_index.set(index);
         }
     }
 
     /// Sets `focused_index` to `index` and moves focus cross-platform via `MountedData` or DOM ID.
-    pub fn focus_index(mut self, index: usize) {
-        self.focused_index.set(index);
+    pub fn focus_index(self, index: usize) {
+        self.set_focused(index);
         let mounted = self.mounted.try_peek().ok().and_then(|m| m.get(&index).cloned());
         let id = self
             .items
@@ -301,35 +335,5 @@ impl RovingState {
         };
         self.focus_index(target);
         target
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn skips_disabled_items_with_loop() {
-        let disabled = [false, true, true, false];
-        assert_eq!(roving_next_enabled(0, &disabled, 1, true), 3);
-        assert_eq!(roving_next_enabled(3, &disabled, 1, true), 0);
-        assert_eq!(roving_next_enabled(0, &disabled, -1, true), 3);
-    }
-
-    #[test]
-    fn clamps_without_loop() {
-        let disabled = [true, false, true, false, true];
-        assert_eq!(roving_first_enabled(&disabled), 1);
-        assert_eq!(roving_last_enabled(&disabled), 3);
-        assert_eq!(roving_next_enabled(3, &disabled, 1, false), 3);
-        assert_eq!(roving_next_enabled(1, &disabled, -1, false), 1);
-    }
-
-    #[test]
-    fn handles_empty_and_all_disabled() {
-        assert_eq!(roving_next_enabled(0, &[], 1, true), 0);
-        assert_eq!(roving_first_enabled(&[true, true]), 0);
-        assert_eq!(roving_last_enabled(&[true, true]), 0);
-        assert_eq!(roving_next_enabled(1, &[true, true, true], 1, true), 1);
     }
 }

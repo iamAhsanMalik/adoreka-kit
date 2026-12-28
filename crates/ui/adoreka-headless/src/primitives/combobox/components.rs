@@ -2,9 +2,8 @@
 
 use dioxus::prelude::*;
 
-use super::context::{
-    ComboboxBaseCtx, ComboboxValueCtx, fallback_label, handle_input_keydown, use_sync_explicit_id,
-};
+use super::context::{ComboboxBaseCtx, ComboboxValueCtx, fallback_label, handle_input_keydown};
+use crate::core::attributes::use_sync_explicit_id;
 use crate::core::{
     ContentAlign, ContentSide, FloatingOptions, aria_bool, data_flag, merge_attributes,
     use_controlled, use_escape_layer, use_floating, use_outside_dismiss_when, use_roving_state,
@@ -48,6 +47,8 @@ pub fn Root<T: Clone + PartialEq + 'static>(props: RootProps<T>) -> Element {
     let init_val = props.value.cloned().unwrap_or(props.default_value);
     let init_query = init_val.as_ref().and_then(fallback_label).unwrap_or_default();
     let mut query = use_signal(|| init_query);
+    let mut filtering_active = use_signal(|| false);
+    let mut pending_highlight = use_signal(|| None::<bool>);
     let mut selected = use_signal(|| init_val);
     let roving = use_roving_state(0);
     let root_id = use_unique_id();
@@ -56,7 +57,31 @@ pub fn Root<T: Clone + PartialEq + 'static>(props: RootProps<T>) -> Element {
     let matched = use_signal(Vec::new);
     let pending_select = use_signal(|| None::<usize>);
 
+    use_effect(move || {
+        if !open() {
+            if *filtering_active.peek() {
+                filtering_active.set(false);
+            }
+            if pending_highlight.peek().is_some() {
+                pending_highlight.set(None);
+            }
+        }
+    });
+    use_effect(move || {
+        let Some(want_first) = *pending_highlight.read() else { return };
+        let mut list = matched.read().clone();
+        if list.is_empty() {
+            return;
+        }
+        list.sort_unstable();
+        if let Some(&idx) = if want_first { list.first() } else { list.last() } {
+            roving.set_focused(idx);
+        }
+        pending_highlight.set(None);
+    });
+
     let controlled_val = props.value;
+    let is_controlled = use_memo(move || controlled_val.read().is_some());
     use_effect(move || {
         if let Some(ext) = controlled_val.cloned()
             && *selected.peek() != ext
@@ -73,13 +98,19 @@ pub fn Root<T: Clone + PartialEq + 'static>(props: RootProps<T>) -> Element {
         set_open,
         disabled: props.disabled,
         query,
+        filtering_active,
+        pending_highlight,
         roving,
         input_id,
         popup_id,
         matched,
         pending_select,
     });
-    use_context_provider(|| ComboboxValueCtx { selected, on_change: props.on_value_change });
+    use_context_provider(|| ComboboxValueCtx {
+        selected,
+        is_controlled,
+        on_change: props.on_value_change,
+    });
     use_outside_dismiss_when(root_id, open, move || {
         if open() {
             set_open.call(false);
@@ -134,7 +165,7 @@ pub fn Input(props: InputProps) -> Element {
             aria_haspopup: "listbox",
             aria_autocomplete: "list",
             aria_expanded: aria_bool(is_open),
-            aria_controls: "{pid}",
+            aria_controls: is_open.then_some(pid),
             aria_activedescendant: active_id,
             autocomplete: "off",
             spellcheck: "false",
@@ -157,6 +188,7 @@ pub fn Input(props: InputProps) -> Element {
             oninput: move |evt| {
                 if !(ctx.disabled)() {
                     ctx.query.set(evt.value());
+                    ctx.filtering_active.set(true);
                     ctx.roving.set_focused(0);
                     ctx.set_open.call(true);
                 }

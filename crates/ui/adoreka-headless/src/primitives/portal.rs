@@ -26,7 +26,7 @@ struct PortalCtx {
 
 /// Allocates a new [`PortalId`] registered in root context and cleaned up on unmount.
 pub fn use_portal() -> PortalId {
-    let (sig, id) = use_hook(|| {
+    let (mut ctx, sig, id) = use_hook(|| {
         let id = NEXT_PORTAL_ID.fetch_add(1, Ordering::Relaxed);
         let mut ctx = try_consume_context::<PortalCtx>().unwrap_or_else(|| {
             let portals = Signal::new_in_scope(HashMap::new(), ScopeId::ROOT);
@@ -36,13 +36,11 @@ pub fn use_portal() -> PortalId {
         if let Ok(mut map) = ctx.portals.try_write() {
             map.insert(id, sig);
         }
-        (sig, PortalId(id))
+        (ctx, sig, PortalId(id))
     });
 
     use_drop(move || {
-        if let Some(mut ctx) = try_consume_context::<PortalCtx>()
-            && let Ok(mut map) = ctx.portals.try_write()
-        {
+        if let Ok(mut map) = ctx.portals.try_write() {
             map.remove(&id.0);
         }
         if sig.try_peek().is_ok() {
@@ -84,6 +82,7 @@ pub fn PortalIn(props: PortalInProps) -> Element {
     }
     if let Some(mut slot_sig) =
         ctx.and_then(|c| c.portals.try_peek().ok().and_then(|m| m.get(&portal_id).copied()))
+        && slot_sig.try_peek().ok().is_none_or(|cur| *cur != children)
         && let Ok(mut slot) = slot_sig.try_write()
     {
         *slot = children;
@@ -93,8 +92,8 @@ pub fn PortalIn(props: PortalInProps) -> Element {
         let Some(prev_id) = last_portal.try_peek().ok().map(|v| *v) else {
             return;
         };
-        if let Some(mut slot_sig) = try_consume_context::<PortalCtx>()
-            .and_then(|ctx| ctx.portals.try_peek().ok().and_then(|m| m.get(&prev_id).copied()))
+        if let Some(mut slot_sig) =
+            ctx.and_then(|c| c.portals.try_peek().ok().and_then(|m| m.get(&prev_id).copied()))
             && let Ok(mut slot) = slot_sig.try_write()
         {
             *slot = VNode::empty();
@@ -114,7 +113,7 @@ pub struct PortalOutProps {
 #[component]
 pub fn PortalOut(props: PortalOutProps) -> Element {
     let slot = try_use_context::<PortalCtx>()
-        .and_then(|ctx| ctx.portals.try_read().ok().and_then(|m| m.get(&props.portal.0).copied()));
+        .and_then(|ctx| ctx.portals.try_peek().ok().and_then(|m| m.get(&props.portal.0).copied()));
     match slot {
         Some(slot) => match slot.try_read() {
             Ok(el) => el.clone(),

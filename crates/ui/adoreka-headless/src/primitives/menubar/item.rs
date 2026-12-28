@@ -33,10 +33,12 @@ pub fn Item(props: ItemProps) -> Element {
     let menu = use_context::<MenuCtx>();
     let popup = try_use_context::<MenuPopupCtx>();
     let auto_idx = use_hook(|| {
-        if let Some(mut popup_ctx) = popup {
-            let i = *popup_ctx.next_item_idx.peek();
-            popup_ctx.next_item_idx.set(i + 1);
-            i
+        if let Some(popup_ctx) = popup {
+            popup_ctx.next_item_idx.try_peek().ok().map_or(0, |c| {
+                let i = c.get();
+                c.set(i + 1);
+                i
+            })
         } else {
             0
         }
@@ -121,8 +123,15 @@ mod tests {
                 (use_roving_state(0), use_unique_id(), use_roving_state(0));
             let index = use_signal(|| 0usize);
             let pending_focus_first = use_signal(|| false);
+            let pending_focus_last = use_signal(|| false);
             use_context_provider(|| MenubarCtx { active_menu, roving });
-            use_context_provider(|| MenuCtx { index, popup_id, item_roving, pending_focus_first });
+            use_context_provider(|| MenuCtx {
+                index,
+                popup_id,
+                item_roving,
+                pending_focus_first,
+                pending_focus_last,
+            });
             use_effect(move || {
                 let cur = *phase.read();
                 match cur {

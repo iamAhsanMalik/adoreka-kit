@@ -54,7 +54,7 @@ pub struct PreviousMonthButtonProps {
 #[component]
 pub fn PreviousMonthButton(props: PreviousMonthButtonProps) -> Element {
     let mut ctx = use_context::<CalendarCtx>();
-    let is_disabled = (ctx.disabled)();
+    let is_disabled = ctx.is_prev_month_disabled();
     rsx! {
         button {
             r#type: "button",
@@ -86,7 +86,7 @@ pub struct NextMonthButtonProps {
 #[component]
 pub fn NextMonthButton(props: NextMonthButtonProps) -> Element {
     let mut ctx = use_context::<CalendarCtx>();
-    let is_disabled = (ctx.disabled)();
+    let is_disabled = ctx.is_next_month_disabled();
     rsx! {
         button {
             r#type: "button",
