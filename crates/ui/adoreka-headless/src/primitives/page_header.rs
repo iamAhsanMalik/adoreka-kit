@@ -3,6 +3,7 @@
 use dioxus::prelude::*;
 
 use crate::core::data_flag;
+use crate::core::sanitize::sanitize_href;
 
 /// Layout variant emitted via `data-variant` on [`PageHeader`].
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
@@ -130,29 +131,7 @@ pub fn PageHeader(props: PageHeaderProps) -> Element {
                     "data-slot": "page-header-breadcrumbs",
                     ol {
                         for (idx, crumb) in props.breadcrumbs.into_iter().enumerate() {
-                            {
-                                let is_last = idx + 1 == crumb_count;
-                                let crumb_id = crumb.id.clone();
-                                rsx! {
-                                    li {
-                                        key: "{crumb_id}",
-                                        if let Some(handler) = props.on_breadcrumb_navigate
-                                            && !is_last
-                                        {
-                                            button {
-                                                r#type: "button",
-                                                onclick: move |_| handler.call(crumb_id.clone()),
-                                                {crumb.label}
-                                            }
-                                        } else {
-                                            span {
-                                                aria_current: is_last.then_some("page"),
-                                                {crumb.label}
-                                            }
-                                        }
-                                    }
-                                }
-                            }
+                            {render_breadcrumb_item(crumb, idx + 1 == crumb_count, props.on_breadcrumb_navigate)}
                         }
                     }
                 }
@@ -194,6 +173,47 @@ pub fn PageHeader(props: PageHeaderProps) -> Element {
                 }
             }
             div { "data-slot": "page-header-children", {props.children} }
+        }
+    }
+}
+
+fn render_breadcrumb_item(
+    crumb: HeaderBreadcrumb,
+    is_last: bool,
+    on_navigate: Option<EventHandler<String>>,
+) -> Element {
+    let crumb_id = crumb.id;
+    let safe_href = (!is_last).then_some(crumb.href).flatten().and_then(|h| sanitize_href(&h));
+    rsx! {
+        li {
+            key: "{crumb_id}",
+            if let Some(href) = safe_href {
+                if let Some(handler) = on_navigate {
+                    a {
+                        href: "{href}",
+                        onclick: move |evt| {
+                            evt.prevent_default();
+                            handler.call(crumb_id.clone());
+                        },
+                        {crumb.label}
+                    }
+                } else {
+                    a { href: "{href}", {crumb.label} }
+                }
+            } else if let Some(handler) = on_navigate
+                && !is_last
+            {
+                button {
+                    r#type: "button",
+                    onclick: move |_| handler.call(crumb_id.clone()),
+                    {crumb.label}
+                }
+            } else {
+                span {
+                    aria_current: is_last.then_some("page"),
+                    {crumb.label}
+                }
+            }
         }
     }
 }

@@ -11,6 +11,9 @@ pub struct RootProps {
     /// Additional HTML attributes.
     #[props(extends = GlobalAttributes)]
     pub attributes: Vec<Attribute>,
+    /// Optional content rendered inside the spinner element.
+    #[props(default)]
+    pub children: Element,
 }
 
 /// Accessible indeterminate loading indicator.
@@ -22,6 +25,7 @@ pub fn Root(props: RootProps) -> Element {
             aria_label: "{props.label}",
             "data-slot": "spinner",
             ..props.attributes,
+            {props.children}
         }
     }
 }

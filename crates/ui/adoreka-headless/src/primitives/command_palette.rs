@@ -116,11 +116,12 @@ pub fn CommandPaletteFrame(
 ) -> Element {
     let mut query = use_signal(String::new);
     let mut active_idx = use_signal(|| 0usize);
-    let listbox_id = use_unique_id()();
+    let listbox_id_sig = use_unique_id();
     let dialog_id = use_unique_id();
     let mut open_sig = use_signal(|| open);
     let mut on_close_sig = use_signal(|| on_close);
-    use_effect(use_reactive!(|(open, on_close)| {
+    let mut items_sig = use_signal(|| items.clone());
+    use_effect(use_reactive!(|(open, on_close, items)| {
         if *open_sig.peek() != open {
             open_sig.set(open);
             if open {
@@ -131,7 +132,11 @@ pub fn CommandPaletteFrame(
         if *on_close_sig.peek() != on_close {
             on_close_sig.set(on_close);
         }
+        if *items_sig.peek() != items {
+            items_sig.set(items);
+        }
     }));
+    let filtered = use_memo(move || filter_command_items(&items_sig.read(), &query.read()));
     use_escape_layer(open_sig, move || {
         if open_sig()
             && let Some(handler) = *on_close_sig.peek()
@@ -145,36 +150,20 @@ pub fn CommandPaletteFrame(
     if !open {
         return rsx! {};
     }
+    let listbox_id = listbox_id_sig.read().clone();
     let did = dialog_id.read().clone();
-
-    let filtered = filter_command_items(&items, &query());
-    let count = filtered.len();
+    let filtered_items = filtered.read().clone();
+    let count = filtered_items.len();
     let clamped_idx = if count == 0 { 0 } else { active_idx().min(count - 1) };
-    let filtered_ids: Vec<String> = filtered.iter().map(|i| i.id.clone()).collect();
+    let filtered_ids: Vec<String> = filtered_items.iter().map(|i| i.id.clone()).collect();
     let active_descendant =
-        (!filtered.is_empty()).then(|| format!("{listbox_id}-opt-{clamped_idx}"));
+        (!filtered_items.is_empty()).then(|| format!("{listbox_id}-opt-{clamped_idx}"));
 
     rsx! {
         div {
             "data-slot": "command-palette-portal",
-            onkeydown: move |evt| match evt.key() {
-                Key::Named(NamedKey::ArrowDown) if count > 0 => {
-                    evt.prevent_default();
-                    active_idx.set((clamped_idx + 1) % count);
-                }
-                Key::Named(NamedKey::ArrowUp) if count > 0 => {
-                    evt.prevent_default();
-                    active_idx.set(if clamped_idx == 0 { count - 1 } else { clamped_idx - 1 });
-                }
-                Key::Named(NamedKey::Enter) => {
-                    if let Some(chosen) = filtered_ids.get(clamped_idx).cloned() {
-                        evt.prevent_default();
-                        if let Some(handler) = on_select {
-                            handler.call(chosen);
-                        }
-                    }
-                }
-                _ => {}
+            onkeydown: move |evt| {
+                handle_palette_keydown(&evt, count, clamped_idx, &filtered_ids, active_idx, on_select);
             },
             div {
                 role: "presentation",
@@ -184,7 +173,7 @@ pub fn CommandPaletteFrame(
                         handler.call(());
                     }
                 },
-                // Escape dismissal is handled once by `use_escape_layer`.
+                // Escape dismissal is handled by `use_escape_layer` and the dialog fallback.
                 onkeydown: move |_| {},
             }
             div {
@@ -193,6 +182,15 @@ pub fn CommandPaletteFrame(
                 aria_modal: aria_bool(true),
                 "aria-label": "Command palette",
                 "data-slot": "command-palette",
+                onkeydown: move |evt| {
+                    if evt.key() == Key::Named(NamedKey::Escape) {
+                        evt.prevent_default();
+                        evt.stop_propagation();
+                        if let Some(handler) = *on_close_sig.peek() {
+                            handler.call(());
+                        }
+                    }
+                },
                 ..attributes,
                 div {
                     "data-slot": "command-palette-search",
@@ -211,13 +209,42 @@ pub fn CommandPaletteFrame(
                         },
                     }
                 }
-                if filtered.is_empty() {
+                if filtered_items.is_empty() {
                     p { role: "status", "data-slot": "command-palette-empty", {empty_text} }
                 } else {
-                    {render_command_list(&listbox_id, filtered, clamped_idx, on_select)}
+                    {render_command_list(&listbox_id, filtered_items, clamped_idx, on_select)}
                 }
             }
         }
+    }
+}
+
+fn handle_palette_keydown(
+    evt: &KeyboardEvent,
+    count: usize,
+    clamped_idx: usize,
+    filtered_ids: &[String],
+    mut active_idx: Signal<usize>,
+    on_select: Option<EventHandler<String>>,
+) {
+    match evt.key() {
+        Key::Named(NamedKey::ArrowDown) if count > 0 => {
+            evt.prevent_default();
+            active_idx.set((clamped_idx + 1) % count);
+        }
+        Key::Named(NamedKey::ArrowUp) if count > 0 => {
+            evt.prevent_default();
+            active_idx.set(if clamped_idx == 0 { count - 1 } else { clamped_idx - 1 });
+        }
+        Key::Named(NamedKey::Enter) => {
+            if let Some(chosen) = filtered_ids.get(clamped_idx).cloned() {
+                evt.prevent_default();
+                if let Some(handler) = on_select {
+                    handler.call(chosen);
+                }
+            }
+        }
+        _ => {}
     }
 }
 
@@ -254,7 +281,13 @@ fn render_command_list(
                             if let Some(icon) = item.icon { span { aria_hidden: "true", {icon} } }
                             span { "data-slot": "command-palette-label", {item.label} }
                             if let Some(sub) = item.subtitle { span { "data-slot": "command-palette-subtitle", {sub} } }
-                            if let Some(shortcut) = item.shortcut { kbd { "data-slot": "command-palette-shortcut", {shortcut} } }
+                            if let Some(shortcut) = item.shortcut {
+                                kbd { "data-slot": "command-palette-shortcut", {shortcut} }
+                            } else if !item.keys.is_empty() {
+                                for (kidx, key_label) in item.keys.into_iter().enumerate() {
+                                    kbd { key: "{kidx}", "data-slot": "command-palette-shortcut", {key_label} }
+                                }
+                            }
                         }
                     }
                 }

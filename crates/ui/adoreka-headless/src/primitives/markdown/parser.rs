@@ -1,5 +1,7 @@
 //! Pure-Rust Markdown block, inline span, URL sanitization, and TOC parsing.
 
+use std::collections::HashMap;
+
 /// Callout admonition severity.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MarkdownCalloutKind {
@@ -126,6 +128,7 @@ pub fn is_safe_markdown_url(url: &str) -> bool {
 /// Parses Markdown source into structured [`MarkdownBlock`] entries.
 pub fn parse_markdown_blocks(input: &str) -> Vec<MarkdownBlock> {
     let mut blocks = Vec::new();
+    let mut slug_counts: HashMap<String, usize> = HashMap::new();
     let mut in_code = false;
     let mut code_lang: Option<String> = None;
     let mut code_buf = String::new();
@@ -147,21 +150,8 @@ pub fn parse_markdown_blocks(input: &str) -> Vec<MarkdownBlock> {
         } else if in_code {
             code_buf.push_str(line);
             code_buf.push('\n');
-        } else if trimmed == "---" || trimmed == "***" {
-            blocks.push(MarkdownBlock::Rule);
-        } else if let Some((lvl, text)) = parse_heading(trimmed) {
-            blocks.push(MarkdownBlock::Heading {
-                level: lvl,
-                id: slugify_heading(text),
-                text: text.to_string(),
-            });
-        } else if let Some(rest) = trimmed.strip_prefix("> ") {
-            blocks.push(parse_quote_or_callout(rest));
-        } else if let Some(rest) = trimmed.strip_prefix("- ").or_else(|| trimmed.strip_prefix("* "))
-        {
-            blocks.push(MarkdownBlock::ListItem(rest.to_string()));
-        } else if !trimmed.is_empty() {
-            blocks.push(MarkdownBlock::Paragraph(trimmed.to_string()));
+        } else if let Some(block) = parse_non_code_line(trimmed, &mut slug_counts) {
+            blocks.push(block);
         }
     }
     if in_code && !code_buf.is_empty() {
@@ -171,6 +161,48 @@ pub fn parse_markdown_blocks(input: &str) -> Vec<MarkdownBlock> {
         });
     }
     blocks
+}
+
+fn parse_non_code_line(
+    trimmed: &str,
+    slug_counts: &mut HashMap<String, usize>,
+) -> Option<MarkdownBlock> {
+    if trimmed == "---" || trimmed == "***" {
+        Some(MarkdownBlock::Rule)
+    } else if let Some((lvl, text)) = parse_heading(trimmed) {
+        Some(MarkdownBlock::Heading {
+            level: lvl,
+            id: unique_heading_slug(text, slug_counts),
+            text: text.to_string(),
+        })
+    } else if let Some(rest) = trimmed.strip_prefix("> ") {
+        Some(parse_quote_or_callout(rest))
+    } else if let Some(rest) = trimmed.strip_prefix("- ").or_else(|| trimmed.strip_prefix("* ")) {
+        Some(MarkdownBlock::ListItem(rest.to_string()))
+    } else if !trimmed.is_empty() {
+        Some(MarkdownBlock::Paragraph(trimmed.to_string()))
+    } else {
+        None
+    }
+}
+
+fn unique_heading_slug(text: &str, counts: &mut HashMap<String, usize>) -> String {
+    let base = slugify_heading(text);
+    let count = counts.entry(base.clone()).or_insert(0);
+    *count += 1;
+    if *count == 1 {
+        return base;
+    }
+    let mut suffix = *count;
+    loop {
+        let candidate =
+            if base.is_empty() { format!("heading-{suffix}") } else { format!("{base}-{suffix}") };
+        if !counts.contains_key(&candidate) {
+            counts.insert(candidate.clone(), 1);
+            return candidate;
+        }
+        suffix += 1;
+    }
 }
 
 fn parse_heading(line: &str) -> Option<(u8, &str)> {

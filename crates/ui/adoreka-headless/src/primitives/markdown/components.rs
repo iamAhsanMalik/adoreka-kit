@@ -39,8 +39,16 @@ fn group_blocks(blocks: &[MarkdownBlock]) -> Vec<GroupedBlock<'_>> {
 /// Renders Markdown source safely into semantic RSX elements.
 #[component]
 pub fn Root(props: RootProps) -> Element {
-    let blocks = parse_markdown_blocks(&props.source);
-    let grouped = group_blocks(&blocks);
+    let source_prop = props.source;
+    let mut source_sig = use_signal(|| source_prop.clone());
+    use_effect(use_reactive!(|(source_prop,)| {
+        if *source_sig.peek() != source_prop {
+            source_sig.set(source_prop.clone());
+        }
+    }));
+    let blocks = use_memo(move || parse_markdown_blocks(&source_sig.read()));
+    let blocks_ref = blocks.read();
+    let grouped = group_blocks(&blocks_ref);
     rsx! {
         article {
             "data-slot": "markdown",
@@ -55,9 +63,9 @@ pub fn Root(props: RootProps) -> Element {
                             }
                         }
                     },
-                    GroupedBlock::Single(MarkdownBlock::Heading { level: 1, text, id }) => rsx! { h1 { key: "{idx}", id: "{id}", "{text}" } },
-                    GroupedBlock::Single(MarkdownBlock::Heading { level: 2, text, id }) => rsx! { h2 { key: "{idx}", id: "{id}", "{text}" } },
-                    GroupedBlock::Single(MarkdownBlock::Heading { text, id, .. }) => rsx! { h3 { key: "{idx}", id: "{id}", "{text}" } },
+                    GroupedBlock::Single(MarkdownBlock::Heading { level, text, id }) => {
+                        render_heading(idx, *level, id, text)
+                    }
                     GroupedBlock::Single(MarkdownBlock::Rule) => rsx! { hr { key: "{idx}" } },
                     GroupedBlock::Single(MarkdownBlock::ListItem(text)) => rsx! { ul { key: "{idx}", li { InlineText { text: text.clone() } } } },
                     GroupedBlock::Single(MarkdownBlock::Quote(text)) => rsx! { blockquote { key: "{idx}", InlineText { text: text.clone() } } },
@@ -83,6 +91,17 @@ pub fn Root(props: RootProps) -> Element {
                 }
             }
         }
+    }
+}
+
+fn render_heading(idx: usize, level: u8, id: &str, text: &str) -> Element {
+    match level {
+        1 => rsx! { h1 { key: "{idx}", id: "{id}", "{text}" } },
+        2 => rsx! { h2 { key: "{idx}", id: "{id}", "{text}" } },
+        3 => rsx! { h3 { key: "{idx}", id: "{id}", "{text}" } },
+        4 => rsx! { h4 { key: "{idx}", id: "{id}", "{text}" } },
+        5 => rsx! { h5 { key: "{idx}", id: "{id}", "{text}" } },
+        _ => rsx! { h6 { key: "{idx}", id: "{id}", "{text}" } },
     }
 }
 
