@@ -2,49 +2,25 @@
 
 use dioxus::prelude::keyboard_types::{Key, NamedKey};
 use dioxus::prelude::*;
-use dioxus_vdom::{AttributeValue, use_drop};
 
-fn use_sync_explicit_id(mut id_sig: Signal<String>, attrs: &[Attribute]) {
-    let custom_id = attrs.iter().rev().find_map(|a| {
-        if a.name == "id"
-            && a.namespace.is_none()
-            && let AttributeValue::Text(s) = &a.value
-            && !s.is_empty()
-        {
-            Some(s.clone())
-        } else {
-            None
-        }
-    });
-    let orig_id = use_hook(|| id_sig.peek().clone());
-    let orig_drop = orig_id.clone();
-    use_effect(use_reactive!(|(custom_id,)| {
-        let target = custom_id.as_deref().unwrap_or(orig_id.as_str());
-        if id_sig.peek().as_str() != target {
-            id_sig.set(target.to_owned());
-        }
-    }));
-    use_drop(move || {
-        if id_sig.try_peek().is_ok_and(|cur| cur.as_str() != orig_drop.as_str())
-            && let Ok(mut id) = id_sig.try_write()
-        {
-            id.clone_from(&orig_drop);
-        }
-    });
-}
-
+use crate::core::attributes::use_sync_explicit_id;
+use crate::core::dom::{self, TimeoutGuard};
 use crate::core::{
     RovingState, aria_bool, data_flag, merge_attributes, use_controlled, use_escape_layer,
-    use_floating_point, use_outside_dismiss_when, use_roving_state, use_unique_id,
+    use_floating_point, use_outside_dismiss_when, use_outside_scroll_lock, use_roving_state,
+    use_unique_id,
 };
 
 #[derive(Clone, Copy)]
 struct ContextMenuCtx {
     open: Memo<bool>,
     set_open: Callback<bool>,
+    disabled: ReadSignal<bool>,
+    roving_loop: ReadSignal<bool>,
     position: Signal<(f64, f64)>,
     popup_id: Signal<String>,
     roving: RovingState,
+    pending_focus_first: Signal<bool>,
 }
 
 /// Props for [`Root`].
@@ -55,6 +31,12 @@ pub struct RootProps {
     /// Default open state when uncontrolled.
     #[props(default = false)]
     pub default_open: bool,
+    /// Disables opening and activating menu items.
+    #[props(default)]
+    pub disabled: ReadSignal<bool>,
+    /// Wraps roving arrow-key navigation at menu boundaries when `true`.
+    #[props(default = ReadSignal::new(Signal::new(true)))]
+    pub roving_loop: ReadSignal<bool>,
     /// Callback fired when open state changes.
     #[props(default)]
     pub on_open_change: Callback<bool>,
@@ -73,8 +55,18 @@ pub fn Root(props: RootProps) -> Element {
     let root_id = use_unique_id();
     let popup_id = use_unique_id();
     let roving = use_roving_state(0);
+    let pending_focus_first = use_signal(|| false);
 
-    use_context_provider(|| ContextMenuCtx { open, set_open, position, popup_id, roving });
+    use_context_provider(|| ContextMenuCtx {
+        open,
+        set_open,
+        disabled: props.disabled,
+        roving_loop: props.roving_loop,
+        position,
+        popup_id,
+        roving,
+        pending_focus_first,
+    });
     use_outside_dismiss_when(root_id, open, move || {
         if open() {
             set_open.call(false);
@@ -93,6 +85,7 @@ pub fn Root(props: RootProps) -> Element {
             id: "{rid}",
             "data-slot": "context-menu",
             "data-state": if is_open { "open" } else { "closed" },
+            "data-disabled": aria_bool((props.disabled)()),
             ..props.attributes,
             {props.children}
         }
@@ -109,21 +102,62 @@ pub struct TriggerProps {
     pub children: Element,
 }
 
-/// Target surface opening [`Popup`] on `contextmenu` at clamped coordinates.
+/// Target surface opening [`Popup`] on `contextmenu` or 500ms touch long-press.
 #[component]
 pub fn Trigger(props: TriggerProps) -> Element {
     let mut ctx = use_context::<ContextMenuCtx>();
+    let mut long_press_timer = use_hook(|| CopyValue::new(None::<TimeoutGuard>));
     let is_open = (ctx.open)();
     rsx! {
         div {
             "data-slot": "context-menu-trigger",
             "data-state": if is_open { "open" } else { "closed" },
             oncontextmenu: move |evt: MouseEvent| {
+                if (ctx.disabled)() {
+                    return;
+                }
                 evt.prevent_default();
                 let coords = evt.client_coordinates();
                 ctx.position.set((coords.x, coords.y));
-                ctx.roving.set_focused(0);
+                ctx.pending_focus_first.set(true);
                 ctx.set_open.call(true);
+            },
+            ontouchstart: move |evt: TouchEvent| {
+                if (ctx.disabled)() {
+                    return;
+                }
+                if let Ok(mut slot) = long_press_timer.try_write() {
+                    *slot = None;
+                }
+                let coords = evt.data().touches().first().map(|t| {
+                    let c = t.client_coordinates();
+                    (c.x, c.y)
+                });
+                if let Some(guard) = dom::schedule_timeout(500, move || {
+                    if let Some((x, y)) = coords {
+                        ctx.position.set((x, y));
+                    }
+                    ctx.pending_focus_first.set(true);
+                    ctx.set_open.call(true);
+                }) && let Ok(mut slot) = long_press_timer.try_write()
+                {
+                    *slot = Some(guard);
+                }
+            },
+            ontouchend: move |_| {
+                if let Ok(mut slot) = long_press_timer.try_write() {
+                    *slot = None;
+                }
+            },
+            ontouchcancel: move |_| {
+                if let Ok(mut slot) = long_press_timer.try_write() {
+                    *slot = None;
+                }
+            },
+            ontouchmove: move |_| {
+                if let Ok(mut slot) = long_press_timer.try_write() {
+                    *slot = None;
+                }
             },
             ..props.attributes,
             {props.children}
@@ -144,8 +178,22 @@ pub struct PopupProps {
 /// Floating context menu panel positioned at the viewport-clamped pointer location.
 #[component]
 pub fn Popup(props: PopupProps) -> Element {
-    let ctx = use_context::<ContextMenuCtx>();
+    let mut ctx = use_context::<ContextMenuCtx>();
     use_sync_explicit_id(ctx.popup_id, &props.attributes);
+    use_outside_scroll_lock(ctx.popup_id, ctx.open);
+    use_effect(move || {
+        let is_open = (ctx.open)();
+        if !is_open {
+            if *ctx.pending_focus_first.peek() {
+                ctx.pending_focus_first.set(false);
+            }
+            return;
+        }
+        if *ctx.pending_focus_first.read() && ctx.roving.has_enabled_item() {
+            ctx.pending_focus_first.set(false);
+            ctx.roving.focus_first();
+        }
+    });
     let floating = use_floating_point(ctx.open, ctx.position, ctx.popup_id, 8.0);
     if !(ctx.open)() {
         return rsx! {};
@@ -167,6 +215,13 @@ pub fn Popup(props: PopupProps) -> Element {
             "data-slot": "context-menu-popup",
             "data-state": "open",
             "data-open": data_flag(true),
+            onkeydown: move |evt: KeyboardEvent| {
+                if matches!(evt.key(), Key::Named(NamedKey::Escape)) {
+                    evt.prevent_default();
+                    evt.stop_propagation();
+                    ctx.set_open.call(false);
+                }
+            },
             ..merged,
             {props.children}
         }
@@ -195,7 +250,7 @@ pub struct ItemProps {
 #[component]
 pub fn Item(props: ItemProps) -> Element {
     let ctx = use_context::<ContextMenuCtx>();
-    let is_disabled = (props.disabled)();
+    let is_disabled = (ctx.disabled)() || (props.disabled)();
     let item_id = ctx.roving.item_id(props.index);
     ctx.roving.register(props.index, item_id.clone(), is_disabled);
     let tab_index = if ctx.roving.is_tab_stop(props.index) { 0 } else { -1 };
@@ -213,7 +268,7 @@ pub fn Item(props: ItemProps) -> Element {
             onmounted: move |evt| ctx.roving.register_mounted(props.index, evt.data()),
             onfocus: move |_| ctx.roving.set_focused(props.index),
             onclick: move |_| {
-                if !(props.disabled)() {
+                if !((ctx.disabled)() || (props.disabled)()) {
                     props.on_select.call(());
                     ctx.set_open.call(false);
                 }
@@ -221,11 +276,11 @@ pub fn Item(props: ItemProps) -> Element {
             onkeydown: move |evt: KeyboardEvent| match evt.key() {
                 Key::Named(NamedKey::ArrowDown) => {
                     evt.prevent_default();
-                    ctx.roving.focus_move(props.index, 1, true);
+                    ctx.roving.focus_move(props.index, 1, (ctx.roving_loop)());
                 }
                 Key::Named(NamedKey::ArrowUp) => {
                     evt.prevent_default();
-                    ctx.roving.focus_move(props.index, -1, true);
+                    ctx.roving.focus_move(props.index, -1, (ctx.roving_loop)());
                 }
                 Key::Named(NamedKey::Home) => {
                     evt.prevent_default();

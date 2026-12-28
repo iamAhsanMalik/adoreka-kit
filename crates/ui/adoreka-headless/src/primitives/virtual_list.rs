@@ -1,8 +1,10 @@
 //! Fixed-row-height virtualized list window math and scrollable container primitive.
 
+use std::rc::Rc;
+
 use dioxus::prelude::*;
 
-use crate::core::{dom, use_unique_id};
+use crate::core::{dom, merge_attributes, use_unique_id};
 
 /// Computes `(start, end, top_spacer_px, bottom_spacer_px)` for a fixed-height virtual list.
 pub fn virtual_range(
@@ -27,6 +29,15 @@ pub fn virtual_range(
     (start, end, top_px, bottom_px)
 }
 
+/// Returns `true` when the rendered `(start, end)` row slice changed across a scroll update.
+#[must_use]
+pub const fn window_range_changed(
+    prev: (usize, usize, f64, f64),
+    next: (usize, usize, f64, f64),
+) -> bool {
+    prev.0 != next.0 || prev.1 != next.1
+}
+
 /// Props for [`Root`].
 #[derive(Props, Clone, PartialEq)]
 pub struct RootProps {
@@ -35,7 +46,7 @@ pub struct RootProps {
     /// Fixed height of each row in pixels.
     #[props(default = 40.0)]
     pub item_height: f64,
-    /// Viewport height in pixels.
+    /// Viewport height in pixels (used as initial and fallback container height).
     #[props(default = 320.0)]
     pub viewport_height: f64,
     /// Extra rows rendered above and below the visible window.
@@ -55,15 +66,48 @@ pub struct RootProps {
 #[component]
 pub fn Root(props: RootProps) -> Element {
     let list_id = use_unique_id();
-    let mut scroll_top = use_signal(|| 0.0f64);
-    let (start, end, top_px, bottom_px) = virtual_range(
-        props.total_items,
-        props.item_height,
-        props.viewport_height,
-        *scroll_top.read(),
-        props.overscan,
-    );
+    let mut scroll_top = use_hook(|| CopyValue::new(0.0f64));
+    let mut measured_height = use_signal(|| None::<f64>);
+    let mut mounted_el = use_hook(|| CopyValue::new(None::<Rc<MountedData>>));
+    let total_items = props.total_items;
+    let item_height = props.item_height;
+    let viewport_height = props.viewport_height;
+    let overscan = props.overscan;
+
+    let mut rendered_window =
+        use_signal(|| virtual_range(total_items, item_height, viewport_height, 0.0, overscan));
+
+    use_effect(use_reactive!(|(total_items, item_height, viewport_height, overscan)| {
+        let vp = measured_height.read().unwrap_or(viewport_height);
+        let top = *scroll_top.peek();
+        let next = virtual_range(total_items, item_height, vp, top, overscan);
+        if *rendered_window.peek() != next {
+            rendered_window.set(next);
+        }
+    }));
+
+    let measure_height = move |node: Option<Rc<MountedData>>| {
+        if let Some(el) = node {
+            spawn(async move {
+                if let Ok(rect) = el.get_client_rect().await {
+                    let h = rect.height();
+                    if h.is_finite() && h > 0.0 && *measured_height.peek() != Some(h) {
+                        measured_height.set(Some(h));
+                    }
+                }
+            });
+        }
+    };
+
+    let (start, end, top_px, bottom_px) = *rendered_window.read();
     let lid = list_id.read().clone();
+    let base_style = vec![Attribute::new(
+        "style",
+        format!("overflow-y: auto; height: {}px;", props.viewport_height),
+        None,
+        false,
+    )];
+    let merged_attrs = merge_attributes(vec![base_style, props.attributes]);
 
     rsx! {
         div {
@@ -72,13 +116,27 @@ pub fn Root(props: RootProps) -> Element {
             aria_label: props.aria_label,
             tabindex: "0",
             "data-slot": "virtual-list",
-            style: "overflow-y: auto; height: {props.viewport_height}px;",
+            onmounted: move |evt| {
+                let data = evt.data();
+                mounted_el.set(Some(data.clone()));
+                measure_height(Some(data));
+            },
+            onresize: move |_| {
+                let data = mounted_el.peek().clone();
+                measure_height(data);
+            },
             onscroll: move |_| {
                 if let Some(top) = dom::get_scroll_top(&list_id.peek()) {
                     scroll_top.set(top);
+                    let vp = measured_height.peek().unwrap_or(viewport_height);
+                    let next = virtual_range(total_items, item_height, vp, top, overscan);
+                    let prev = *rendered_window.peek();
+                    if window_range_changed(prev, next) {
+                        rendered_window.set(next);
+                    }
                 }
             },
-            ..props.attributes,
+            ..merged_attrs,
             div { aria_hidden: "true", style: "height: {top_px}px;" }
             for idx in start..end {
                 div {

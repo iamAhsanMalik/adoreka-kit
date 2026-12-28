@@ -3,6 +3,7 @@
 mod color;
 mod components;
 mod inputs;
+mod pointer;
 
 pub use color::HsvColor;
 pub use components::{

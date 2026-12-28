@@ -1,134 +1,13 @@
-//! Toast queue context handle and compound RSX components.
+//! Compound RSX toast notification components with semantic `<ol>` / `<li>` structure.
 
 use std::collections::HashMap;
 
 use dioxus::prelude::*;
 
-use super::types::{ToastEntry, ToastOptions, ToastPosition, ToastType, ToastUpdate, ToastVariant};
-use crate::core::dom::{self, TimeoutGuard};
+use super::context::{TimerState, Toasts};
+use super::types::{ToastEntry, ToastPosition, ToastType, ToastVariant};
+use crate::core::dom;
 use crate::core::{merge_attributes, use_global_keydown_listener, use_unique_id};
-
-/// Reactive handle for pushing, updating, and dismissing toast notifications.
-#[derive(Clone, Copy)]
-pub struct Toasts {
-    items: Signal<Vec<ToastEntry>>,
-    next_id: Signal<usize>,
-    timers: CopyValue<HashMap<usize, TimeoutGuard>>,
-}
-
-impl Toasts {
-    /// Enqueues a new toast and returns its unique identifier.
-    pub fn show(&mut self, title: String, toast_type: ToastType, options: ToastOptions) -> usize {
-        let id = *self.next_id.read();
-        self.next_id.set(id + 1);
-        let duration = options.duration;
-        let permanent = options.permanent;
-        self.items.write().push(ToastEntry {
-            id,
-            title,
-            description: options.description,
-            toast_type,
-            variant: options.variant,
-            duration,
-            permanent,
-            dismissible: options.dismissible,
-        });
-        if !permanent
-            && let Some(dur) = duration
-            && let Ok(ms) = u32::try_from(dur.as_millis())
-            && ms > 0
-        {
-            let mut items = self.items;
-            if let Ok(mut map) = self.timers.try_write() {
-                map.retain(|_, g| !g.is_fired());
-            }
-            if let Some(guard) = dom::schedule_timeout(ms, move || {
-                if let Ok(mut list) = items.try_write() {
-                    list.retain(|t| t.id != id);
-                }
-            }) && let Ok(mut map) = self.timers.try_write()
-            {
-                map.insert(id, guard);
-            }
-        }
-        id
-    }
-
-    /// Returns the reactive list signal of currently queued toast entries.
-    pub fn items(&self) -> Signal<Vec<ToastEntry>> {
-        self.items
-    }
-
-    /// Applies a partial [`ToastUpdate`] to an existing toast by `id`.
-    pub fn update(&mut self, id: usize, patch: ToastUpdate) {
-        if let Some(entry) = self.items.write().iter_mut().find(|t| t.id == id) {
-            if let Some(title) = patch.title {
-                entry.title = title;
-            }
-            if let Some(desc) = patch.description {
-                entry.description = Some(desc);
-            }
-            if let Some(kind) = patch.toast_type {
-                entry.toast_type = kind;
-            }
-            if let Some(variant) = patch.variant {
-                entry.variant = variant;
-            }
-        }
-    }
-
-    /// Removes the toast matching `id` and cancels its pending auto-dismiss timer.
-    pub fn dismiss(&mut self, id: usize) {
-        self.timers.write().remove(&id);
-        self.items.write().retain(|t| t.id != id);
-    }
-
-    /// Clears all queued toasts and cancels all pending timers.
-    pub fn dismiss_all(&mut self) {
-        self.timers.write().clear();
-        self.items.write().clear();
-    }
-
-    /// Returns the number of currently active toasts.
-    pub fn len(&self) -> usize {
-        self.items.read().len()
-    }
-
-    /// Returns `true` when zero toasts are queued.
-    pub fn is_empty(&self) -> bool {
-        self.items.read().is_empty()
-    }
-
-    /// Enqueues a success toast.
-    pub fn success(&mut self, title: String, options: ToastOptions) -> usize {
-        self.show(title, ToastType::Success, options)
-    }
-
-    /// Enqueues an error toast.
-    pub fn error(&mut self, title: String, options: ToastOptions) -> usize {
-        self.show(title, ToastType::Error, options)
-    }
-
-    /// Enqueues a warning toast.
-    pub fn warning(&mut self, title: String, options: ToastOptions) -> usize {
-        self.show(title, ToastType::Warning, options)
-    }
-
-    /// Enqueues an informational toast.
-    pub fn info(&mut self, title: String, options: ToastOptions) -> usize {
-        self.show(title, ToastType::Info, options)
-    }
-
-    /// Enqueues a loading toast.
-    pub fn loading(&mut self, title: String, options: ToastOptions) -> usize {
-        self.show(title, ToastType::Loading, options)
-    }
-}
-
-/// Returns the enclosing [`Toasts`] queue handle from context.
-pub fn use_toast() -> Toasts {
-    use_context::<Toasts>()
-}
 
 /// Props for [`Provider`].
 #[derive(Props, Clone, PartialEq)]
@@ -136,6 +15,10 @@ pub struct ProviderProps {
     /// Viewport placement position.
     #[props(default)]
     pub position: ToastPosition,
+    /// Maximum number of concurrent queued toasts (oldest non-permanent toast is evicted when
+    /// exceeded). `0` disables eviction.
+    #[props(default = 5)]
+    pub max_toasts: usize,
     /// Descendant application subtree.
     pub children: Element,
 }
@@ -145,8 +28,15 @@ pub struct ProviderProps {
 pub fn Provider(props: ProviderProps) -> Element {
     let items = use_signal(Vec::<ToastEntry>::new);
     let next_id = use_signal(|| 1usize);
-    let timers = use_hook(|| CopyValue::new(HashMap::new()));
-    use_context_provider(|| Toasts { items, next_id, timers });
+    let max_prop = props.max_toasts;
+    let mut max_toasts = use_signal(|| max_prop);
+    use_effect(use_reactive!(|(max_prop,)| {
+        if *max_toasts.peek() != max_prop {
+            max_toasts.set(max_prop);
+        }
+    }));
+    let timers = use_hook(|| CopyValue::new(HashMap::<usize, TimerState>::new()));
+    use_context_provider(|| Toasts { items, next_id, max_items: max_toasts, timers });
     rsx! {
         div {
             "data-slot": "toast-provider",
@@ -170,7 +60,7 @@ pub struct ListProps {
     pub children: Element,
 }
 
-/// Live region listing queued notifications (`role="region"`, `aria-live="polite"`).
+/// Live region listing queued notifications (`<ol role="region" aria-live="polite">`).
 #[component]
 pub fn List(props: ListProps) -> Element {
     let mut toasts = use_context::<Toasts>();
@@ -189,7 +79,7 @@ pub fn List(props: ListProps) -> Element {
         props.attributes,
     ]);
     rsx! {
-        div {
+        ol {
             role: "region",
             tabindex: "-1",
             aria_label: "{props.aria_label}",
@@ -199,6 +89,7 @@ pub fn List(props: ListProps) -> Element {
             for entry in entries {
                 Root {
                     key: "{entry.id}",
+                    toast_id: Some(entry.id),
                     toast_type: entry.toast_type,
                     variant: entry.variant,
                     Title { "{entry.title}" }
@@ -218,9 +109,12 @@ pub fn List(props: ListProps) -> Element {
     }
 }
 
-/// Props for [`Root`].
+/// Props for [`Root`] (aliased as [`Item`]).
 #[derive(Props, Clone, PartialEq)]
 pub struct RootProps {
+    /// Optional queue entry identifier enabling hover/focus auto-dismiss pause and resume.
+    #[props(default)]
+    pub toast_id: Option<usize>,
     /// Semantic notification severity.
     #[props(default)]
     pub toast_type: ToastType,
@@ -234,21 +128,48 @@ pub struct RootProps {
     pub children: Element,
 }
 
-/// Individual toast surface (`role="alert"` for errors, `role="status"` otherwise).
+/// Individual toast surface (`<li role="alert">` for errors, `<li role="status">` otherwise).
 #[component]
 pub fn Root(props: RootProps) -> Element {
+    let mut toasts = try_use_context::<Toasts>();
+    let toast_id = props.toast_id;
     let role = if props.toast_type == ToastType::Error { "alert" } else { "status" };
     rsx! {
-        div {
+        li {
             role: role,
             "data-slot": "toast",
             "data-type": props.toast_type.as_str(),
             "data-variant": props.variant.as_str(),
+            onmouseenter: move |_| {
+                if let (Some(ctx), Some(id)) = (toasts.as_mut(), toast_id) {
+                    ctx.pause(id);
+                }
+            },
+            onfocusin: move |_| {
+                if let (Some(ctx), Some(id)) = (toasts.as_mut(), toast_id) {
+                    ctx.pause(id);
+                }
+            },
+            onmouseleave: move |_| {
+                if let (Some(ctx), Some(id)) = (toasts.as_mut(), toast_id) {
+                    ctx.resume(id);
+                }
+            },
+            onfocusout: move |_| {
+                if let (Some(ctx), Some(id)) = (toasts.as_mut(), toast_id) {
+                    ctx.resume(id);
+                }
+            },
             ..props.attributes,
             {props.children}
         }
     }
 }
+
+/// Semantic alias for [`Root`] representing a single `<li>` toast item inside [`List`].
+pub use Root as Item;
+/// Props alias for [`RootProps`].
+pub use RootProps as ItemProps;
 
 /// Props for [`Title`].
 #[derive(Props, Clone, PartialEq)]

@@ -1,7 +1,8 @@
 //! Attribute merging, boolean `data-*` flags, and overlay placement enums.
 
-use dioxus::prelude::Attribute;
+use dioxus::prelude::*;
 use dioxus_vdom::AttributeValue::Text;
+use dioxus_vdom::use_drop;
 
 /// Converts a boolean state into a Base UI presence attribute (`""` when true, omitted when false).
 #[inline]
@@ -119,14 +120,33 @@ fn insert_or_merge_attr(by_namespace: &mut Vec<Attribute>, attr: Attribute) {
     }
 }
 
-/// Returns the last text value assigned to the `"id"` attribute in `attrs`, if any.
-// Shared helper used by peer Wave 1 primitives for custom ID attribute extraction.
-#[allow(dead_code)]
+/// Returns the last non-empty text value assigned to the HTML `"id"` attribute in `attrs`.
 pub(crate) fn extract_id_attr(attrs: &[Attribute]) -> Option<String> {
     attrs.iter().rev().find_map(|a| match &a.value {
-        Text(s) if a.name == "id" => Some(s.clone()),
+        Text(s) if a.name == "id" && a.namespace.is_none() && !s.is_empty() => Some(s.clone()),
         _ => None,
     })
+}
+
+/// Synchronizes `id_sig` with an explicit `"id"` attribute in `attrs` and restores the
+/// generated ID on unmount so peer ARIA references (`aria-controls`, `aria-labelledby`) stay valid.
+pub(crate) fn use_sync_explicit_id(mut id_sig: Signal<String>, attrs: &[Attribute]) {
+    let custom_id = extract_id_attr(attrs);
+    let orig_id = use_hook(|| id_sig.peek().clone());
+    let orig_drop = orig_id.clone();
+    use_effect(use_reactive!(|(custom_id,)| {
+        let target = custom_id.as_deref().unwrap_or(orig_id.as_str());
+        if id_sig.peek().as_str() != target {
+            id_sig.set(target.to_owned());
+        }
+    }));
+    use_drop(move || {
+        if id_sig.try_peek().is_ok_and(|cur| cur.as_str() != orig_drop.as_str())
+            && let Ok(mut id) = id_sig.try_write()
+        {
+            id.clone_from(&orig_drop);
+        }
+    });
 }
 
 fn join_class(a: &str, b: &str) -> String {

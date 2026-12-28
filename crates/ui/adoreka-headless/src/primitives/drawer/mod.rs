@@ -1,11 +1,21 @@
 //! Accessible slide-over drawer primitives (`role="dialog"`, focus trap, Escape dismiss).
 
-use dioxus::prelude::*;
-use dioxus_vdom::use_drop;
+mod parts;
 
+use std::rc::Rc;
+
+use dioxus::prelude::keyboard_types::{Key, NamedKey};
+use dioxus::prelude::*;
+
+use crate::core::attributes::use_sync_explicit_id;
 use crate::core::{
-    aria_bool, use_controlled, use_escape_layer, use_focus_trap, use_outside_scroll_lock,
-    use_unique_id,
+    aria_bool, dom, merge_attributes, use_controlled, use_escape_layer, use_focus_trap,
+    use_outside_scroll_lock, use_unique_id,
+};
+
+pub use parts::{
+    Close, CloseProps, Description, DescriptionProps, Footer, FooterProps, Handle, HandleProps,
+    Header, HeaderProps, Title, TitleProps,
 };
 
 /// Edge from which the drawer panel slides in.
@@ -35,15 +45,29 @@ impl DrawerSide {
 }
 
 #[derive(Clone, Copy)]
-struct DrawerCtx {
-    open: Memo<bool>,
-    set_open: Callback<bool>,
-    side: DrawerSide,
-    popup_id: Signal<String>,
-    title_id: Signal<String>,
-    desc_id: Signal<String>,
-    has_title: Signal<bool>,
-    has_desc: Signal<bool>,
+pub(super) struct DrawerCtx {
+    pub(super) open: Memo<bool>,
+    pub(super) set_open: Callback<bool>,
+    pub(super) side: Signal<DrawerSide>,
+    pub(super) is_modal: ReadSignal<bool>,
+    pub(super) trigger_id: Signal<String>,
+    pub(super) trigger_mounted: CopyValue<Option<Rc<MountedData>>>,
+    pub(super) popup_id: Signal<String>,
+    pub(super) title_id: Signal<String>,
+    pub(super) desc_id: Signal<String>,
+    pub(super) has_title: Signal<bool>,
+    pub(super) has_desc: Signal<bool>,
+}
+
+impl DrawerCtx {
+    pub(super) fn close_and_restore_focus(self) {
+        if (self.open)() {
+            self.set_open.call(false);
+        }
+        let mounted = self.trigger_mounted.try_peek().ok().and_then(|g| g.clone());
+        let tid = self.trigger_id.try_peek().ok().map(|s| s.clone()).unwrap_or_default();
+        dom::focus_mounted(mounted, &tid);
+    }
 }
 
 /// Props for [`Root`].
@@ -57,6 +81,9 @@ pub struct RootProps {
     /// Edge from which the drawer slides in.
     #[props(default)]
     pub side: DrawerSide,
+    /// Marks the drawer modal (`aria-modal="true"`, focus trap, outside scroll lock).
+    #[props(default = ReadSignal::new(Signal::new(true)))]
+    pub is_modal: ReadSignal<bool>,
     /// Callback fired when open state changes.
     #[props(default)]
     pub on_open_change: Callback<bool>,
@@ -68,6 +95,15 @@ pub struct RootProps {
 #[component]
 pub fn Root(props: RootProps) -> Element {
     let (open, set_open) = use_controlled(props.open, props.default_open, props.on_open_change);
+    let side_prop = props.side;
+    let mut side = use_signal(|| side_prop);
+    use_effect(use_reactive!(|(side_prop,)| {
+        if *side.peek() != side_prop {
+            side.set(side_prop);
+        }
+    }));
+    let trigger_id = use_unique_id();
+    let trigger_mounted = use_hook(|| CopyValue::new(None::<Rc<MountedData>>));
     let popup_id = use_unique_id();
     let title_id = use_unique_id();
     let desc_id = use_unique_id();
@@ -76,7 +112,10 @@ pub fn Root(props: RootProps) -> Element {
     use_context_provider(|| DrawerCtx {
         open,
         set_open,
-        side: props.side,
+        side,
+        is_modal: props.is_modal,
+        trigger_id,
+        trigger_mounted,
         popup_id,
         title_id,
         desc_id,
@@ -99,9 +138,13 @@ pub struct TriggerProps {
 /// Button opening the drawer.
 #[component]
 pub fn Trigger(props: TriggerProps) -> Element {
-    let ctx = use_context::<DrawerCtx>();
+    let mut ctx = use_context::<DrawerCtx>();
+    use_sync_explicit_id(ctx.trigger_id, &props.attributes);
     let is_open = (ctx.open)();
+    let tid = ctx.trigger_id.read().clone();
     let pid = ctx.popup_id.read().clone();
+    let merged =
+        merge_attributes(vec![vec![Attribute::new("id", tid, None, false)], props.attributes]);
     rsx! {
         button {
             r#type: "button",
@@ -109,8 +152,9 @@ pub fn Trigger(props: TriggerProps) -> Element {
             aria_expanded: aria_bool(is_open),
             aria_controls: "{pid}",
             "data-slot": "drawer-trigger",
+            onmounted: move |evt| ctx.trigger_mounted.set(Some(evt.data())),
             onclick: move |_| ctx.set_open.call(true),
-            ..props.attributes,
+            ..merged,
             {props.children}
         }
     }
@@ -131,17 +175,20 @@ pub fn Backdrop(props: BackdropProps) -> Element {
     if !(ctx.open)() {
         return rsx! {};
     }
+    let side_attr = ctx.side.read().as_str();
     rsx! {
         div {
             role: "presentation",
             aria_hidden: "true",
             "data-slot": "drawer-backdrop",
             "data-state": "open",
-            "data-side": ctx.side.as_str(),
-            onclick: move |_| ctx.set_open.call(false),
+            "data-side": side_attr,
+            onclick: move |_| ctx.close_and_restore_focus(),
             onkeydown: move |evt: KeyboardEvent| {
-                if matches!(evt.key(), dioxus::prelude::keyboard_types::Key::Named(dioxus::prelude::keyboard_types::NamedKey::Escape)) {
-                    ctx.set_open.call(false);
+                if matches!(evt.key(), Key::Named(NamedKey::Escape)) {
+                    evt.prevent_default();
+                    evt.stop_propagation();
+                    ctx.close_and_restore_focus();
                 }
             },
             ..props.attributes,
@@ -159,16 +206,16 @@ pub struct PopupProps {
     pub children: Element,
 }
 
-/// Modal drawer dialog surface trapping focus and listening for Escape.
+/// Drawer dialog surface trapping focus and listening for Escape when modal.
 #[component]
 pub fn Popup(props: PopupProps) -> Element {
     let ctx = use_context::<DrawerCtx>();
-    use_focus_trap(ctx.popup_id, ctx.open);
-    use_outside_scroll_lock(ctx.popup_id, ctx.open);
+    use_sync_explicit_id(ctx.popup_id, &props.attributes);
+    let modal_open = use_memo(move || (ctx.is_modal)() && (ctx.open)());
+    use_focus_trap(ctx.popup_id, modal_open);
+    use_outside_scroll_lock(ctx.popup_id, modal_open);
     use_escape_layer(ctx.open, move || {
-        if (ctx.open)() {
-            ctx.set_open.call(false);
-        }
+        ctx.close_and_restore_focus();
     });
 
     if !(ctx.open)() {
@@ -179,119 +226,28 @@ pub fn Popup(props: PopupProps) -> Element {
     let did = ctx.desc_id.read().clone();
     let labelledby = (*ctx.has_title.read()).then_some(tid);
     let describedby = (*ctx.has_desc.read()).then_some(did);
+    let side_attr = ctx.side.read().as_str();
+    let is_modal = (ctx.is_modal)();
+    let base_attrs = vec![Attribute::new("id", pid, None, false)];
+    let merged = merge_attributes(vec![base_attrs, props.attributes]);
     rsx! {
         div {
-            id: "{pid}",
             role: "dialog",
-            aria_modal: "true",
+            aria_modal: aria_bool(is_modal),
             aria_labelledby: labelledby,
             aria_describedby: describedby,
             tabindex: "-1",
             "data-slot": "drawer-popup",
             "data-state": "open",
-            "data-side": ctx.side.as_str(),
-            ..props.attributes,
-            {props.children}
-        }
-    }
-}
-
-/// Props for [`Handle`].
-#[derive(Props, Clone, PartialEq)]
-pub struct HandleProps {
-    /// Additional HTML attributes.
-    #[props(extends = GlobalAttributes)]
-    pub attributes: Vec<Attribute>,
-}
-
-/// Decorative drag-handle bar rendered inside bottom/top drawers.
-#[component]
-pub fn Handle(props: HandleProps) -> Element {
-    rsx! {
-        div {
-            aria_hidden: "true",
-            "data-slot": "drawer-handle",
-            ..props.attributes,
-        }
-    }
-}
-
-/// Props for [`Title`].
-#[derive(Props, Clone, PartialEq)]
-pub struct TitleProps {
-    /// Additional HTML attributes.
-    #[props(extends = GlobalAttributes)]
-    pub attributes: Vec<Attribute>,
-    /// Heading text.
-    pub children: Element,
-}
-
-/// Accessible drawer title wired to `aria-labelledby`.
-#[component]
-pub fn Title(props: TitleProps) -> Element {
-    let mut ctx = use_context::<DrawerCtx>();
-    use_effect(move || {
-        if !*ctx.has_title.peek() {
-            ctx.has_title.set(true);
-        }
-    });
-    use_drop(move || {
-        if *ctx.has_title.peek() {
-            ctx.has_title.set(false);
-        }
-    });
-    let tid = ctx.title_id.read().clone();
-    rsx! { h2 { id: "{tid}", "data-slot": "drawer-title", ..props.attributes, {props.children} } }
-}
-
-/// Props for [`Description`].
-#[derive(Props, Clone, PartialEq)]
-pub struct DescriptionProps {
-    /// Additional HTML attributes.
-    #[props(extends = GlobalAttributes)]
-    pub attributes: Vec<Attribute>,
-    /// Supporting description text.
-    pub children: Element,
-}
-
-/// Accessible drawer description wired to `aria-describedby`.
-#[component]
-pub fn Description(props: DescriptionProps) -> Element {
-    let mut ctx = use_context::<DrawerCtx>();
-    use_effect(move || {
-        if !*ctx.has_desc.peek() {
-            ctx.has_desc.set(true);
-        }
-    });
-    use_drop(move || {
-        if *ctx.has_desc.peek() {
-            ctx.has_desc.set(false);
-        }
-    });
-    let did = ctx.desc_id.read().clone();
-    rsx! { p { id: "{did}", "data-slot": "drawer-description", ..props.attributes, {props.children} } }
-}
-
-/// Props for [`Close`].
-#[derive(Props, Clone, PartialEq)]
-pub struct CloseProps {
-    /// Additional HTML attributes.
-    #[props(extends = GlobalAttributes)]
-    pub attributes: Vec<Attribute>,
-    /// Close button label.
-    pub children: Element,
-}
-
-/// Button closing the parent drawer.
-#[component]
-pub fn Close(props: CloseProps) -> Element {
-    let ctx = use_context::<DrawerCtx>();
-    rsx! {
-        button {
-            r#type: "button",
-            "data-slot": "drawer-close",
-            onclick: move |_| ctx.set_open.call(false),
-            ..props.attributes,
+            "data-side": side_attr,
+            onkeydown: move |evt: KeyboardEvent| {
+                if matches!(evt.key(), Key::Named(NamedKey::Escape)) {
+                    evt.prevent_default();
+                    evt.stop_propagation();
+                    ctx.close_and_restore_focus();
+                }
+            },
+            ..merged,
             {props.children}
         }
     }

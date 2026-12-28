@@ -1,23 +1,28 @@
-//! Compound RSX components for `date_picker` primitives.
+//! Compound root, input group, and separator components for `date_picker` primitives.
 
-use dioxus::prelude::keyboard_types::{Key, NamedKey};
+use std::collections::HashMap;
+
 use dioxus::prelude::*;
 
-use super::context::DatePickerCtx;
+use super::context::{DateBound, DatePickerCtx};
 use crate::core::{
     data_flag, use_controlled, use_escape_layer, use_outside_dismiss_when, use_unique_id,
 };
-use crate::primitives::calendar::CalendarDate;
+use crate::primitives::calendar::{CalendarDate, CalendarHostBridge, DateRange};
 
 /// Props for [`Root`].
 #[derive(Props, Clone, PartialEq)]
 pub struct RootProps {
     /// Controlled popover open state.
+    #[props(default)]
     pub open: ReadSignal<Option<bool>>,
     /// Initial open state when uncontrolled.
     #[props(default = false)]
     pub default_open: bool,
-    /// Initial selected date.
+    /// Controlled selected date.
+    #[props(default)]
+    pub value: ReadSignal<Option<CalendarDate>>,
+    /// Initial selected date when uncontrolled.
     #[props(default)]
     pub default_value: CalendarDate,
     /// Disables the picker.
@@ -41,13 +46,20 @@ pub struct RootProps {
 pub fn Root(props: RootProps) -> Element {
     let (open, set_open) = use_controlled(props.open, props.default_open, props.on_open_change);
     let value = use_signal(|| props.default_value);
-    let range = use_signal(|| None);
+    let end_value = use_signal(|| props.default_value);
+    let range = use_signal(|| None::<DateRange>);
+    let empty_range = use_signal(|| None::<DateRange>);
     let root_id = use_unique_id();
     let trigger_id = use_unique_id();
     let popup_id = use_unique_id();
-    use_context_provider(|| DatePickerCtx {
+    let segment_ids = use_hook(|| CopyValue::new(HashMap::new()));
+    let segment_mounted = use_hook(|| CopyValue::new(HashMap::new()));
+    let ctx = DatePickerCtx {
         value,
+        end_value,
+        controlled_value: props.value,
         range,
+        controlled_range: ReadSignal::new(empty_range),
         is_range: false,
         open,
         set_open,
@@ -56,6 +68,19 @@ pub fn Root(props: RootProps) -> Element {
         popup_id,
         on_change: props.on_value_change,
         on_range_change: Callback::default(),
+        segment_ids,
+        segment_mounted,
+    };
+    use_context_provider(|| ctx);
+    let mut bridge_ctx = ctx;
+    use_context_provider(|| CalendarHostBridge {
+        initial_date: Callback::new(move |()| Some(bridge_ctx.peek_date(DateBound::Start))),
+        initial_range: Callback::new(|()| None),
+        on_pick_date: Callback::new(move |date| {
+            bridge_ctx.update_bound(DateBound::Start, date);
+            set_open.call(false);
+        }),
+        on_pick_range: Callback::default(),
     });
     use_outside_dismiss_when(root_id, open, move || {
         if open() {
@@ -68,11 +93,13 @@ pub fn Root(props: RootProps) -> Element {
         }
     });
     let rid = root_id.read().clone();
+    let selected_iso = ctx.effective_date(DateBound::Start).format_iso();
     rsx! {
         div {
             id: "{rid}",
             "data-slot": "date-picker",
             "data-state": if open() { "open" } else { "closed" },
+            "data-value": "{selected_iso}",
             "data-disabled": data_flag((props.disabled)()),
             ..props.attributes,
             {props.children}
@@ -103,165 +130,6 @@ pub fn Input(props: InputProps) -> Element {
             "data-slot": "date-picker-input",
             ..props.attributes,
             {props.children}
-        }
-    }
-}
-
-/// Props for [`YearSegment`].
-#[derive(Props, Clone, PartialEq)]
-pub struct YearSegmentProps {
-    /// Additional HTML attributes.
-    #[props(extends = GlobalAttributes)]
-    pub attributes: Vec<Attribute>,
-}
-
-/// Year spinbutton (`role="spinbutton"`).
-#[component]
-pub fn YearSegment(props: YearSegmentProps) -> Element {
-    let mut ctx = use_context::<DatePickerCtx>();
-    let d = *ctx.value.read();
-    let is_disabled = (ctx.disabled)();
-    rsx! {
-        button {
-            r#type: "button",
-            role: "spinbutton",
-            aria_label: "Year",
-            aria_valuemin: "1",
-            aria_valuemax: "9999",
-            aria_valuenow: "{d.year}",
-            disabled: is_disabled,
-            "data-slot": "date-segment-year",
-            onkeydown: move |evt: KeyboardEvent| {
-                if (ctx.disabled)() {
-                    return;
-                }
-                let cur = *ctx.value.peek();
-                match evt.key() {
-                    Key::Named(NamedKey::ArrowUp) => {
-                        evt.prevent_default();
-                        ctx.update_date(CalendarDate::new(cur.year + 1, cur.month, cur.day));
-                    }
-                    Key::Named(NamedKey::ArrowDown) => {
-                        evt.prevent_default();
-                        ctx.update_date(CalendarDate::new((cur.year - 1).max(1), cur.month, cur.day));
-                    }
-                    _ => {}
-                }
-            },
-            ..props.attributes,
-            "{d.year:04}"
-        }
-    }
-}
-
-/// Props for [`MonthSegment`].
-#[derive(Props, Clone, PartialEq)]
-pub struct MonthSegmentProps {
-    /// Additional HTML attributes.
-    #[props(extends = GlobalAttributes)]
-    pub attributes: Vec<Attribute>,
-}
-
-/// Month spinbutton (`role="spinbutton"`).
-#[component]
-pub fn MonthSegment(props: MonthSegmentProps) -> Element {
-    let mut ctx = use_context::<DatePickerCtx>();
-    let d = *ctx.value.read();
-    let is_disabled = (ctx.disabled)();
-    rsx! {
-        button {
-            r#type: "button",
-            role: "spinbutton",
-            aria_label: "Month",
-            aria_valuemin: "1",
-            aria_valuemax: "12",
-            aria_valuenow: "{d.month}",
-            disabled: is_disabled,
-            "data-slot": "date-segment-month",
-            onkeydown: move |evt: KeyboardEvent| {
-                if (ctx.disabled)() {
-                    return;
-                }
-                let cur = *ctx.value.peek();
-                match evt.key() {
-                    Key::Named(NamedKey::ArrowUp) => {
-                        evt.prevent_default();
-                        ctx.update_date(cur.add_months(1));
-                    }
-                    Key::Named(NamedKey::ArrowDown) => {
-                        evt.prevent_default();
-                        ctx.update_date(cur.add_months(-1));
-                    }
-                    Key::Named(NamedKey::Home) => {
-                        evt.prevent_default();
-                        ctx.update_date(CalendarDate::new(cur.year, 1, cur.day));
-                    }
-                    Key::Named(NamedKey::End) => {
-                        evt.prevent_default();
-                        ctx.update_date(CalendarDate::new(cur.year, 12, cur.day));
-                    }
-                    _ => {}
-                }
-            },
-            ..props.attributes,
-            "{d.month:02}"
-        }
-    }
-}
-
-/// Props for [`DaySegment`].
-#[derive(Props, Clone, PartialEq)]
-pub struct DaySegmentProps {
-    /// Additional HTML attributes.
-    #[props(extends = GlobalAttributes)]
-    pub attributes: Vec<Attribute>,
-}
-
-/// Day spinbutton (`role="spinbutton"`).
-#[component]
-pub fn DaySegment(props: DaySegmentProps) -> Element {
-    let mut ctx = use_context::<DatePickerCtx>();
-    let d = *ctx.value.read();
-    let max_d = CalendarDate::days_in_month(d.year, d.month);
-    let is_disabled = (ctx.disabled)();
-    rsx! {
-        button {
-            r#type: "button",
-            role: "spinbutton",
-            aria_label: "Day",
-            aria_valuemin: "1",
-            aria_valuemax: "{max_d}",
-            aria_valuenow: "{d.day}",
-            disabled: is_disabled,
-            "data-slot": "date-segment-day",
-            onkeydown: move |evt: KeyboardEvent| {
-                if (ctx.disabled)() {
-                    return;
-                }
-                let cur = *ctx.value.peek();
-                let max_day = CalendarDate::days_in_month(cur.year, cur.month);
-                match evt.key() {
-                    Key::Named(NamedKey::ArrowUp) => {
-                        evt.prevent_default();
-                        ctx.update_date(cur.add_days(1));
-                    }
-                    Key::Named(NamedKey::ArrowDown) => {
-                        evt.prevent_default();
-                        ctx.update_date(cur.add_days(-1));
-                    }
-                    Key::Named(NamedKey::Home) => {
-                        evt.prevent_default();
-                        ctx.update_date(CalendarDate::new(cur.year, cur.month, 1));
-                    }
-                    Key::Named(NamedKey::End) => {
-                        evt.prevent_default();
-                        ctx.update_date(CalendarDate::new(cur.year, cur.month, max_day));
-                    }
-                    _ => {}
-                }
-            },
-            ..props.attributes,
-            "{d.day:02}"
         }
     }
 }

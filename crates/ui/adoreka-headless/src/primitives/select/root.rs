@@ -1,9 +1,12 @@
 //! Root, Multi, Trigger, Value, and Icon components for `select` primitives.
 
+use std::rc::Rc;
+
 use dioxus::prelude::keyboard_types::{Key, NamedKey};
 use dioxus::prelude::*;
 
 use super::context::{SelectBaseCtx, SelectValueCtx, fallback_label};
+use crate::core::dom::TimeoutGuard;
 use crate::core::{
     RovingState, aria_bool, data_flag, use_controlled, use_escape_layer, use_outside_dismiss_when,
     use_roving_state, use_unique_id,
@@ -17,7 +20,15 @@ pub(super) fn use_select_pending_focus(
     use_effect(move || {
         let is_open = open();
         let pending = *pending_focus.read();
-        if is_open && let Some(first) = pending {
+        if !is_open {
+            if pending.is_some() {
+                pending_focus.set(None);
+            }
+            return;
+        }
+        if let Some(first) = pending
+            && roving.has_enabled_item()
+        {
             pending_focus.set(None);
             if first {
                 roving.focus_first();
@@ -75,15 +86,22 @@ pub fn Root<T: Clone + PartialEq + 'static>(props: RootProps<T>) -> Element {
     let item_labels = use_signal(Vec::new);
     let root_id = use_unique_id();
     let trigger_id = use_unique_id();
+    let trigger_mounted = use_hook(|| CopyValue::new(None::<Rc<MountedData>>));
     let popup_id = use_unique_id();
     let roving = use_roving_state(0);
     let pending_focus = use_signal(|| None::<bool>);
     let mut typeahead = use_signal(String::new);
+    let mut typeahead_timer = use_hook(|| CopyValue::new(None::<TimeoutGuard>));
 
     use_select_pending_focus(open, roving, pending_focus);
     use_effect(move || {
-        if !open() && !typeahead.peek().is_empty() {
-            typeahead.write().clear();
+        if !open() {
+            if !typeahead.peek().is_empty() {
+                typeahead.write().clear();
+            }
+            if let Ok(mut timer) = typeahead_timer.try_write() {
+                *timer = None;
+            }
         }
     });
 
@@ -106,12 +124,14 @@ pub fn Root<T: Clone + PartialEq + 'static>(props: RootProps<T>) -> Element {
         multiple: false,
         disabled: props.disabled,
         trigger_id,
+        trigger_mounted,
         popup_id,
         roving,
         pending_focus,
         selected_labels,
         item_labels,
         typeahead,
+        typeahead_timer,
     });
     use_context_provider(|| SelectValueCtx {
         selected,
@@ -176,6 +196,11 @@ pub fn Trigger(props: TriggerProps) -> Element {
             "data-slot": "select-trigger",
             "data-state": if is_open { "open" } else { "closed" },
             "data-disabled": data_flag(is_disabled),
+            onmounted: move |evt| {
+                if let Ok(mut mounted) = ctx.trigger_mounted.try_write() {
+                    *mounted = Some(evt.data());
+                }
+            },
             onclick: move |_| {
                 if !(ctx.disabled)() {
                     ctx.set_open.call(!(ctx.open)());

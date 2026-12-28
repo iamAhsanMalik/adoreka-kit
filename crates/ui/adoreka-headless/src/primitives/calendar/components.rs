@@ -1,8 +1,10 @@
-//! Compound RSX components for `calendar` primitives (`role="grid"`, `role="gridcell"`).
+//! Compound RSX container and grid components for `calendar` primitives (`role="grid"`).
+
+use std::collections::HashMap;
 
 use dioxus::prelude::*;
 
-use super::context::CalendarCtx;
+use super::context::{CalendarCtx, CalendarHostBridge};
 use super::date::{CalendarDate, DateRange};
 use super::day::Day;
 use crate::core::{data_flag, use_unique_id};
@@ -10,12 +12,27 @@ use crate::core::{data_flag, use_unique_id};
 /// Props for [`Root`].
 #[derive(Props, Clone, PartialEq)]
 pub struct RootProps {
+    /// Controlled selected date.
+    #[props(default)]
+    pub value: ReadSignal<Option<CalendarDate>>,
     /// Initially selected date.
     #[props(default)]
     pub default_value: Option<CalendarDate>,
     /// Initially displayed month.
     #[props(default)]
     pub default_view: Option<CalendarDate>,
+    /// Earliest selectable date (inclusive).
+    #[props(default)]
+    pub min_date: Option<CalendarDate>,
+    /// Latest selectable date (inclusive).
+    #[props(default)]
+    pub max_date: Option<CalendarDate>,
+    /// Individual dates disabled from selection.
+    #[props(default)]
+    pub disabled_dates: ReadSignal<Vec<CalendarDate>>,
+    /// Optional reference date marked with `data-today`.
+    #[props(default)]
+    pub today: Option<CalendarDate>,
     /// Disables date selection and month navigation.
     #[props(default)]
     pub disabled: ReadSignal<bool>,
@@ -25,31 +42,49 @@ pub struct RootProps {
     /// Additional HTML attributes.
     #[props(extends = GlobalAttributes)]
     pub attributes: Vec<Attribute>,
-    /// Child [`Header`] and [`Grid`] elements.
+    /// Child [`super::Header`] and [`Grid`] elements.
     pub children: Element,
 }
 
 /// Single-date calendar container.
 #[component]
 pub fn Root(props: RootProps) -> Element {
-    let initial_view = props.default_view.or(props.default_value).unwrap_or_default();
+    let host_bridge = try_consume_context::<CalendarHostBridge>();
+    let initial_selected = use_hook(|| {
+        (*props.value.peek())
+            .or(props.default_value)
+            .or_else(|| host_bridge.and_then(|b| b.initial_date.call(())))
+    });
+    let initial_view = props.default_view.or(initial_selected).unwrap_or_default();
     let grid_id = use_unique_id();
     let view_date = use_signal(|| initial_view);
-    let focused_date = use_signal(|| props.default_value.unwrap_or(initial_view));
-    let selected = use_signal(|| props.default_value);
+    let focused_date = use_signal(|| initial_selected.unwrap_or(initial_view));
+    let selected = use_signal(|| initial_selected);
     let range = use_signal(|| None::<DateRange>);
+    let empty_range = use_signal(|| None::<DateRange>);
     let pending_start = use_signal(|| None::<CalendarDate>);
+    let mounted_days = use_hook(|| CopyValue::new(HashMap::new()));
+    let pending_focus = use_signal(|| None::<CalendarDate>);
     use_context_provider(|| CalendarCtx {
         grid_id,
         view_date,
         focused_date,
         selected,
+        controlled_value: props.value,
         range,
+        controlled_range: ReadSignal::new(empty_range),
         pending_start,
+        min_date: props.min_date,
+        max_date: props.max_date,
+        disabled_dates: props.disabled_dates,
+        today: props.today,
         is_range: false,
         disabled: props.disabled,
         on_select: props.on_value_change,
         on_range_change: Callback::default(),
+        host_bridge,
+        mounted_days,
+        pending_focus,
     });
     rsx! {
         div {
@@ -64,12 +99,27 @@ pub fn Root(props: RootProps) -> Element {
 /// Props for [`Range`].
 #[derive(Props, Clone, PartialEq)]
 pub struct RangeProps {
+    /// Controlled selected date range.
+    #[props(default)]
+    pub value: ReadSignal<Option<DateRange>>,
     /// Initially selected range.
     #[props(default)]
     pub default_value: Option<DateRange>,
     /// Initially displayed month.
     #[props(default)]
     pub default_view: Option<CalendarDate>,
+    /// Earliest selectable date (inclusive).
+    #[props(default)]
+    pub min_date: Option<CalendarDate>,
+    /// Latest selectable date (inclusive).
+    #[props(default)]
+    pub max_date: Option<CalendarDate>,
+    /// Individual dates disabled from selection.
+    #[props(default)]
+    pub disabled_dates: ReadSignal<Vec<CalendarDate>>,
+    /// Optional reference date marked with `data-today`.
+    #[props(default)]
+    pub today: Option<CalendarDate>,
     /// Disables selection.
     #[props(default)]
     pub disabled: ReadSignal<bool>,
@@ -79,32 +129,50 @@ pub struct RangeProps {
     /// Additional HTML attributes.
     #[props(extends = GlobalAttributes)]
     pub attributes: Vec<Attribute>,
-    /// Child [`Header`] and [`Grid`] elements.
+    /// Child [`super::Header`] and [`Grid`] elements.
     pub children: Element,
 }
 
 /// Date-range calendar container.
 #[component]
 pub fn Range(props: RangeProps) -> Element {
+    let host_bridge = try_consume_context::<CalendarHostBridge>();
+    let initial_range = use_hook(|| {
+        (*props.value.peek())
+            .or(props.default_value)
+            .or_else(|| host_bridge.and_then(|b| b.initial_range.call(())))
+    });
     let initial_view =
-        props.default_view.or_else(|| props.default_value.map(|r| r.start)).unwrap_or_default();
+        props.default_view.or_else(|| initial_range.map(|r| r.start)).unwrap_or_default();
     let grid_id = use_unique_id();
     let view_date = use_signal(|| initial_view);
-    let focused_date = use_signal(|| props.default_value.map_or(initial_view, |r| r.start));
+    let focused_date = use_signal(|| initial_range.map_or(initial_view, |r| r.start));
     let selected = use_signal(|| None::<CalendarDate>);
-    let range = use_signal(|| props.default_value);
+    let empty_value = use_signal(|| None::<CalendarDate>);
+    let range = use_signal(|| initial_range);
     let pending_start = use_signal(|| None::<CalendarDate>);
+    let mounted_days = use_hook(|| CopyValue::new(HashMap::new()));
+    let pending_focus = use_signal(|| None::<CalendarDate>);
     use_context_provider(|| CalendarCtx {
         grid_id,
         view_date,
         focused_date,
         selected,
+        controlled_value: ReadSignal::new(empty_value),
         range,
+        controlled_range: props.value,
         pending_start,
+        min_date: props.min_date,
+        max_date: props.max_date,
+        disabled_dates: props.disabled_dates,
+        today: props.today,
         is_range: true,
         disabled: props.disabled,
         on_select: Callback::default(),
         on_range_change: props.on_value_change,
+        host_bridge,
+        mounted_days,
+        pending_focus,
     });
     rsx! {
         div {
@@ -113,135 +181,6 @@ pub fn Range(props: RangeProps) -> Element {
             "data-disabled": data_flag((props.disabled)()),
             ..props.attributes,
             {props.children}
-        }
-    }
-}
-
-/// Props for [`Header`].
-#[derive(Props, Clone, PartialEq)]
-pub struct HeaderProps {
-    /// Additional HTML attributes.
-    #[props(extends = GlobalAttributes)]
-    pub attributes: Vec<Attribute>,
-    /// Header children ([`MonthTitle`], [`Navigation`]).
-    pub children: Element,
-}
-
-/// Calendar header row.
-#[component]
-pub fn Header(props: HeaderProps) -> Element {
-    rsx! { div { "data-slot": "calendar-header", ..props.attributes, {props.children} } }
-}
-
-/// Props for [`Navigation`].
-#[derive(Props, Clone, PartialEq)]
-pub struct NavigationProps {
-    /// Additional HTML attributes.
-    #[props(extends = GlobalAttributes)]
-    pub attributes: Vec<Attribute>,
-    /// Month navigation buttons.
-    pub children: Element,
-}
-
-/// Navigation button container.
-#[component]
-pub fn Navigation(props: NavigationProps) -> Element {
-    rsx! { div { "data-slot": "calendar-nav", ..props.attributes, {props.children} } }
-}
-
-/// Props for [`PreviousMonthButton`].
-#[derive(Props, Clone, PartialEq)]
-pub struct PreviousMonthButtonProps {
-    /// Accessible button label.
-    #[props(default = "Previous month".to_string())]
-    pub aria_label: String,
-    /// Additional HTML attributes.
-    #[props(extends = GlobalAttributes)]
-    pub attributes: Vec<Attribute>,
-    /// Button icon/label.
-    #[props(default)]
-    pub children: Element,
-}
-
-/// Moves the active calendar view one month backward.
-#[component]
-pub fn PreviousMonthButton(props: PreviousMonthButtonProps) -> Element {
-    let mut ctx = use_context::<CalendarCtx>();
-    let is_disabled = (ctx.disabled)();
-    rsx! {
-        button {
-            r#type: "button",
-            aria_label: "{props.aria_label}",
-            disabled: is_disabled,
-            "data-slot": "calendar-prev",
-            onclick: move |_| {
-                if !is_disabled {
-                    let cur = *ctx.view_date.read();
-                    ctx.view_date.set(cur.add_months(-1));
-                }
-            },
-            ..props.attributes,
-            {props.children}
-        }
-    }
-}
-
-/// Props for [`NextMonthButton`].
-#[derive(Props, Clone, PartialEq)]
-pub struct NextMonthButtonProps {
-    /// Accessible button label.
-    #[props(default = "Next month".to_string())]
-    pub aria_label: String,
-    /// Additional HTML attributes.
-    #[props(extends = GlobalAttributes)]
-    pub attributes: Vec<Attribute>,
-    /// Button icon/label.
-    #[props(default)]
-    pub children: Element,
-}
-
-/// Moves the active calendar view one month forward.
-#[component]
-pub fn NextMonthButton(props: NextMonthButtonProps) -> Element {
-    let mut ctx = use_context::<CalendarCtx>();
-    let is_disabled = (ctx.disabled)();
-    rsx! {
-        button {
-            r#type: "button",
-            aria_label: "{props.aria_label}",
-            disabled: is_disabled,
-            "data-slot": "calendar-next",
-            onclick: move |_| {
-                if !is_disabled {
-                    let cur = *ctx.view_date.read();
-                    ctx.view_date.set(cur.add_months(1));
-                }
-            },
-            ..props.attributes,
-            {props.children}
-        }
-    }
-}
-
-/// Props for [`MonthTitle`].
-#[derive(Props, Clone, PartialEq)]
-pub struct MonthTitleProps {
-    /// Additional HTML attributes.
-    #[props(extends = GlobalAttributes)]
-    pub attributes: Vec<Attribute>,
-}
-
-/// Live-announced month and year heading (`aria-live="polite"`).
-#[component]
-pub fn MonthTitle(props: MonthTitleProps) -> Element {
-    let ctx = use_context::<CalendarCtx>();
-    let view = *ctx.view_date.read();
-    rsx! {
-        div {
-            aria_live: "polite",
-            "data-slot": "calendar-title",
-            ..props.attributes,
-            "{view.month_name()} {view.year}"
         }
     }
 }

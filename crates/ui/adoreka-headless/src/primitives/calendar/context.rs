@@ -1,9 +1,21 @@
 //! Shared reactive context for `calendar` primitives.
 
+use std::collections::HashMap;
+use std::rc::Rc;
+
 use dioxus::prelude::*;
 
 use super::date::{CalendarDate, DateRange};
 use crate::core::dom;
+
+/// Context bridge provided by host pickers (such as `date_picker`) to receive calendar picks.
+#[derive(Clone, Copy)]
+pub(crate) struct CalendarHostBridge {
+    pub initial_date: Callback<(), Option<CalendarDate>>,
+    pub initial_range: Callback<(), Option<DateRange>>,
+    pub on_pick_date: Callback<CalendarDate>,
+    pub on_pick_range: Callback<DateRange>,
+}
 
 #[derive(Clone, Copy)]
 pub(crate) struct CalendarCtx {
@@ -11,12 +23,21 @@ pub(crate) struct CalendarCtx {
     pub view_date: Signal<CalendarDate>,
     pub focused_date: Signal<CalendarDate>,
     pub selected: Signal<Option<CalendarDate>>,
+    pub controlled_value: ReadSignal<Option<CalendarDate>>,
     pub range: Signal<Option<DateRange>>,
+    pub controlled_range: ReadSignal<Option<DateRange>>,
     pub pending_start: Signal<Option<CalendarDate>>,
+    pub min_date: Option<CalendarDate>,
+    pub max_date: Option<CalendarDate>,
+    pub disabled_dates: ReadSignal<Vec<CalendarDate>>,
+    pub today: Option<CalendarDate>,
     pub is_range: bool,
     pub disabled: ReadSignal<bool>,
     pub on_select: Callback<CalendarDate>,
     pub on_range_change: Callback<DateRange>,
+    pub host_bridge: Option<CalendarHostBridge>,
+    pub mounted_days: CopyValue<HashMap<CalendarDate, Rc<MountedData>>>,
+    pub pending_focus: Signal<Option<CalendarDate>>,
 }
 
 impl CalendarCtx {
@@ -25,8 +46,29 @@ impl CalendarCtx {
         format!("{gid}-{}", date.format_iso())
     }
 
-    pub fn select_day(&mut self, date: CalendarDate) {
+    pub fn effective_selected(&self) -> Option<CalendarDate> {
+        self.controlled_value.read().or_else(|| *self.selected.read())
+    }
+
+    pub fn effective_range(&self) -> Option<DateRange> {
+        self.controlled_range.read().or_else(|| *self.range.read())
+    }
+
+    pub fn is_date_disabled(&self, date: CalendarDate) -> bool {
         if (self.disabled)() {
+            return true;
+        }
+        if self.min_date.is_some_and(|min| date < min) {
+            return true;
+        }
+        if self.max_date.is_some_and(|max| date > max) {
+            return true;
+        }
+        self.disabled_dates.read().contains(&date)
+    }
+
+    pub fn select_day(&mut self, date: CalendarDate) {
+        if self.is_date_disabled(date) {
             return;
         }
         self.focused_date.set(date);
@@ -35,16 +77,40 @@ impl CalendarCtx {
             if let Some(start) = pending {
                 let next = DateRange::new(start, date);
                 self.pending_start.set(None);
-                self.range.set(Some(next));
+                if self.controlled_range.peek().is_none() {
+                    self.range.set(Some(next));
+                }
                 self.on_range_change.call(next);
+                if let Some(bridge) = self.host_bridge {
+                    bridge.on_pick_range.call(next);
+                }
             } else {
                 self.pending_start.set(Some(date));
-                self.range.set(Some(DateRange::new(date, date)));
+                if self.controlled_range.peek().is_none() {
+                    self.range.set(Some(DateRange::new(date, date)));
+                }
             }
         } else {
-            self.selected.set(Some(date));
+            if self.controlled_value.peek().is_none() {
+                self.selected.set(Some(date));
+            }
             self.on_select.call(date);
+            if let Some(bridge) = self.host_bridge {
+                bridge.on_pick_date.call(date);
+            }
         }
+    }
+
+    pub fn shift_view_month(&mut self, delta: i32) {
+        if (self.disabled)() {
+            return;
+        }
+        let next_view = self.view_date.peek().add_months(delta);
+        let cur_focus = *self.focused_date.peek();
+        let clamped_focus = CalendarDate::new(next_view.year, next_view.month, cur_focus.day);
+        self.view_date.set(next_view);
+        self.focused_date.set(clamped_focus);
+        self.pending_focus.set(Some(clamped_focus));
     }
 
     pub fn move_focus(&mut self, next: CalendarDate) {
@@ -52,8 +118,11 @@ impl CalendarCtx {
         let cur_view = *self.view_date.peek();
         if next.year != cur_view.year || next.month != cur_view.month {
             self.view_date.set(CalendarDate::new(next.year, next.month, 1));
+            self.pending_focus.set(Some(next));
+        } else {
+            let mounted = self.mounted_days.try_peek().ok().and_then(|m| m.get(&next).cloned());
+            dom::focus_mounted(mounted, &self.day_id(next));
         }
-        dom::focus_element_by_id(&self.day_id(next));
     }
 
     pub fn cancel_pending_range(&mut self) {
@@ -64,21 +133,21 @@ impl CalendarCtx {
 
     pub fn is_selected(&self, date: CalendarDate) -> bool {
         if self.is_range {
-            self.range.read().is_some_and(|r| r.start == date || r.end == date)
+            self.effective_range().is_some_and(|r| r.start == date || r.end == date)
         } else {
-            *self.selected.read() == Some(date)
+            self.effective_selected() == Some(date)
         }
     }
 
     pub fn in_range(&self, date: CalendarDate) -> bool {
-        self.is_range && self.range.read().is_some_and(|r| r.contains(date))
+        self.is_range && self.effective_range().is_some_and(|r| r.contains(date))
     }
 
     pub fn range_flags(&self, date: CalendarDate) -> (bool, bool, bool) {
         if !self.is_range {
             return (false, false, false);
         }
-        self.range.read().map_or((false, false, false), |r| {
+        self.effective_range().map_or((false, false, false), |r| {
             let is_start = r.start == date;
             let is_end = r.end == date;
             let between = r.contains(date) && !is_start && !is_end;

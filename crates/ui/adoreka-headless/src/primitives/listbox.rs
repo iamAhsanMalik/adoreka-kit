@@ -4,22 +4,35 @@ use dioxus::prelude::keyboard_types::{Key, NamedKey};
 use dioxus::prelude::*;
 
 use crate::core::{
-    Orientation, RovingState, aria_bool, data_flag, use_roving_state, use_unique_id,
+    Orientation, RovingState, aria_bool, data_flag, use_controlled, use_roving_state, use_unique_id,
 };
 
-#[derive(Clone, Copy)]
 struct ListboxCtx<T: Clone + PartialEq + 'static> {
-    selected: Signal<Vec<T>>,
+    selected: Memo<Vec<T>>,
+    set_selected: Callback<Vec<T>>,
     multiple: Signal<bool>,
     horizontal: Signal<bool>,
+    roving_loop: ReadSignal<bool>,
     disabled: ReadSignal<bool>,
     roving: RovingState,
-    on_change: Callback<Vec<T>>,
 }
+
+// Manual Clone/Copy avoids an unnecessary T: Clone/Copy bound from #[derive(Clone, Copy)].
+#[allow(clippy::expl_impl_clone_on_copy)]
+impl<T: Clone + PartialEq + 'static> Clone for ListboxCtx<T> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<T: Clone + PartialEq + 'static> Copy for ListboxCtx<T> {}
 
 /// Props for [`Root`].
 #[derive(Props, Clone, PartialEq)]
 pub struct RootProps<T: Clone + PartialEq + 'static> {
+    /// Controlled selected values.
+    #[props(default)]
+    pub value: ReadSignal<Option<Vec<T>>>,
     /// Initial selected values.
     #[props(default)]
     pub default_value: Vec<T>,
@@ -29,6 +42,9 @@ pub struct RootProps<T: Clone + PartialEq + 'static> {
     /// Horizontal navigation when `true`, vertical when `false`.
     #[props(default = false)]
     pub horizontal: bool,
+    /// Wraps keyboard roving focus at ends when `true`.
+    #[props(default = ReadSignal::new(Signal::new(true)))]
+    pub roving_loop: ReadSignal<bool>,
     /// Disables all options.
     #[props(default)]
     pub disabled: ReadSignal<bool>,
@@ -45,7 +61,8 @@ pub struct RootProps<T: Clone + PartialEq + 'static> {
 /// Top-level listbox container exposing `role="listbox"` and roving tabindex.
 #[component]
 pub fn Root<T: Clone + PartialEq + 'static>(props: RootProps<T>) -> Element {
-    let selected = use_signal(|| props.default_value);
+    let (selected, set_selected) =
+        use_controlled(props.value, props.default_value, props.on_value_change);
     let multiple_prop = props.multiple;
     let horizontal_prop = props.horizontal;
     let mut multiple = use_signal(|| multiple_prop);
@@ -63,11 +80,12 @@ pub fn Root<T: Clone + PartialEq + 'static>(props: RootProps<T>) -> Element {
 
     use_context_provider(|| ListboxCtx {
         selected,
+        set_selected,
         multiple,
         horizontal,
+        roving_loop: props.roving_loop,
         disabled: props.disabled,
         roving,
-        on_change: props.on_value_change,
     });
 
     let orientation =
@@ -108,7 +126,7 @@ pub struct OptionProps<T: Clone + PartialEq + 'static> {
 /// Selectable listbox option (`role="option"`, `aria-selected`, roving `tabindex`).
 #[component]
 pub fn OptionItem<T: Clone + PartialEq + 'static>(props: OptionProps<T>) -> Element {
-    let mut ctx = use_context::<ListboxCtx<T>>();
+    let ctx = use_context::<ListboxCtx<T>>();
     let is_selected = ctx.selected.read().contains(&props.value);
     let is_disabled = (ctx.disabled)() || (props.disabled)();
     let opt_id = ctx.roving.item_id(props.index);
@@ -134,7 +152,7 @@ pub fn OptionItem<T: Clone + PartialEq + 'static>(props: OptionProps<T>) -> Elem
                 if (ctx.disabled)() || (props.disabled)() {
                     return;
                 }
-                let mut next = ctx.selected.read().clone();
+                let mut next = ctx.selected.peek().clone();
                 if *ctx.multiple.peek() {
                     if let Some(pos) = next.iter().position(|v| v == &val) {
                         next.remove(pos);
@@ -144,27 +162,27 @@ pub fn OptionItem<T: Clone + PartialEq + 'static>(props: OptionProps<T>) -> Elem
                 } else {
                     next = vec![val.clone()];
                 }
-                ctx.selected.set(next.clone());
-                ctx.on_change.call(next);
+                ctx.set_selected.call(next);
             },
             onkeydown: move |evt: KeyboardEvent| {
                 let horiz = *ctx.horizontal.peek();
+                let should_loop = *ctx.roving_loop.peek();
                 match evt.key() {
                     Key::Named(NamedKey::ArrowDown) if !horiz => {
                         evt.prevent_default();
-                        ctx.roving.focus_move(props.index, 1, true);
+                        ctx.roving.focus_move(props.index, 1, should_loop);
                     }
                     Key::Named(NamedKey::ArrowUp) if !horiz => {
                         evt.prevent_default();
-                        ctx.roving.focus_move(props.index, -1, true);
+                        ctx.roving.focus_move(props.index, -1, should_loop);
                     }
                     Key::Named(NamedKey::ArrowRight) if horiz => {
                         evt.prevent_default();
-                        ctx.roving.focus_move(props.index, 1, true);
+                        ctx.roving.focus_move(props.index, 1, should_loop);
                     }
                     Key::Named(NamedKey::ArrowLeft) if horiz => {
                         evt.prevent_default();
-                        ctx.roving.focus_move(props.index, -1, true);
+                        ctx.roving.focus_move(props.index, -1, should_loop);
                     }
                     Key::Named(NamedKey::Home) => {
                         evt.prevent_default();

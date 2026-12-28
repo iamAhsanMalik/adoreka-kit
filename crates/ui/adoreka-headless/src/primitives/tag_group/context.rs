@@ -9,6 +9,8 @@ use crate::core::RovingState;
 pub struct TagGroupCtx {
     /// Unique identifier for the group label.
     pub label_id: Signal<String>,
+    /// Whether a [`super::Label`] is currently mounted inside the group.
+    pub has_label: Signal<bool>,
     /// Whether multiple tags can be selected simultaneously.
     pub multiple: bool,
     /// Disables all tags in the group.
@@ -21,7 +23,6 @@ pub struct TagGroupCtx {
     pub item_count: Signal<usize>,
 }
 
-#[derive(Clone, Copy)]
 pub(crate) struct TagSelectionCtx<T: Clone + PartialEq + 'static> {
     pub selected: Signal<Vec<T>>,
     pub multiple: bool,
@@ -29,7 +30,18 @@ pub(crate) struct TagSelectionCtx<T: Clone + PartialEq + 'static> {
     pub on_remove: Callback<T>,
 }
 
+// Manual Clone/Copy avoids an unnecessary T: Clone/Copy bound from #[derive(Clone, Copy)].
+#[allow(clippy::expl_impl_clone_on_copy)]
+impl<T: Clone + PartialEq + 'static> Clone for TagSelectionCtx<T> {
+    fn clone(&self) -> Self {
+        *self
+    }
+}
+
+impl<T: Clone + PartialEq + 'static> Copy for TagSelectionCtx<T> {}
+
 #[derive(Clone, Copy)]
-pub(crate) struct TagItemDisabledCtx {
+pub(crate) struct TagItemCtx {
     pub disabled: Memo<bool>,
+    pub remove: Callback<()>,
 }

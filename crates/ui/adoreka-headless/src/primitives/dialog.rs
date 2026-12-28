@@ -1,39 +1,14 @@
 //! Accessible modal dialog primitives with focus trap, Escape stack, and scroll lock.
 
+use std::rc::Rc;
+
+use dioxus::prelude::keyboard_types::{Key, NamedKey};
 use dioxus::prelude::*;
-use dioxus_vdom::{AttributeValue, use_drop};
+use dioxus_vdom::use_drop;
 
-fn use_sync_explicit_id(mut id_sig: Signal<String>, attrs: &[Attribute]) {
-    let custom_id = attrs.iter().rev().find_map(|a| {
-        if a.name == "id"
-            && a.namespace.is_none()
-            && let AttributeValue::Text(s) = &a.value
-            && !s.is_empty()
-        {
-            Some(s.clone())
-        } else {
-            None
-        }
-    });
-    let orig_id = use_hook(|| id_sig.peek().clone());
-    let orig_drop = orig_id.clone();
-    use_effect(use_reactive!(|(custom_id,)| {
-        let target = custom_id.as_deref().unwrap_or(orig_id.as_str());
-        if id_sig.peek().as_str() != target {
-            id_sig.set(target.to_owned());
-        }
-    }));
-    use_drop(move || {
-        if id_sig.try_peek().is_ok_and(|cur| cur.as_str() != orig_drop.as_str())
-            && let Ok(mut id) = id_sig.try_write()
-        {
-            id.clone_from(&orig_drop);
-        }
-    });
-}
-
+use crate::core::attributes::use_sync_explicit_id;
 use crate::core::{
-    aria_bool, data_flag, merge_attributes, use_controlled, use_escape_layer, use_focus_trap,
+    aria_bool, data_flag, dom, merge_attributes, use_controlled, use_escape_layer, use_focus_trap,
     use_outside_dismiss_when, use_outside_scroll_lock, use_unique_id,
 };
 
@@ -42,11 +17,24 @@ struct DialogCtx {
     open: Memo<bool>,
     set_open: Callback<bool>,
     is_modal: Signal<bool>,
+    trigger_id: Signal<String>,
+    trigger_mounted: CopyValue<Option<Rc<MountedData>>>,
     popup_id: Signal<String>,
     title_id: Signal<String>,
     desc_id: Signal<String>,
     has_title: Signal<bool>,
     has_desc: Signal<bool>,
+}
+
+impl DialogCtx {
+    fn close_and_restore_focus(self) {
+        if (self.open)() {
+            self.set_open.call(false);
+        }
+        let mounted = self.trigger_mounted.try_peek().ok().and_then(|g| g.clone());
+        let tid = self.trigger_id.try_peek().ok().map(|s| s.clone()).unwrap_or_default();
+        dom::focus_mounted(mounted, &tid);
+    }
 }
 
 /// Props for [`Root`].
@@ -71,6 +59,8 @@ pub struct RootProps {
 #[component]
 pub fn Root(props: RootProps) -> Element {
     let (open, set_open) = use_controlled(props.open, props.default_open, props.on_open_change);
+    let trigger_id = use_unique_id();
+    let trigger_mounted = use_hook(|| CopyValue::new(None::<Rc<MountedData>>));
     let popup_id = use_unique_id();
     let title_id = use_unique_id();
     let desc_id = use_unique_id();
@@ -88,6 +78,8 @@ pub fn Root(props: RootProps) -> Element {
         open,
         set_open,
         is_modal,
+        trigger_id,
+        trigger_mounted,
         popup_id,
         title_id,
         desc_id,
@@ -111,9 +103,13 @@ pub struct TriggerProps {
 /// Button opening the parent dialog.
 #[component]
 pub fn Trigger(props: TriggerProps) -> Element {
-    let ctx = use_context::<DialogCtx>();
+    let mut ctx = use_context::<DialogCtx>();
+    use_sync_explicit_id(ctx.trigger_id, &props.attributes);
     let is_open = (ctx.open)();
+    let tid = ctx.trigger_id.read().clone();
     let pid = ctx.popup_id.read().clone();
+    let merged =
+        merge_attributes(vec![vec![Attribute::new("id", tid, None, false)], props.attributes]);
 
     rsx! {
         button {
@@ -123,8 +119,9 @@ pub fn Trigger(props: TriggerProps) -> Element {
             aria_controls: "{pid}",
             "data-slot": "dialog-trigger",
             "data-state": if is_open { "open" } else { "closed" },
+            onmounted: move |evt| ctx.trigger_mounted.set(Some(evt.data())),
             onclick: move |_| ctx.set_open.call(true),
-            ..props.attributes,
+            ..merged,
             {props.children}
         }
     }
@@ -177,9 +174,7 @@ pub fn Popup(props: PopupProps) -> Element {
     use_focus_trap(ctx.popup_id, modal_open);
     use_outside_scroll_lock(ctx.popup_id, modal_open);
     use_escape_layer(ctx.open, move || {
-        if (ctx.open)() {
-            ctx.set_open.call(false);
-        }
+        ctx.close_and_restore_focus();
     });
     use_outside_dismiss_when(ctx.popup_id, ctx.open, move || {
         if (ctx.open)() {
@@ -209,6 +204,13 @@ pub fn Popup(props: PopupProps) -> Element {
             "data-slot": "dialog-popup",
             "data-state": "open",
             "data-open": data_flag(true),
+            onkeydown: move |evt: KeyboardEvent| {
+                if matches!(evt.key(), Key::Named(NamedKey::Escape)) {
+                    evt.prevent_default();
+                    evt.stop_propagation();
+                    ctx.close_and_restore_focus();
+                }
+            },
             ..merged,
             {props.children}
         }
@@ -311,7 +313,7 @@ pub fn Close(props: CloseProps) -> Element {
         button {
             r#type: "button",
             "data-slot": "dialog-close",
-            onclick: move |_| ctx.set_open.call(false),
+            onclick: move |_| ctx.close_and_restore_focus(),
             ..props.attributes,
             {props.children}
         }

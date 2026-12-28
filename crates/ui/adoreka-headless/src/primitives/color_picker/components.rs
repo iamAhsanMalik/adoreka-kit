@@ -1,10 +1,12 @@
 //! Compound RSX components for `color_picker` primitives.
 
-use dioxus::prelude::keyboard_types::{Key, NamedKey};
+use std::rc::Rc;
+
 use dioxus::prelude::*;
 
 use super::color::HsvColor;
-use crate::core::{aria_bool, data_flag, dom, use_controlled, use_unique_id};
+use super::pointer::{MAX_HUE, step_area_key, step_hue_key, with_element_rect};
+use crate::core::{aria_bool, data_flag, merge_attributes, use_controlled, use_unique_id};
 
 #[derive(Clone, Copy)]
 pub(super) struct ColorCtx {
@@ -70,25 +72,28 @@ pub struct AreaProps {
 pub fn Area(props: AreaProps) -> Element {
     let ctx = use_context::<ColorCtx>();
     let area_id = use_unique_id();
+    let mut area_mounted = use_hook(|| CopyValue::new(None::<Rc<MountedData>>));
     let mut dragging = use_signal(|| false);
     let c = (ctx.color)();
     let is_disabled = (ctx.disabled)();
     let aid = area_id.read().clone();
+    let style = format!("background-color: hsl({}, 100%, 50%);", c.h);
+    let base_attrs =
+        vec![Attribute::new("id", aid, None, false), Attribute::new("style", style, None, false)];
+    let merged = merge_attributes(vec![base_attrs, props.attributes]);
     let update_from_pointer = move |evt: PointerEvent| {
-        if let Some((left, top, width, height)) = dom::get_element_rect(&area_id.peek())
-            && width > 0.0
-            && height > 0.0
-        {
-            let p = evt.client_coordinates();
-            let cur = (ctx.color)();
-            let s = ((p.x - left) / width).clamp(0.0, 1.0);
-            let v = (1.0 - (p.y - top) / height).clamp(0.0, 1.0);
-            ctx.set_color.call(HsvColor::new(cur.h, s, v));
-        }
+        let p = evt.client_coordinates();
+        with_element_rect(area_mounted, area_id, move |left, top, width, height| {
+            if width > 0.0 && height > 0.0 {
+                let cur = (ctx.color)();
+                let s = ((p.x - left) / width).clamp(0.0, 1.0);
+                let v = (1.0 - (p.y - top) / height).clamp(0.0, 1.0);
+                ctx.set_color.call(HsvColor::new(cur.h, s, v));
+            }
+        });
     };
     rsx! {
         div {
-            id: "{aid}",
             role: "application",
             aria_roledescription: "2D Slider",
             aria_label: "Color saturation and brightness",
@@ -96,7 +101,11 @@ pub fn Area(props: AreaProps) -> Element {
             "data-slot": "color-area",
             "data-disabled": data_flag(is_disabled),
             "data-dragging": aria_bool(*dragging.read()),
-            style: "background-color: hsl({c.h}, 100%, 50%);",
+            onmounted: move |evt| {
+                if let Ok(mut slot) = area_mounted.try_write() {
+                    *slot = Some(evt.data());
+                }
+            },
             onpointerdown: move |evt: PointerEvent| {
                 if !(ctx.disabled)() {
                     dragging.set(true);
@@ -110,22 +119,18 @@ pub fn Area(props: AreaProps) -> Element {
             },
             onpointerup: move |_| dragging.set(false),
             onpointercancel: move |_| dragging.set(false),
+            onlostpointercapture: move |_| dragging.set(false),
             onkeydown: move |evt: KeyboardEvent| {
                 if (ctx.disabled)() {
                     return;
                 }
-                let cur = (ctx.color)();
-                let next = match evt.key() {
-                    Key::Named(NamedKey::ArrowRight) => HsvColor::new(cur.h, cur.s + 0.05, cur.v),
-                    Key::Named(NamedKey::ArrowLeft) => HsvColor::new(cur.h, cur.s - 0.05, cur.v),
-                    Key::Named(NamedKey::ArrowUp) => HsvColor::new(cur.h, cur.s, cur.v + 0.05),
-                    Key::Named(NamedKey::ArrowDown) => HsvColor::new(cur.h, cur.s, cur.v - 0.05),
-                    _ => return,
-                };
-                evt.prevent_default();
-                ctx.set_color.call(next);
+                if let Some(next) = step_area_key((ctx.color)(), &evt.key(), evt.modifiers().shift())
+                {
+                    evt.prevent_default();
+                    ctx.set_color.call(next);
+                }
             },
-            ..props.attributes,
+            ..merged,
             {props.children}
         }
     }
@@ -139,39 +144,48 @@ pub struct HueSliderProps {
     pub attributes: Vec<Attribute>,
 }
 
-/// Keyboard-accessible hue slider (`role="slider"`, `0..=360`).
+/// Keyboard-accessible hue slider (`role="slider"`, `0..=359`).
 #[component]
 pub fn HueSlider(props: HueSliderProps) -> Element {
     let ctx = use_context::<ColorCtx>();
     let hue_id = use_unique_id();
+    let mut hue_mounted = use_hook(|| CopyValue::new(None::<Rc<MountedData>>));
     let mut dragging = use_signal(|| false);
     let c = (ctx.color)();
     let is_disabled = (ctx.disabled)();
     let hue_round = c.h.round() as i32;
     let hid = hue_id.read().clone();
+    let merged =
+        merge_attributes(vec![vec![Attribute::new("id", hid, None, false)], props.attributes]);
     let update_hue = move |evt: PointerEvent| {
-        if let Some((left, _, width, _)) = dom::get_element_rect(&hue_id.peek())
-            && width > 0.0
-        {
-            let cur = (ctx.color)();
-            let h = ((evt.client_coordinates().x - left) / width).clamp(0.0, 1.0) * 360.0;
-            ctx.set_color.call(HsvColor::new(h, cur.s, cur.v));
-        }
+        let px = evt.client_coordinates().x;
+        with_element_rect(hue_mounted, hue_id, move |left, _, width, _| {
+            if width > 0.0 {
+                let cur = (ctx.color)();
+                let h = ((px - left) / width).clamp(0.0, 1.0) * MAX_HUE;
+                ctx.set_color.call(HsvColor::new(h, cur.s, cur.v));
+            }
+        });
     };
     rsx! {
         button {
-            id: "{hid}",
             r#type: "button",
             role: "slider",
             aria_label: "Hue",
             aria_orientation: "horizontal",
             aria_valuemin: "0",
-            aria_valuemax: "360",
+            aria_valuemax: "359",
             aria_valuenow: "{hue_round}",
             aria_valuetext: "{hue_round}°",
             disabled: is_disabled,
             "data-slot": "color-hue-slider",
             "data-disabled": data_flag(is_disabled),
+            "data-dragging": aria_bool(*dragging.read()),
+            onmounted: move |evt| {
+                if let Ok(mut slot) = hue_mounted.try_write() {
+                    *slot = Some(evt.data());
+                }
+            },
             onpointerdown: move |evt: PointerEvent| {
                 if !(ctx.disabled)() {
                     dragging.set(true);
@@ -185,22 +199,18 @@ pub fn HueSlider(props: HueSliderProps) -> Element {
             },
             onpointerup: move |_| dragging.set(false),
             onpointercancel: move |_| dragging.set(false),
+            onlostpointercapture: move |_| dragging.set(false),
             onkeydown: move |evt: KeyboardEvent| {
                 if (ctx.disabled)() {
                     return;
                 }
                 let cur = (ctx.color)();
-                let next_h = match evt.key() {
-                    Key::Named(NamedKey::ArrowRight | NamedKey::ArrowUp) => cur.h + 5.0,
-                    Key::Named(NamedKey::ArrowLeft | NamedKey::ArrowDown) => cur.h - 5.0,
-                    Key::Named(NamedKey::Home) => 0.0,
-                    Key::Named(NamedKey::End) => 360.0,
-                    _ => return,
-                };
-                evt.prevent_default();
-                ctx.set_color.call(HsvColor::new(next_h, cur.s, cur.v));
+                if let Some(next_h) = step_hue_key(cur.h, &evt.key(), evt.modifiers().shift()) {
+                    evt.prevent_default();
+                    ctx.set_color.call(HsvColor::new(next_h, cur.s, cur.v));
+                }
             },
-            ..props.attributes,
+            ..merged,
         }
     }
 }
@@ -220,12 +230,14 @@ pub fn Thumb(props: ThumbProps) -> Element {
     let c = (ctx.color)();
     let left = c.s * 100.0;
     let top = (1.0 - c.v) * 100.0;
+    let style = format!("left: {left}%; top: {top}%;");
+    let merged =
+        merge_attributes(vec![vec![Attribute::new("style", style, None, false)], props.attributes]);
     rsx! {
         span {
             aria_hidden: "true",
             "data-slot": "color-thumb",
-            style: "left: {left}%; top: {top}%;",
-            ..props.attributes,
+            ..merged,
         }
     }
 }

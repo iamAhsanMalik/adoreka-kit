@@ -2,40 +2,12 @@
 
 use dioxus::prelude::keyboard_types::{Key, NamedKey};
 use dioxus::prelude::*;
-use dioxus_vdom::{AttributeValue, use_drop};
-
-fn use_sync_explicit_id(mut id_sig: Signal<String>, attrs: &[Attribute]) {
-    let custom_id = attrs.iter().rev().find_map(|a| {
-        if a.name == "id"
-            && a.namespace.is_none()
-            && let AttributeValue::Text(s) = &a.value
-            && !s.is_empty()
-        {
-            Some(s.clone())
-        } else {
-            None
-        }
-    });
-    let orig_id = use_hook(|| id_sig.peek().clone());
-    let orig_drop = orig_id.clone();
-    use_effect(use_reactive!(|(custom_id,)| {
-        let target = custom_id.as_deref().unwrap_or(orig_id.as_str());
-        if id_sig.peek().as_str() != target {
-            id_sig.set(target.to_owned());
-        }
-    }));
-    use_drop(move || {
-        if id_sig.try_peek().is_ok_and(|cur| cur.as_str() != orig_drop.as_str())
-            && let Ok(mut id) = id_sig.try_write()
-        {
-            id.clone_from(&orig_drop);
-        }
-    });
-}
+use dioxus_vdom::use_drop;
 
 use super::context::{SelectBaseCtx, SelectItemCtx, SelectValueCtx, fallback_label};
+use super::typeahead::{handle_typeahead_char, reset_typeahead, use_sync_explicit_id};
 use crate::core::{
-    ContentAlign, ContentSide, FloatingOptions, aria_bool, data_flag, merge_attributes,
+    ContentAlign, ContentSide, FloatingOptions, aria_bool, data_flag, dom, merge_attributes,
     use_floating, use_unique_id,
 };
 
@@ -102,11 +74,22 @@ pub fn Popup(props: PopupProps) -> Element {
     rsx! {
         div {
             role: "listbox",
+            tabindex: "-1",
             aria_multiselectable: aria_bool(ctx.multiple),
             "data-slot": "select-popup",
             "data-state": "open",
             "data-side": side_attr,
             "data-align": align_attr,
+            onkeydown: move |evt: KeyboardEvent| {
+                if matches!(evt.key(), Key::Named(NamedKey::Escape)) {
+                    evt.prevent_default();
+                    evt.stop_propagation();
+                    ctx.set_open.call(false);
+                    let mounted = ctx.trigger_mounted.try_peek().ok().and_then(|g| g.clone());
+                    let tid = ctx.trigger_id.peek().clone();
+                    dom::focus_mounted(mounted, &tid);
+                }
+            },
             ..merged,
             {props.children}
         }
@@ -194,21 +177,43 @@ pub fn Item<T: Clone + PartialEq + 'static>(props: ItemProps<T>) -> Element {
     let item_label = props.text_value.clone().or_else(|| fallback_label(&props.value));
     let reg_label = item_label.clone().unwrap_or_default().to_lowercase();
     let idx = props.index;
-    use_effect(use_reactive!(|(idx, reg_label)| {
+    let mut last_reg = use_hook(|| CopyValue::new(None::<(usize, String)>));
+    use_effect(use_reactive!(|(idx, reg_label, is_disabled)| {
+        let prev = last_reg.peek().clone();
+        if let Some((old_idx, old_lbl)) = prev
+            && (old_idx != idx || old_lbl != reg_label || reg_label.is_empty())
+            && let Ok(mut list) = base.item_labels.try_write()
+        {
+            list.retain(|(i, lbl, _)| *i != old_idx || lbl != &old_lbl);
+        }
         if reg_label.is_empty() {
+            last_reg.set(None);
             return;
         }
-        let existing =
-            base.item_labels.peek().iter().find(|(i, _)| *i == idx).map(|(_, s)| s.clone());
-        if existing.as_deref() != Some(reg_label.as_str()) {
+        last_reg.set(Some((idx, reg_label.clone())));
+        let needs_update = base
+            .item_labels
+            .peek()
+            .iter()
+            .find(|(i, _, _)| *i == idx)
+            .is_none_or(|(_, s, d)| s != &reg_label || *d != is_disabled);
+        if needs_update {
             let mut list = base.item_labels.write();
-            if let Some(entry) = list.iter_mut().find(|(i, _)| *i == idx) {
+            if let Some(entry) = list.iter_mut().find(|(i, _, _)| *i == idx) {
                 entry.1.clone_from(&reg_label);
+                entry.2 = is_disabled;
             } else {
-                list.push((idx, reg_label.clone()));
+                list.push((idx, reg_label.clone(), is_disabled));
             }
         }
     }));
+    use_drop(move || {
+        if let Some((old_idx, old_lbl)) = last_reg.try_write().ok().and_then(|mut g| g.take())
+            && let Ok(mut list) = base.item_labels.try_write()
+        {
+            list.retain(|(i, lbl, _)| *i != old_idx || lbl != &old_lbl);
+        }
+    });
 
     let next_val = props.value.clone();
     let mut val_sel = use_signal(|| next_val.clone());
@@ -247,42 +252,25 @@ pub fn Item<T: Clone + PartialEq + 'static>(props: ItemProps<T>) -> Element {
             onkeydown: move |evt: KeyboardEvent| match evt.key() {
                 Key::Named(NamedKey::ArrowDown) => {
                     evt.prevent_default();
-                    base.typeahead.write().clear();
+                    reset_typeahead(base);
                     base.roving.focus_move(props.index, 1, true);
                 }
                 Key::Named(NamedKey::ArrowUp) => {
                     evt.prevent_default();
-                    base.typeahead.write().clear();
+                    reset_typeahead(base);
                     base.roving.focus_move(props.index, -1, true);
                 }
                 Key::Named(NamedKey::Home) => {
                     evt.prevent_default();
-                    base.typeahead.write().clear();
+                    reset_typeahead(base);
                     base.roving.focus_first();
                 }
                 Key::Named(NamedKey::End) => {
                     evt.prevent_default();
-                    base.typeahead.write().clear();
+                    reset_typeahead(base);
                     base.roving.focus_last();
                 }
-                Key::Character(ch) => {
-                    let ch_lower = ch.to_lowercase();
-                    let mut buf = base.typeahead.write();
-                    buf.push_str(&ch_lower);
-                    let prefix = buf.clone();
-                    drop(buf);
-                    let labels = base.item_labels.peek();
-                    if let Some((t, _)) = labels.iter().find(|(_, lbl)| lbl.starts_with(&prefix)) {
-                        base.roving.focus_index(*t);
-                    } else if let Some((t, _)) =
-                        labels.iter().find(|(_, lbl)| lbl.starts_with(&ch_lower))
-                    {
-                        *base.typeahead.write() = ch_lower;
-                        base.roving.focus_index(*t);
-                    } else {
-                        base.typeahead.write().clear();
-                    }
-                }
+                Key::Character(ch) => handle_typeahead_char(base, &ch),
                 Key::Named(_) => {}
             },
             ..props.attributes,

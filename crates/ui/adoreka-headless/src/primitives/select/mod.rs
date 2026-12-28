@@ -4,6 +4,7 @@ mod context;
 mod items;
 mod multi;
 mod root;
+mod typeahead;
 
 pub use items::{
     Group, GroupLabel, GroupLabelProps, GroupProps, Item, ItemIndicator, ItemIndicatorProps,

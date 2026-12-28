@@ -4,10 +4,12 @@ mod components;
 mod context;
 mod popover;
 mod range;
+mod segments;
 
-pub use components::{
-    DaySegment, DaySegmentProps, Input, InputProps, MonthSegment, MonthSegmentProps, Root,
-    RootProps, Separator, SeparatorProps, YearSegment, YearSegmentProps,
-};
+pub use components::{Input, InputProps, Root, RootProps, Separator, SeparatorProps};
+pub use context::DateBound;
 pub use popover::{Popover, PopoverProps, Trigger, TriggerProps};
 pub use range::{Range, RangeProps};
+pub use segments::{
+    DaySegment, DaySegmentProps, MonthSegment, MonthSegmentProps, YearSegment, YearSegmentProps,
+};

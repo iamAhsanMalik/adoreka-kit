@@ -1,6 +1,7 @@
 //! Browser `wasm32` RAII focus trap helper for [`super::dom_web`].
 
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
+use std::rc::Rc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use wasm_bindgen::JsCast;
@@ -20,7 +21,7 @@ fn is_top_trap(trap_id: usize) -> bool {
         .with(|stack| stack.try_borrow().ok().and_then(|v| v.last().copied()) == Some(trap_id))
 }
 
-use super::{EventListenerGuard, document, window};
+use super::{EventListenerGuard, document, focus_element_deferred, window};
 
 const FOCUSABLE_SELECTOR: &str =
     "a[href], input:not([type='hidden']), button, select, textarea, [tabindex]";
@@ -68,11 +69,20 @@ fn focus_first_or_container(container: &Element) {
     }
 }
 
+fn focus_first_or_container_deferred(container: &Element) {
+    let list = collect_focusable(container);
+    if let Some(first) = list.first() {
+        focus_element_deferred(first.clone());
+    } else if let Some(host) = container.dyn_ref::<HtmlElement>() {
+        focus_element_deferred(host.clone());
+    }
+}
+
 /// Pure-Rust LIFO RAII focus trap restoring focus to the prior element on drop.
 pub(crate) struct FocusTrapGuard {
     trap_id: usize,
     restore_focus: Option<HtmlElement>,
-    _guards: Vec<EventListenerGuard>,
+    guards: Vec<EventListenerGuard>,
 }
 
 impl FocusTrapGuard {
@@ -123,18 +133,21 @@ impl FocusTrapGuard {
             guards.push(g);
         }
         let c_focus = container;
+        let refocusing = Rc::new(Cell::new(false));
         if let Some(g) = EventListenerGuard::new(doc.into(), "focusin", true, None, move |evt| {
-            if !is_top_trap(trap_id) {
+            if !is_top_trap(trap_id) || refocusing.get() {
                 return;
             }
             let target = evt.target().and_then(|t| t.dyn_into::<Node>().ok());
             if !c_focus.contains(target.as_ref()) {
-                focus_first_or_container(&c_focus);
+                refocusing.set(true);
+                focus_first_or_container_deferred(&c_focus);
+                refocusing.set(false);
             }
         }) {
             guards.push(g);
         }
-        Some(Self { trap_id, restore_focus, _guards: guards })
+        Some(Self { trap_id, restore_focus, guards })
     }
 }
 
@@ -146,11 +159,13 @@ impl Drop for FocusTrapGuard {
                 list.retain(|&id| id != self.trap_id);
             }
         });
+        // Detach listeners before restoring focus so `el.focus()` cannot re-enter the trap.
+        self.guards.clear();
         if was_top
             && let Some(el) = self.restore_focus.take()
             && el.is_connected()
         {
-            let _ = el.focus();
+            focus_element_deferred(el);
         }
     }
 }

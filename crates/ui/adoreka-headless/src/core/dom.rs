@@ -58,7 +58,11 @@ pub(crate) fn focus_mounted(
     mounted: Option<std::rc::Rc<dioxus::prelude::MountedData>>,
     fallback_id: &str,
 ) {
-    if let Some(node) = mounted {
+    let has_scope =
+        dioxus_vdom::Runtime::try_current().and_then(|rt| rt.try_current_scope_id()).is_some();
+    if let Some(node) = mounted
+        && has_scope
+    {
         dioxus::prelude::spawn(async move {
             let _ = node.set_focus(true).await;
         });
