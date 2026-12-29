@@ -10,10 +10,13 @@ use super::super::format::{ValueFormatter, format_compact_number};
 use super::super::scale::Scale;
 use super::hit::{HitBucket, HitMode, SceneStats, SceneWarning, TooltipRow};
 use super::{LinearGradientDef, PlotBox, SceneOp};
+#[cfg(feature = "serde")]
+use super::{nan_f64_serde, nan_opt_f64_serde};
 use crate::data::YAxisSide;
 
 /// Complete compiled chart scene — computed once inside `use_memo`, queried in `O(log N)` on hover.
 #[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 pub struct SceneIr {
     /// Configured `width` value (width).
     pub width: f64,
@@ -32,8 +35,12 @@ pub struct SceneIr {
     /// Configured `stats` value (stats).
     pub stats: SceneStats,
     /// Optional custom value formatter inherited from `SceneConfig::y_formatter`.
+    /// Skipped during serde serialization because custom formatters may wrap closures.
+    #[cfg_attr(feature = "serde", serde(skip))]
     pub formatter: Option<ValueFormatter>,
     /// Optional custom secondary value formatter inherited from `SceneConfig::y2_formatter`.
+    /// Skipped during serde serialization because custom formatters may wrap closures.
+    #[cfg_attr(feature = "serde", serde(skip))]
     pub y2_formatter: Option<ValueFormatter>,
     /// Compiled X-axis scale used during scene generation (if applicable).
     pub x_scale: Option<Scale>,
@@ -102,6 +109,7 @@ impl SceneIr {
 
     /// Populates [`SceneStats`] in one pass + unstable sort so hover analytics are `O(log N)`.
     /// All-`NaN` buckets store `f64::NAN` in `bucket_totals` and are excluded from sums and ranking.
+    /// Guards `sum_abs` and `sum_signed` against `±1e308` overflow so totals remain finite.
     pub(crate) fn finalize_stats(mut self) -> Self {
         let source_spans = std::mem::take(&mut self.stats.source_spans);
         let n = self.hit_buckets.len();
@@ -109,18 +117,32 @@ impl SceneIr {
         let mut sorted_desc_totals = Vec::with_capacity(n);
         let mut sum_abs = 0.0_f64;
         let mut sum_signed = 0.0_f64;
+        let mut max_abs = 0.0_f64;
+        let mut overflowed = false;
         for b in &self.hit_buckets {
             match b.summary_value() {
                 Some(t) => {
                     bucket_totals.push(t);
                     sorted_desc_totals.push(t);
-                    sum_abs += t.abs();
+                    let a = t.abs();
+                    if a > max_abs {
+                        max_abs = a;
+                    }
+                    sum_abs += a;
                     sum_signed += t;
+                    if !sum_abs.is_finite() || !sum_signed.is_finite() {
+                        overflowed = true;
+                    }
                 }
                 None => {
                     bucket_totals.push(f64::NAN);
                 }
             }
+        }
+        if overflowed && max_abs > 0.0 {
+            let (s_abs, s_signed) = scaled_finite_sums(&sorted_desc_totals, max_abs);
+            sum_abs = s_abs;
+            sum_signed = s_signed;
         }
         sorted_desc_totals.sort_unstable_by(|a, b| b.total_cmp(a));
         let render_complexity = self.ops.len().max(self.hit_buckets.len());
@@ -151,20 +173,26 @@ impl SceneIr {
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 pub struct TooltipAnalytics {
     /// Configured `cur_total` value (cur total).
+    #[cfg_attr(feature = "serde", serde(with = "nan_f64_serde"))]
     pub cur_total: f64,
     /// Configured `rank` value (rank).
     pub rank: usize,
     /// Configured `count` value (count).
     pub count: usize,
     /// Configured `prev_pct` value (prev pct).
+    #[cfg_attr(feature = "serde", serde(default, with = "nan_opt_f64_serde"))]
     pub prev_pct: Option<f64>,
     /// Configured `vs_avg_pct` value (vs avg pct).
+    #[cfg_attr(feature = "serde", serde(default, with = "nan_opt_f64_serde"))]
     pub vs_avg_pct: Option<f64>,
     /// Configured `share_of_all` value (share of all).
+    #[cfg_attr(feature = "serde", serde(default, with = "nan_opt_f64_serde"))]
     pub share_of_all: Option<f64>,
     /// Configured `row_max` value (row max).
+    #[cfg_attr(feature = "serde", serde(with = "nan_f64_serde"))]
     pub row_max: f64,
     /// Configured `row_sum` value (row sum).
+    #[cfg_attr(feature = "serde", serde(with = "nan_f64_serde"))]
     pub row_sum: f64,
 }
 
@@ -194,6 +222,20 @@ pub struct PeakCallout {
     pub text: String,
     /// Configured `color` value (color).
     pub color: String,
+}
+
+#[inline]
+fn scaled_finite_sums(values: &[f64], max_abs: f64) -> (f64, f64) {
+    let mut scaled_abs = 0.0_f64;
+    let mut scaled_signed = 0.0_f64;
+    for &v in values {
+        let s = v / max_abs;
+        scaled_abs += s.abs();
+        scaled_signed += s;
+    }
+    let abs_out = (scaled_abs * max_abs).clamp(0.0, f64::MAX);
+    let signed_out = (scaled_signed * max_abs).clamp(-f64::MAX, f64::MAX);
+    (abs_out, signed_out)
 }
 
 pub(crate) fn empty_scene(w: f64, h: f64, hit_mode: HitMode) -> SceneIr {

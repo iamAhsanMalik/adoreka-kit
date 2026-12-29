@@ -9,8 +9,8 @@ use crate::data::{ChartKind, YAxisSide};
 use crate::math::donut_arc_path;
 
 use super::{
-    HitBucket, HitMode, Paint, PlotBox, SceneConfig, SceneIr, SceneOp, SceneStats, TextAlign,
-    TextKind, TooltipRow, VisibleSeries, empty_scene, format_opt, palette_color,
+    HitBucket, HitMode, Paint, PlotBox, ScaleDomain, SceneConfig, SceneIr, SceneOp, SceneStats,
+    TextAlign, TextKind, TooltipRow, VisibleSeries, empty_scene, format_opt, palette_color,
 };
 
 pub(crate) use radar::build_radar_scene;
@@ -19,6 +19,42 @@ pub(crate) use radial::build_radial_bar_scene;
 #[inline]
 pub(super) fn sanitize_non_neg(v: f64) -> f64 {
     if v.is_finite() { v.max(0.0) } else { 0.0 }
+}
+
+/// Resolves a sanitized non-negative `(lo, hi)` domain for polar charts (`Radar`/`RadialBar`),
+/// honoring configured `y_domain` bounds while preventing zero/inverted spans.
+#[inline]
+pub(super) fn resolve_polar_domain(y_domain: ScaleDomain, max_pos: f64) -> (f64, f64) {
+    let d = y_domain.sanitize();
+    let lo = d.min.map_or(0.0, sanitize_non_neg);
+    let hi_raw = d.max.map_or_else(
+        || if max_pos > lo { max_pos } else { lo + if lo > 0.0 { lo * 0.2 } else { 1.0 } },
+        sanitize_non_neg,
+    );
+    let hi = if hi_raw > lo {
+        hi_raw
+    } else {
+        let pad = if lo > 0.0 { lo * 0.2 } else { 1.0 };
+        let cand = lo + pad;
+        if cand.is_finite() && cand > lo { cand } else { f64::MAX }
+    };
+    (lo, hi)
+}
+
+/// Overflow-safe normalized ratio `(val - lo) / (hi - lo)` clamped to `[0.0, 1.0]`.
+#[inline]
+pub(super) fn polar_ratio(val: f64, lo: f64, hi: f64) -> f64 {
+    let span = hi - lo;
+    if span.is_finite() && span > 0.0 {
+        ((val - lo) / span).clamp(0.0, 1.0)
+    } else {
+        let half_span = hi * 0.5 - lo * 0.5;
+        if half_span.is_finite() && half_span > 0.0 {
+            ((val * 0.5 - lo * 0.5) / half_span).clamp(0.0, 1.0)
+        } else {
+            0.0
+        }
+    }
 }
 
 // Cohesive rendering/layout routine migrated from adoreka-charts v0.1.0.
@@ -53,9 +89,13 @@ pub(crate) fn build_pie_donut_scene(
         0.0
     };
     let mut angle = -90.0_f64;
+    let show_slice_labels = cfg.show_labels && n <= 12;
+    let label_r =
+        if cfg.kind == ChartKind::Donut { f64::midpoint(in_r, out_r) } else { out_r * 0.65 };
 
     for i in 0..n {
         let v = sanitize_non_neg(s.source.value_at(i));
+        let pct = if norm_total > 0.0 { ((v / max_v) / norm_total) * 100.0 } else { 0.0 };
         let sweep = if norm_total > 0.0 { ((v / max_v) / norm_total) * 360.0 } else { 0.0 };
         let color =
             s.source.point_color(i).map_or_else(|| palette_color(&cfg.palette, i), str::to_string);
@@ -73,6 +113,16 @@ pub(crate) fn build_pie_donut_scene(
                     stroke_width: 2.0,
                 });
             }
+            if show_slice_labels && sweep >= 12.0 {
+                let mid_rad = (angle + sweep * 0.5).to_radians();
+                ops.push(SceneOp::Text {
+                    x: cx + mid_rad.cos() * label_r,
+                    y: cy + mid_rad.sin() * label_r + 4.0,
+                    text: format!("{pct:.0}%"),
+                    align: TextAlign::Middle,
+                    kind: TextKind::Value,
+                });
+            }
         }
         hit_buckets.push(HitBucket {
             index: i,
@@ -88,11 +138,7 @@ pub(crate) fn build_pie_donut_scene(
                 name: Arc::clone(&s.name),
                 color: col_arc,
                 raw: v,
-                value: Some(format!(
-                    "{} ({:.1}%)",
-                    format_opt(cfg.y_formatter.as_ref(), v),
-                    if norm_total > 0.0 { ((v / max_v) / norm_total) * 100.0 } else { 0.0 }
-                )),
+                value: Some(format!("{} ({pct:.1}%)", format_opt(cfg.y_formatter.as_ref(), v))),
                 px: None,
                 py: None,
                 y_axis: YAxisSide::Left,

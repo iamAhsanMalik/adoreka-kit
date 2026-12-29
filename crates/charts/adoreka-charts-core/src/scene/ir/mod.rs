@@ -17,7 +17,7 @@ pub(crate) use scene::empty_scene;
 pub use scene::{PeakCallout, SceneIr, TooltipAnalytics};
 
 #[cfg(feature = "serde")]
-pub(super) mod nan_vec_serde {
+pub(in crate::scene) mod nan_vec_serde {
     use serde::ser::SerializeSeq;
     use serde::{Deserialize, Deserializer, Serializer};
 
@@ -41,8 +41,84 @@ pub(super) mod nan_vec_serde {
         D: Deserializer<'de>,
     {
         let opts = Vec::<Option<f64>>::deserialize(deserializer)?;
-        Ok(opts.into_iter().map(|v| v.unwrap_or(f64::NAN)).collect())
+        Ok(opts.into_iter().map(|v| v.filter(|x| x.is_finite()).unwrap_or(f64::NAN)).collect())
     }
+}
+
+#[cfg(feature = "serde")]
+pub(super) mod nan_f64_serde {
+    use serde::{Deserialize, Deserializer, Serializer};
+
+    // Serde's `with` contract requires `fn(&T, S)` even for `Copy` primitives like `f64`.
+    #[allow(clippy::trivially_copy_pass_by_ref)]
+    pub fn serialize<S>(value: &f64, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: Serializer,
+    {
+        if value.is_finite() {
+            serializer.serialize_some(value)
+        } else {
+            serializer.serialize_none()
+        }
+    }
+
+    pub fn deserialize<'de, D>(deserializer: D) -> Result<f64, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        Ok(Option::<f64>::deserialize(deserializer)?.filter(|x| x.is_finite()).unwrap_or(f64::NAN))
+    }
+}
+
+#[cfg(feature = "serde")]
+pub(super) mod nan_opt_f64_serde {
+    use serde::{Deserialize, Deserializer, Serializer};
+
+    // Serde's `with` contract requires `fn(&Option<T>, S)` rather than `Option<&T>`.
+    #[allow(clippy::ref_option)]
+    pub fn serialize<S>(value: &Option<f64>, serializer: S) -> Result<S::Ok, S::Error>
+    where
+        S: Serializer,
+    {
+        match value.filter(|v| v.is_finite()) {
+            Some(v) => serializer.serialize_some(&v),
+            None => serializer.serialize_none(),
+        }
+    }
+
+    pub fn deserialize<'de, D>(deserializer: D) -> Result<Option<f64>, D::Error>
+    where
+        D: Deserializer<'de>,
+    {
+        Ok(Option::<f64>::deserialize(deserializer)?.filter(|x| x.is_finite()))
+    }
+}
+
+/// Resolves CSS `var(--..., fallback)` and `currentColor` strings to concrete static colors
+/// suitable for offline standalone SVG export.
+pub(in crate::scene) fn resolve_standalone_color(input: &str) -> &str {
+    const FALLBACK: &str = "#18181b";
+    let mut cur = input.trim();
+    for _ in 0..4 {
+        if cur.eq_ignore_ascii_case("currentColor") {
+            return FALLBACK;
+        }
+        if let Some(inner) = cur.strip_prefix("var(").and_then(|s| s.strip_suffix(')')) {
+            match inner.split_once(',') {
+                Some((_, fallback)) => {
+                    let trimmed = fallback.trim();
+                    if trimmed.is_empty() {
+                        return FALLBACK;
+                    }
+                    cur = trimmed;
+                }
+                None => return FALLBACK,
+            }
+        } else {
+            return cur;
+        }
+    }
+    if cur.starts_with("var(") || cur.eq_ignore_ascii_case("currentColor") { FALLBACK } else { cur }
 }
 
 /// Type `PlotBox`.
@@ -162,6 +238,20 @@ impl Paint {
             Self::CandleDown => Cow::Borrowed("var(--dx-chart-candle-down, #f43f5e)"),
             Self::Gradient(id) => Cow::Owned(format!("url(#{id})")),
             Self::Color(c) => Cow::Borrowed(c.as_ref()),
+        }
+    }
+
+    /// Resolves this paint to a concrete SVG color string for offline standalone export,
+    /// replacing CSS custom properties and `currentColor` with static fallbacks.
+    pub fn as_standalone_svg(&self) -> Cow<'_, str> {
+        match self {
+            Self::None => Cow::Borrowed("none"),
+            Self::Grid | Self::GridStrong => Cow::Borrowed("#71717a"),
+            Self::Surface => Cow::Borrowed("#09090b"),
+            Self::CandleUp => Cow::Borrowed("#22c55e"),
+            Self::CandleDown => Cow::Borrowed("#f43f5e"),
+            Self::Gradient(id) => Cow::Owned(format!("url(#{id})")),
+            Self::Color(c) => Cow::Borrowed(resolve_standalone_color(c.as_ref())),
         }
     }
 

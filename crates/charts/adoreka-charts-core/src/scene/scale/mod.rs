@@ -3,6 +3,7 @@
 //! Re-exports [`format_compact_number`], [`ValueFormatter`], [`format_timestamp_ms`],
 //! [`parse_timestamp_ms`], and [`time_ticks`].
 
+mod log_ticks;
 mod mapping;
 #[cfg(test)]
 mod tests;
@@ -14,7 +15,8 @@ use crate::data::YAxisSide;
 
 pub use super::format::{ValueFormatter, format_compact_number};
 pub use super::time::{format_timestamp_ms, parse_timestamp_ms, time_ticks};
-pub use mapping::{Scale, log_ticks};
+pub use log_ticks::log_ticks;
+pub use mapping::Scale;
 
 /// Optional explicit domain bounds for an axis (`min` and/or `max`).
 /// Leave either bound `None` to auto-fit from the dataset.

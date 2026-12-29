@@ -3,39 +3,59 @@
 use std::fmt;
 use std::sync::Arc;
 
+/// Formats `val` with `decimals` fractional digits using round-half-away-from-zero (`f64::round`)
+/// and normalizes `-0.0` to `0.0`.
+#[inline]
+fn format_fixed_half_away(val: f64, decimals: i32) -> String {
+    let factor = 10_f64.powi(decimals);
+    let rounded = (val * factor).round() / factor;
+    let normalized = if rounded == 0.0 { 0.0 } else { rounded };
+    format!("{normalized:.*}", decimals.max(0).cast_unsigned() as usize)
+}
+
 /// Compact human-readable number formatter with `k` (starting at `|v| >= 10,000` so 4-digit years
 /// and counts remain exact), `M`, `B`, `T` suffixes, rounding-boundary promotion
-/// (`999_999 -> "1.0M"`), `-0.0` normalization, small-decimal precision
-/// (`0.001 -> "0.001"`, `0.0001 -> "0.0001"`), and scientific notation below `1e-4`.
+/// (`999_999 -> "1.0M"`), `-0.0` normalization, exact `.x5` midpoint preservation (`0.25 -> "0.25"`,
+/// `0.75 -> "0.75"`), half-away-from-zero rounding, small-decimal precision
+/// (`0.001 -> "0.001"`, `0.0001 -> "0.0001"`), and scientific notation below `1e-4` (never crushing
+/// tiny finite non-zero values to `"0"`).
 pub fn format_compact_number(val: f64) -> String {
     if !val.is_finite() {
         return "0".to_string();
     }
-    let val = if val.abs() < 1e-12 { 0.0 } else { val };
+    if val == 0.0 {
+        return "0".to_string();
+    }
     let abs = val.abs();
     if abs >= 1e15 {
         format!("{val:.2e}")
     } else if abs >= 999_950_000_000.0 {
-        format!("{:.1}T", val / 1e12)
+        format!("{}T", format_fixed_half_away(val / 1e12, 1))
     } else if abs >= 999_950_000.0 {
-        format!("{:.1}B", val / 1e9)
+        format!("{}B", format_fixed_half_away(val / 1e9, 1))
     } else if abs >= 999_950.0 {
-        format!("{:.1}M", val / 1e6)
+        format!("{}M", format_fixed_half_away(val / 1e6, 1))
     } else if abs >= 9_999.95 {
-        format!("{:.1}k", val / 1e3)
-    } else if (val - val.round()).abs() < 1e-6 {
+        format!("{}k", format_fixed_half_away(val / 1e3, 1))
+    } else if abs >= 0.5 && (val - val.round()).abs() < 1e-6 {
         let rounded = val.round() as i64;
         format!("{rounded}")
-    } else if abs > 0.0 && abs < 1e-4 {
+    } else if abs < 1e-4 {
         format!("{val:.2e}")
     } else if abs < 1e-3 {
-        let s = format!("{val:.4}");
+        let s = format_fixed_half_away(val, 4);
         if s == "-0.0000" { "0.0000".to_string() } else { s }
     } else if abs < 0.1 {
-        let s = format!("{val:.3}");
-        if s == "-0.000" { "0.000".to_string() } else { s }
+        if ((abs * 1000.0).fract() - 0.5).abs() < 1e-6 {
+            format!("{val:.4}")
+        } else {
+            let s = format_fixed_half_away(val, 3);
+            if s == "-0.000" { "0.000".to_string() } else { s }
+        }
+    } else if ((abs * 10.0).fract() - 0.5).abs() < 1e-6 {
+        format!("{val:.2}")
     } else {
-        let s = format!("{val:.1}");
+        let s = format_fixed_half_away(val, 1);
         if s == "-0.0" { "0.0".to_string() } else { s }
     }
 }
@@ -56,7 +76,7 @@ impl FormatterKind {
                 if !value.is_finite() {
                     return "0".to_string();
                 }
-                let v = if value.abs() < 1e-12 { 0.0 } else { value };
+                let v = if value == 0.0 { 0.0 } else { value };
                 let s = format!("{v:.*}", (*d).min(12) as usize);
                 if let Some(rest) = s.strip_prefix('-')
                     && rest.bytes().all(|b| b == b'0' || b == b'.')
@@ -213,7 +233,11 @@ mod tests {
     fn compact_number_handles_boundaries_small_decimals_sci_b_and_t() {
         assert_eq!(format_compact_number(0.0), "0");
         assert_eq!(format_compact_number(-0.0), "0");
-        assert_eq!(format_compact_number(-0.000_000_1), "0");
+        assert_eq!(format_compact_number(-0.000_000_1), "-1.00e-7");
+        assert_eq!(format_compact_number(1e-13), "1.00e-13");
+        assert_eq!(format_compact_number(0.25), "0.25");
+        assert_eq!(format_compact_number(0.75), "0.75");
+        assert_eq!(format_compact_number(10_250.0), "10.3k");
         assert_eq!(format_compact_number(0.00005), "5.00e-5");
         assert_eq!(format_compact_number(0.0001), "0.0001");
         assert_eq!(format_compact_number(0.001), "0.001");

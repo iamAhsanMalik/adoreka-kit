@@ -8,6 +8,13 @@ use super::config::SceneConfig;
 use super::ir::{Paint, PlotBox, SceneOp, TextAlign, TextKind};
 use super::scale::{ReferenceAxis, ReferenceBand, ReferenceLine, Scale, ScaleDomain, YScaleKind};
 
+#[inline]
+fn safe_log_upper(lo: f64, hi: f64) -> f64 {
+    let min_hi = lo * 1.01;
+    let floor = if min_hi.is_finite() && min_hi > lo { min_hi } else { f64::MAX };
+    if hi.is_finite() && hi > lo { hi.max(floor) } else { floor }
+}
+
 /// Builds a linear or logarithmic Y-axis [`Scale`] and its tick positions, sanitizing
 /// `domain` so `NaN`, `±Infinity`, or inverted bounds never poison scale math.
 pub(crate) fn build_y_scale(
@@ -31,17 +38,21 @@ pub(crate) fn build_y_scale(
     let scale = match scale_kind {
         YScaleKind::Log { base } if !is_expanded => {
             let b = if base.is_finite() && base > 1.0 { base } else { 10.0 };
-            let base_lo = if is_bar && domain.min.is_none() {
-                (raw_min / b).max(1e-6)
+            let base_lo = if raw_min > 0.0 {
+                if is_bar && domain.min.is_none() {
+                    (raw_min / b).max(f64::MIN_POSITIVE)
+                } else {
+                    raw_min
+                }
             } else {
-                raw_min.max(1e-6)
+                1.0
             };
             let (d_min, d_max) = if let (Some(lo_f), Some(hi_f)) = (domain.min, domain.max) {
-                let d_lo = lo_f.max(1e-6);
-                let d_hi = hi_f.max(d_lo * 1.01);
+                let d_lo = if lo_f > 0.0 { lo_f } else { 1e-6 };
+                let d_hi = safe_log_upper(d_lo, hi_f);
                 (d_lo, d_hi)
             } else {
-                let probe_hi = raw_max.max(base_lo * 1.01);
+                let probe_hi = safe_log_upper(base_lo, raw_max);
                 let probe = Scale::Log {
                     base: b,
                     domain_min: base_lo,
@@ -50,13 +61,14 @@ pub(crate) fn build_y_scale(
                     range_end: pad_t,
                 };
                 let t = probe.ticks(target_ticks);
-                let d_lo = domain
-                    .min
-                    .map_or_else(|| t.first().copied().unwrap_or(base_lo), |m| m.max(1e-6));
-                let d_hi = domain
-                    .max
-                    .unwrap_or_else(|| t.last().copied().unwrap_or(probe_hi))
-                    .max(d_lo * 1.01);
+                let d_lo = domain.min.map_or_else(
+                    || t.first().copied().unwrap_or(base_lo),
+                    |m| if m > 0.0 { m } else { 1e-6 },
+                );
+                let d_hi = safe_log_upper(
+                    d_lo,
+                    domain.max.unwrap_or_else(|| t.last().copied().unwrap_or(probe_hi)),
+                );
                 (d_lo, d_hi)
             };
             Scale::Log {
@@ -72,7 +84,8 @@ pub(crate) fn build_y_scale(
             let y_min = domain.min.unwrap_or_else(|| t.first().copied().unwrap_or(0.0));
             let raw_y_max = domain.max.unwrap_or_else(|| t.last().copied().unwrap_or(10.0));
             let y_max = if raw_y_max <= y_min {
-                y_min + (y_min.abs() * 1e-6).max(f64::MIN_POSITIVE * 1e6)
+                let cand = y_min + (y_min.abs() * 1e-6).max(f64::MIN_POSITIVE * 1e6);
+                if cand.is_finite() { cand } else { f64::MAX }
             } else {
                 raw_y_max
             };
@@ -319,7 +332,7 @@ pub(crate) fn emit_axis_titles(
     ops: &mut Vec<SceneOp>,
 ) {
     let items = [
-        (&cfg.x_axis_title, pad_l + plot_w * 0.5, h - 4.0, TextAlign::Middle),
+        (&cfg.x_axis_title, pad_l + plot_w * 0.5, h - 6.0, TextAlign::Middle),
         (&cfg.y_axis_title, pad_l, (pad_t - 8.0).max(11.0), TextAlign::Start),
         (&cfg.y2_axis_title, pad_l + plot_w, (pad_t - 8.0).max(11.0), TextAlign::End),
     ];

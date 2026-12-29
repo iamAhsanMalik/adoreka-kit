@@ -50,6 +50,8 @@ fn append_run_forward(d: &mut String, run: &[(f64, f64)], curve: CurveKind) {
     }
     push_xy_2(d, "M", run[0].0, run[0].1);
     if run.len() == 1 {
+        // Emit a 0.01px segment so isolated points produce visible ink under round/butt caps.
+        push_xy_2(d, " L", run[0].0 + 0.01, run[0].1);
         return;
     }
     let is_monotonic_x = run.windows(2).all(|w| w[1].0 >= w[0].0);

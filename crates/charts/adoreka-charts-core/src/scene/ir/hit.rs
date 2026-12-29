@@ -7,9 +7,9 @@ use std::sync::Arc;
 use serde::{Deserialize, Serialize};
 
 use super::super::format::format_compact_number;
-#[cfg(feature = "serde")]
-use super::nan_vec_serde;
 use super::scene::SceneIr;
+#[cfg(feature = "serde")]
+use super::{nan_f64_serde, nan_opt_f64_serde, nan_vec_serde};
 use crate::data::YAxisSide;
 
 /// Compact tooltip row sharing series `name` and `color` via `Arc<str>` (zero per-point String
@@ -22,12 +22,15 @@ pub struct TooltipRow {
     /// Configured `color` value (color).
     pub color: Arc<str>,
     /// Configured `raw` value (raw).
+    #[cfg_attr(feature = "serde", serde(with = "nan_f64_serde"))]
     pub raw: f64,
     /// Configured `value` value (value).
     pub value: Option<String>,
     /// Configured `px` value (px).
+    #[cfg_attr(feature = "serde", serde(default, with = "nan_opt_f64_serde"))]
     pub px: Option<f64>,
     /// Configured `py` value (py).
+    #[cfg_attr(feature = "serde", serde(default, with = "nan_opt_f64_serde"))]
     pub py: Option<f64>,
     /// Configured `y_axis` value (y axis).
     #[cfg_attr(feature = "serde", serde(default))]
@@ -54,19 +57,26 @@ pub struct HitBucket {
     /// Configured `label` value (label).
     pub label: String,
     /// Configured `x` value (x).
+    #[cfg_attr(feature = "serde", serde(default, with = "nan_opt_f64_serde"))]
     pub x: Option<f64>,
     /// Configured `y` value (y).
+    #[cfg_attr(feature = "serde", serde(default, with = "nan_opt_f64_serde"))]
     pub y: Option<f64>,
     /// Configured `in_r` value (in r).
+    #[cfg_attr(feature = "serde", serde(default, with = "nan_opt_f64_serde"))]
     pub in_r: Option<f64>,
     /// Configured `out_r` value (out r).
+    #[cfg_attr(feature = "serde", serde(default, with = "nan_opt_f64_serde"))]
     pub out_r: Option<f64>,
     /// Configured `start_deg` value (start deg).
+    #[cfg_attr(feature = "serde", serde(default, with = "nan_opt_f64_serde"))]
     pub start_deg: Option<f64>,
     /// Configured `end_deg` value (end deg).
+    #[cfg_attr(feature = "serde", serde(default, with = "nan_opt_f64_serde"))]
     pub end_deg: Option<f64>,
     /// Optional override for summary totals, analytics, and peak callout (e.g. `Close` for
     /// Candlestick or Left-axis sum for Dual Y-Axis charts).
+    #[cfg_attr(feature = "serde", serde(default, with = "nan_opt_f64_serde"))]
     pub primary_value: Option<f64>,
     /// Configured `rows` value (rows).
     pub rows: Vec<TooltipRow>,
@@ -82,13 +92,27 @@ impl HitBucket {
         }
         let mut sum = 0.0_f64;
         let mut has_finite = false;
+        let mut max_abs = 0.0_f64;
         for r in &self.rows {
             if r.raw.is_finite() {
                 sum += r.raw;
+                max_abs = max_abs.max(r.raw.abs());
                 has_finite = true;
             }
         }
-        if has_finite && sum.is_finite() { Some(sum) } else { None }
+        if !has_finite {
+            return None;
+        }
+        if sum.is_finite() {
+            return Some(sum);
+        }
+        if max_abs > 0.0 {
+            let scaled: f64 =
+                self.rows.iter().filter(|r| r.raw.is_finite()).map(|r| r.raw / max_abs).sum();
+            let recovered = scaled * max_abs;
+            return recovered.is_finite().then_some(recovered);
+        }
+        None
     }
 }
 
@@ -99,13 +123,16 @@ impl HitBucket {
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 pub struct SceneStats {
     /// Configured `sum_abs` value (sum abs).
+    #[cfg_attr(feature = "serde", serde(with = "nan_f64_serde"))]
     pub sum_abs: f64,
     /// Configured `sum_signed` value (sum signed).
+    #[cfg_attr(feature = "serde", serde(with = "nan_f64_serde"))]
     pub sum_signed: f64,
     /// Configured `bucket_totals` value (bucket totals).
     #[cfg_attr(feature = "serde", serde(with = "nan_vec_serde"))]
     pub bucket_totals: Vec<f64>,
     /// Configured `sorted_desc_totals` value (sorted desc totals).
+    #[cfg_attr(feature = "serde", serde(with = "nan_vec_serde"))]
     pub sorted_desc_totals: Vec<f64>,
     /// Parallel to `SceneIr::hit_buckets` when brushed, LTTB-downsampled, or OHLC-aggregated;
     /// empty when buckets are 1:1 with the input dataset.

@@ -17,7 +17,7 @@ use super::super::{
 };
 use brush::{BrushInput, BrushedOrder, apply_brush_and_lttb};
 pub(super) use ctx::CartesianCtx;
-use join::build_label_join;
+use join::{JoinedSeries, prepare_series_join};
 use scales::{YAxisInputs, compute_y_axes_and_ticks};
 
 pub(super) struct PreparedCartesian<'a> {
@@ -65,12 +65,13 @@ pub(super) fn prepare_cartesian<'a>(
     let y_domain = cfg.y_domain.sanitize();
     let y2_domain = cfg.y2_domain.sanitize();
 
-    let (joined_labels, joined_matrix, joined_stride, mut warnings) =
-        if cfg.join_by_label && visible.len() > 1 {
-            build_label_join(visible, cfg.join_duplicate_policy)
-        } else {
-            (Vec::new(), Vec::new(), 0, Vec::new())
-        };
+    let JoinedSeries {
+        labels: joined_labels,
+        matrix: joined_matrix,
+        stride: joined_stride,
+        aligned_x,
+        mut warnings,
+    } = prepare_series_join(visible, cfg);
     let raw_n = if joined_stride > 0 {
         joined_stride
     } else {
@@ -80,11 +81,8 @@ pub(super) fn prepare_cartesian<'a>(
         return None;
     }
 
-    let first_src = visible
-        .iter()
-        .find(|s| s.source.len() == raw_n)
-        .or_else(|| visible.first())
-        .map(|s| &s.source);
+    let label_series_idx = visible.iter().position(|s| s.source.len() == raw_n).unwrap_or(0);
+    let first_src = visible.get(label_series_idx).map(|s| &s.source);
     let raw_value_at = |si: usize, i: usize| -> f64 {
         if joined_stride > 0 {
             joined_matrix[si * joined_stride + i]
@@ -92,7 +90,9 @@ pub(super) fn prepare_cartesian<'a>(
             visible[si].source.value_at(i)
         }
     };
-    let numeric_x = if joined_stride == 0 {
+    let numeric_x = if let Some(ref xs) = aligned_x {
+        Some(xs.as_slice())
+    } else if joined_stride == 0 {
         first_src.and_then(|s| match s {
             SeriesSource::Numeric(nref) => nref.x(),
             _ => None,
@@ -115,6 +115,16 @@ pub(super) fn prepare_cartesian<'a>(
     if let Some(w_x) = cont_x.warning {
         warnings.push(w_x);
     }
+
+    let waterfall_sorted_steps = if is_waterfall && !visible.is_empty() {
+        let sorted_vals: Vec<f64> = match &cont_x.order {
+            Some(ord) => ord.iter().map(|&raw_i| raw_value_at(0, raw_i)).collect(),
+            None => (0..raw_n).map(|raw_i| raw_value_at(0, raw_i)).collect(),
+        };
+        compute_waterfall_steps(&sorted_vals, &cfg.waterfall_totals)
+    } else {
+        Vec::new()
+    };
 
     let BrushedOrder { order, sorted_x, base_offset, n, source_spans } = apply_brush_and_lttb(
         BrushInput {
@@ -142,15 +152,10 @@ pub(super) fn prepare_cartesian<'a>(
     };
 
     let waterfall_steps = if is_waterfall && !visible.is_empty() {
-        let full_vals: Vec<f64> = (0..raw_n).map(|raw_i| raw_value_at(0, raw_i)).collect();
-        let full_steps = compute_waterfall_steps(&full_vals, &cfg.waterfall_totals);
         (0..n)
             .map(|pos| {
-                let raw_i = match &order {
-                    Some(ord) => ord[pos],
-                    None => base_offset + pos,
-                };
-                full_steps[raw_i]
+                let sorted_pos = source_spans.get(pos).map_or(base_offset + pos, |&(lo, _)| lo);
+                waterfall_sorted_steps[sorted_pos]
             })
             .collect()
     } else {
@@ -167,9 +172,11 @@ pub(super) fn prepare_cartesian<'a>(
                 if v.is_finite() {
                     af[pos] = true;
                     if is_stacked_bar && !is_log_y && v < 0.0 {
-                        nt[pos] += v;
+                        let next = nt[pos] + v;
+                        nt[pos] = if next.is_finite() { next } else { -f64::MAX };
                     } else {
-                        pt[pos] += v.max(0.0);
+                        let next = pt[pos] + v.max(0.0);
+                        pt[pos] = if next.is_finite() { next } else { f64::MAX };
                     }
                 }
             }
@@ -187,10 +194,11 @@ pub(super) fn prepare_cartesian<'a>(
     } else {
         20.0
     };
+    let has_x_title = cfg.x_axis_title.as_deref().is_some_and(|t| !t.is_empty());
     let pad_b = if is_spark {
         4.0
     } else if cfg.show_axes {
-        if cfg.x_axis_title.is_some() { 42.0 } else { 28.0 }
+        if has_x_title { 44.0 } else { 28.0 }
     } else {
         10.0
     };
@@ -301,6 +309,7 @@ pub(super) fn prepare_cartesian<'a>(
             joined_labels,
             joined_matrix,
             joined_stride,
+            label_series_idx,
         },
         pad_l,
         plot_w,

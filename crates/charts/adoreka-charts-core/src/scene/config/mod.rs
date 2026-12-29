@@ -30,6 +30,8 @@ pub enum JoinDuplicatePolicy {
 
 /// Configuration passed into chart scene builders.
 #[derive(Debug, Clone, PartialEq)]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+#[cfg_attr(feature = "serde", serde(default))]
 #[non_exhaustive]
 pub struct SceneConfig {
     /// Chart visualization kind.
@@ -67,6 +69,8 @@ pub struct SceneConfig {
     /// Optional explicit X-axis domain bounds (`min` and/or `max`, used with `Linear` or `Time`).
     pub x_domain: ScaleDomain,
     /// Optional custom formatter for continuous X-axis ticks (`Linear` or `Time`).
+    /// Skipped during serde serialization because custom formatters may wrap closures.
+    #[cfg_attr(feature = "serde", serde(skip))]
     pub x_formatter: Option<ValueFormatter>,
     /// Optional inclusive bucket index window `(start, end)` in full sorted dataset space
     /// for interactive brush/zoom (sliced BEFORE `max_points` LTTB/OHLC downsampling).
@@ -78,12 +82,16 @@ pub struct SceneConfig {
     /// Target number of Y-axis ticks (clamped to `2..=12`; defaults to `4`).
     pub y_tick_count: usize,
     /// Optional custom formatter callback for primary (left) axis ticks, labels, tooltips, and callouts.
+    /// Skipped during serde serialization because custom formatters may wrap closures.
+    #[cfg_attr(feature = "serde", serde(skip))]
     pub y_formatter: Option<ValueFormatter>,
     /// Secondary (right) Y-axis scaling mode (`Linear` or `Log`) used when any series sets `YAxisSide::Right`.
     pub y2_scale: YScaleKind,
     /// Optional explicit secondary (right) Y-axis domain bounds (`min` and/or `max`).
     pub y2_domain: ScaleDomain,
     /// Optional custom formatter callback for secondary (right) Y-axis ticks & tooltip rows.
+    /// Skipped during serde serialization because custom formatters may wrap closures.
+    #[cfg_attr(feature = "serde", serde(skip))]
     pub y2_formatter: Option<ValueFormatter>,
     /// Optional title rendered below the X-axis.
     pub x_axis_title: Option<String>,
@@ -102,6 +110,7 @@ pub struct SceneConfig {
     /// Visual rendering style for [`ChartKind::Candlestick`] (`Candlestick` or `OhlcBar`).
     pub candle_style: CandleStyle,
     /// Optional per-candle volume values rendered in a synchronized lower volume pane.
+    #[cfg_attr(feature = "serde", serde(with = "super::ir::nan_vec_serde"))]
     pub candle_volumes: Vec<f64>,
     /// Zero-based bucket indices in [`ChartKind::Waterfall`] that render as subtotal/total bars
     /// anchored at `0.0` up to the running cumulative total.

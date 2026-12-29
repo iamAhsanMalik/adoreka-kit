@@ -37,15 +37,27 @@ fn window_mean_safe(window: &[f64]) -> Option<f64> {
     if n == 0 {
         return None;
     }
+    let base = window[0];
+    if !base.is_finite() {
+        return None;
+    }
+    let half_base = base * 0.5;
     let inv = 1.0 / (n as f64);
     let mut acc = 0.0_f64;
     for &v in window {
         if !v.is_finite() {
             return None;
         }
-        acc += v * inv;
+        acc += (v * 0.5 - half_base) * inv;
     }
-    acc.is_finite().then_some(acc)
+    let two_acc = acc * 2.0;
+    let res = if two_acc.is_finite() {
+        let direct = base + two_acc;
+        if direct.is_finite() { direct } else { (half_base + acc) * 2.0 }
+    } else {
+        (half_base + acc) * 2.0
+    };
+    res.is_finite().then_some(res)
 }
 
 /// Computes an overflow-safe population standard deviation around `mean` for a finite `window`.

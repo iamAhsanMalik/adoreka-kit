@@ -3,6 +3,9 @@
 
 #[cfg(test)]
 mod tests;
+mod ticks;
+
+pub use ticks::time_ticks;
 
 #[inline]
 const fn is_leap_year(year: i64) -> bool {
@@ -37,71 +40,10 @@ fn parse_ascii_digits(bytes: &[u8]) -> Option<u32> {
     Some(acc)
 }
 
-/// Computes clean UTC timestamp ticks in milliseconds covering `[min_ms, max_ms]`.
-/// Supports sub-second spans down to `1 ms` and multi-decade/century spans up to `100 years`.
-pub fn time_ticks(min_ms: f64, max_ms: f64, target_count: usize) -> Vec<f64> {
-    const YEAR_MS: f64 = 31_536_000_000.0;
-    const STEPS_MS: &[f64] = &[
-        1.0,
-        5.0,
-        10.0,
-        50.0,
-        100.0,
-        250.0,
-        500.0,
-        1_000.0,
-        5_000.0,
-        15_000.0,
-        60_000.0,
-        300_000.0,
-        900_000.0,
-        3_600_000.0,
-        21_600_000.0,
-        86_400_000.0,
-        604_800_000.0,
-        2_592_000_000.0,
-        YEAR_MS,
-        YEAR_MS * 2.0,
-        YEAR_MS * 5.0,
-        YEAR_MS * 10.0,
-        YEAR_MS * 25.0,
-        YEAR_MS * 50.0,
-        YEAR_MS * 100.0,
-    ];
-    if !min_ms.is_finite() || !max_ms.is_finite() {
-        return Vec::new();
-    }
-    if max_ms <= min_ms {
-        return vec![min_ms];
-    }
-    let count = target_count.max(2);
-    let ideal = (max_ms / count as f64) - (min_ms / count as f64);
-    let step = STEPS_MS.iter().copied().find(|&s| s >= ideal).unwrap_or_else(|| {
-        let years = (ideal / YEAR_MS).ceil().max(100.0);
-        years * YEAR_MS
-    });
-    let start = (min_ms / step).ceil() * step;
-    let mut out = Vec::new();
-    let mut cur = start;
-    while cur <= max_ms + 0.5 && out.len() < 64 {
-        out.push(cur);
-        let next = cur + step;
-        if !next.is_finite() || next <= cur {
-            break;
-        }
-        cur = next;
-    }
-    if out.is_empty() {
-        out.push(min_ms);
-        out.push(max_ms);
-    }
-    out
-}
-
 #[inline]
 // Internal geometry/rendering helper taking explicit coordinate and layout parameters.
 #[allow(clippy::too_many_arguments)]
-fn ymd_hms_to_unix_ms(
+pub(super) fn ymd_hms_to_unix_ms(
     year: i64,
     month: u32,
     day: u32,
@@ -162,10 +104,12 @@ pub fn parse_timestamp_ms(label: &str) -> Option<f64> {
     }
 
     if trimmed.len() >= 10 && bytes[4] == b'-' && bytes[7] == b'-' {
+    } else if bytes == b"0" {
+        return Some(0.0);
     } else if let Ok(num) = trimmed.parse::<f64>()
         && num.is_finite()
-        && num.abs() >= 1e11
         && num.abs() <= 8.64e15
+        && (num.abs() >= 1e10 || (num < 0.0 && num.abs() >= 1e6))
     {
         return Some(num);
     } else {
@@ -285,24 +229,11 @@ pub fn format_timestamp_ms(ms: f64, span_ms: f64) -> String {
         ms_part += 1000;
         total_secs = total_secs.saturating_sub(1);
     }
-    let days = total_secs.div_euclid(86_400);
     let sod = total_secs.rem_euclid(86_400);
     let hour = sod / 3_600;
     let min = (sod % 3_600) / 60;
     let sec = sod % 60;
-
-    let z = days + 719_468;
-    let era = z.div_euclid(146_097);
-    let doe = z - era * 146_097;
-    let yoe = (doe - doe / 1460 + doe / 36_524 - doe / 146_096) / 365;
-    let mut y = yoe + era * 400;
-    let doy = doe - (365 * yoe + yoe / 4 - yoe / 100);
-    let mp = (5 * doy + 2) / 153;
-    let d = doy - (153 * mp + 2) / 5 + 1;
-    let m = if mp < 10 { mp + 3 } else { mp - 9 };
-    if m <= 2 {
-        y += 1;
-    }
+    let (y, m, d) = ticks::unix_ms_to_ymd(ms);
     let mon = MONTHS[(m as usize).saturating_sub(1).min(11)];
 
     if span_ms < 5_000.0 {

@@ -106,9 +106,22 @@ pub(crate) fn build_horizontal_bar_scene(
 
     let (x_scale, ticks) = if let YScaleKind::Log { base } = cfg.y_scale {
         let b = if base.is_finite() && base > 1.0 { base } else { 10.0 };
-        let safe_pos_min = if pos_min.is_finite() { pos_min } else { 1.0 };
-        let base_lo = y_domain.min.map_or_else(|| (safe_pos_min / b).max(1e-6), |m| m.max(1e-6));
-        let base_hi = y_domain.max.unwrap_or_else(|| data_max.max(base_lo * b)).max(base_lo * 1.01);
+        let safe_pos_min = if pos_min.is_finite() && pos_min > 0.0 { pos_min } else { 1.0 };
+        let base_lo = y_domain.min.map_or_else(
+            || (safe_pos_min / b).max(f64::MIN_POSITIVE),
+            |m| if m > 0.0 { m } else { 1e-6 },
+        );
+        let fallback_hi = {
+            let s = base_lo * b;
+            if s.is_finite() && s > base_lo { s } else { f64::MAX }
+        };
+        let min_hi = {
+            let s = base_lo * 1.01;
+            if s.is_finite() && s > base_lo { s } else { f64::MAX }
+        };
+        let raw_hi = y_domain.max.unwrap_or_else(|| data_max.max(fallback_hi));
+        let base_hi =
+            if raw_hi.is_finite() && raw_hi > base_lo { raw_hi.max(min_hi) } else { min_hi };
         let probe = Scale::Log {
             base: b,
             domain_min: base_lo,
@@ -121,7 +134,11 @@ pub(crate) fn build_horizontal_bar_scene(
         } else {
             let t = probe.ticks(y_tick_count);
             let snap_lo = t.first().copied().unwrap_or(base_lo);
-            let snap_hi = t.last().copied().unwrap_or(base_hi).max(snap_lo * 1.01);
+            let snap_floor = {
+                let s = snap_lo * 1.01;
+                if s.is_finite() && s > snap_lo { s } else { f64::MAX }
+            };
+            let snap_hi = t.last().copied().unwrap_or(base_hi).max(snap_floor);
             (
                 Scale::Log {
                     base: b,
@@ -139,17 +156,21 @@ pub(crate) fn build_horizontal_bar_scene(
         let raw_max = y_domain.max.unwrap_or(data_max);
         let nice = nice_ticks(raw_min, raw_max, y_tick_count);
         let domain_min = y_domain.min.unwrap_or_else(|| nice.first().copied().unwrap_or(data_min));
-        let domain_max = y_domain
-            .max
-            .unwrap_or_else(|| nice.last().copied().unwrap_or(data_max))
-            .max(domain_min + 1e-9);
+        let raw_domain_max =
+            y_domain.max.unwrap_or_else(|| nice.last().copied().unwrap_or(data_max));
+        let domain_max = if raw_domain_max <= domain_min {
+            let cand = domain_min + (domain_min.abs() * 1e-6).max(f64::MIN_POSITIVE * 1e6);
+            if cand.is_finite() { cand } else { f64::MAX }
+        } else {
+            raw_domain_max
+        };
         let sc = Scale::Linear { domain_min, domain_max, range_start: pad_l, range_end: w - 16.0 };
         let t = if y_domain.is_constrained() { sc.ticks_in_domain(y_tick_count) } else { nice };
         (sc, t)
     };
 
     let (domain_min, domain_max) = x_scale.domain();
-    let pad_r = if cfg.show_labels {
+    let pad_r = if cfg.show_labels && n <= 24 {
         let max_pad_r = (w * 0.25).clamp(48.0, 112.0);
         let mut probe_vals = vec![domain_min, domain_max];
         probe_vals.extend_from_slice(&sample_vals);
@@ -157,8 +178,10 @@ pub(crate) fn build_horizontal_bar_scene(
     } else {
         16.0
     };
-    let pad_t = 14.0;
-    let pad_b = if cfg.show_axes { 28.0 } else { 12.0 };
+    let has_x_title = cfg.x_axis_title.as_deref().is_some_and(|t| !t.is_empty());
+    let has_y_title = cfg.y_axis_title.as_deref().is_some_and(|t| !t.is_empty());
+    let pad_t = if cfg.show_axes && has_y_title { 32.0 } else { 14.0 };
+    let pad_b = if cfg.show_axes { if has_x_title { 44.0 } else { 28.0 } } else { 12.0 };
     let plot_w = (w - pad_l - pad_r).max(40.0);
     let plot_h = (h - pad_t - pad_b).max(40.0);
 
@@ -232,9 +255,10 @@ pub(crate) fn build_horizontal_bar_scene(
             });
         }
         if cfg.show_axes {
+            let tick_y = if has_x_title { h - 24.0 } else { h - 8.0 };
             ops.push(SceneOp::Text {
                 x,
-                y: h - 8.0,
+                y: tick_y,
                 text: format_opt(cfg.y_formatter.as_ref(), t),
                 align: TextAlign::Middle,
                 kind: TextKind::Axis,

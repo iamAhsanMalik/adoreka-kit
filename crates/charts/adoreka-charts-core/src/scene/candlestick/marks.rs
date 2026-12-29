@@ -12,8 +12,8 @@ use super::super::{
 pub(super) struct CandleMarkCtx<'a> {
     pub(super) cfg: &'a SceneConfig,
     pub(super) y_scale: &'a Scale,
-    pub(super) domain_min: f64,
     pub(super) pad_t: f64,
+    pub(super) price_h: f64,
     pub(super) slot_w: f64,
     pub(super) vol_pane: Option<(f64, f64)>,
     pub(super) max_vol: f64,
@@ -33,29 +33,6 @@ fn nan_row(name: &Arc<str>, color: &Arc<str>, cx: f64) -> TooltipRow {
     }
 }
 
-fn resolve_candle_ohlc(c: &Candle, domain_min: f64) -> (f64, f64, f64, f64) {
-    let (open, close) = match (c.open.is_finite(), c.close.is_finite()) {
-        (true, true) => (c.open, c.close),
-        (true, false) => (c.open, c.open),
-        (false, true) => (c.close, c.close),
-        (false, false) => {
-            let fallback = if c.high.is_finite() && c.low.is_finite() {
-                f64::midpoint(c.high, c.low)
-            } else if c.high.is_finite() {
-                c.high
-            } else if c.low.is_finite() {
-                c.low
-            } else {
-                domain_min
-            };
-            (fallback, fallback)
-        }
-    };
-    let high = if c.high.is_finite() { c.high.max(open.max(close)) } else { open.max(close) };
-    let low = if c.low.is_finite() { c.low.min(open.min(close)) } else { open.min(close) };
-    (open, high, low, close)
-}
-
 struct CandleLabels {
     open: Arc<str>,
     high: Arc<str>,
@@ -69,55 +46,67 @@ struct CandleLabels {
 fn push_price_shape(
     ops: &mut Vec<SceneOp>,
     cx: f64,
-    y_open: f64,
-    y_high: f64,
-    y_low: f64,
-    y_close: f64,
+    ys: (f64, f64, f64, f64),
+    price_bounds: (f64, f64),
     body_w: f64,
     tick_w: f64,
     is_ohlc_bar: bool,
     paint: &Paint,
 ) {
-    ops.push(SceneOp::Line {
-        x1: cx,
-        y1: y_high,
-        x2: cx,
-        y2: y_low,
-        stroke: paint.clone(),
-        stroke_width: if is_ohlc_bar { 1.8 } else { 1.6 },
-        dashed: false,
-    });
-    if is_ohlc_bar {
-        ops.push(SceneOp::Line {
-            x1: cx - tick_w,
-            y1: y_open,
-            x2: cx,
-            y2: y_open,
-            stroke: paint.clone(),
-            stroke_width: 1.8,
-            dashed: false,
-        });
+    let (y_open, y_high, y_low, y_close) = ys;
+    let (price_top, price_bot) = price_bounds;
+    let w_top = y_high.min(y_low);
+    let w_bot = y_high.max(y_low);
+    if w_bot >= price_top && w_top <= price_bot {
         ops.push(SceneOp::Line {
             x1: cx,
-            y1: y_close,
-            x2: cx + tick_w,
-            y2: y_close,
+            y1: w_top.clamp(price_top, price_bot),
+            x2: cx,
+            y2: w_bot.clamp(price_top, price_bot),
             stroke: paint.clone(),
-            stroke_width: 1.8,
+            stroke_width: if is_ohlc_bar { 1.8 } else { 1.6 },
             dashed: false,
         });
-    } else {
-        let body_top = y_open.min(y_close);
-        let body_h = (y_open - y_close).abs().max(2.0);
-        let body_d = rounded_bar_path(cx - body_w * 0.5, body_top, body_w, body_h, 2.5);
-        if !body_d.is_empty() {
-            ops.push(SceneOp::Path {
-                d: body_d,
-                fill: paint.clone(),
-                fill_opacity: 0.92,
-                stroke: Paint::None,
-                stroke_width: 0.0,
+    }
+    if is_ohlc_bar {
+        if y_open >= price_top && y_open <= price_bot {
+            ops.push(SceneOp::Line {
+                x1: cx - tick_w,
+                y1: y_open,
+                x2: cx,
+                y2: y_open,
+                stroke: paint.clone(),
+                stroke_width: 1.8,
+                dashed: false,
             });
+        }
+        if y_close >= price_top && y_close <= price_bot {
+            ops.push(SceneOp::Line {
+                x1: cx,
+                y1: y_close,
+                x2: cx + tick_w,
+                y2: y_close,
+                stroke: paint.clone(),
+                stroke_width: 1.8,
+                dashed: false,
+            });
+        }
+    } else {
+        let raw_top = y_open.min(y_close);
+        let raw_h = (y_open - y_close).abs().max(2.0);
+        let c_top = raw_top.clamp(price_top, price_bot);
+        let c_bot = (raw_top + raw_h).clamp(price_top, price_bot);
+        if c_bot > c_top {
+            let body_d = rounded_bar_path(cx - body_w * 0.5, c_top, body_w, c_bot - c_top, 2.5);
+            if !body_d.is_empty() {
+                ops.push(SceneOp::Path {
+                    d: body_d,
+                    fill: paint.clone(),
+                    fill_opacity: 0.92,
+                    stroke: Paint::None,
+                    stroke_width: 0.0,
+                });
+            }
         }
     }
 }
@@ -204,13 +193,16 @@ pub(super) fn emit_candle_marks(
         col_down: Arc::from(Paint::CandleDown.as_svg().as_ref()),
     };
 
+    let price_top = mctx.pad_t;
+    let price_bot = mctx.pad_t + mctx.price_h;
+
     for (i, c) in active_candles.iter().enumerate() {
         let cx = x_at(i);
-        let all_nan = !c.open.is_finite()
-            && !c.high.is_finite()
-            && !c.low.is_finite()
-            && !c.close.is_finite();
-        if all_nan {
+        let incomplete = !c.open.is_finite()
+            || !c.high.is_finite()
+            || !c.low.is_finite()
+            || !c.close.is_finite();
+        if incomplete {
             let mut rows = vec![
                 nan_row(&lbl.open, &lbl.col_up, cx),
                 nan_row(&lbl.high, &lbl.col_up, cx),
@@ -237,7 +229,10 @@ pub(super) fn emit_candle_marks(
             });
             continue;
         }
-        let (open, high, low, close) = resolve_candle_ohlc(c, mctx.domain_min);
+        let open = c.open;
+        let close = c.close;
+        let high = c.high.max(open.max(close));
+        let low = c.low.min(open.min(close));
         let up = close >= open;
         let paint = if up { Paint::CandleUp } else { Paint::CandleDown };
         let col_arc = if up { Arc::clone(&lbl.col_up) } else { Arc::clone(&lbl.col_down) };
@@ -247,7 +242,7 @@ pub(super) fn emit_candle_marks(
             mctx.y_scale.map(low),
             mctx.y_scale.map(close),
         );
-        push_price_shape(ops, cx, ys.0, ys.1, ys.2, ys.3, body_w, tick_w, is_ohlc_bar, &paint);
+        push_price_shape(ops, cx, ys, (price_top, price_bot), body_w, tick_w, is_ohlc_bar, &paint);
 
         let vol_val = mctx.active_volumes.get(i).copied().unwrap_or(f64::NAN);
         if let Some((vol_top, vol_h)) = mctx.vol_pane
@@ -269,10 +264,14 @@ pub(super) fn emit_candle_marks(
             }
         }
 
-        if mctx.cfg.show_labels && n <= 16 {
+        if mctx.cfg.show_labels
+            && n <= 16
+            && ys.1.min(ys.2) <= price_bot
+            && ys.1.max(ys.2) >= price_top
+        {
             ops.push(SceneOp::Text {
                 x: cx,
-                y: (ys.1 - 6.0).max(mctx.pad_t + 10.0),
+                y: (ys.1 - 6.0).clamp(price_top + 10.0, (price_bot - 4.0).max(price_top + 10.0)),
                 text: format_opt(mctx.cfg.y_formatter.as_ref(), close),
                 align: TextAlign::Middle,
                 kind: TextKind::Value,

@@ -5,7 +5,7 @@ use crate::math::WaterfallStep;
 
 use super::super::super::overlays::build_y_scale;
 use super::super::super::{Scale, ScaleDomain, SceneConfig, VisibleSeries};
-use super::join::compute_side_minmax;
+use super::join::{compute_side_minmax, is_flat_span};
 
 pub(super) struct YAxisInputs<'a> {
     pub(super) cfg: &'a SceneConfig,
@@ -30,6 +30,12 @@ pub(super) struct YAxisInputs<'a> {
 }
 
 pub(super) type YAxisScaleResult = (Scale, Vec<f64>, Option<(Scale, Vec<f64>)>);
+
+#[inline]
+fn safe_log_hi_floor(lo: f64) -> f64 {
+    let scaled = lo * 10.0;
+    if scaled.is_finite() { scaled } else { f64::MAX }
+}
 
 pub(super) fn compute_y_axes_and_ticks(
     inp: &YAxisInputs<'_>,
@@ -78,8 +84,8 @@ pub(super) fn compute_y_axes_and_ticks(
         }
         if inp.is_log_y {
             let lo = if pos_mn.is_finite() { pos_mn } else { 1.0 };
-            (lo, mx.max(lo * 10.0))
-        } else if (mx - mn).abs() < 1e-12 {
+            (lo, mx.max(safe_log_hi_floor(lo)))
+        } else if is_flat_span(mn, mx) {
             (0.0, 10.0)
         } else {
             (mn, mx)
@@ -98,7 +104,7 @@ pub(super) fn compute_y_axes_and_ticks(
                 }
             }
             let lo = if pos_min.is_finite() { pos_min } else { 1.0 };
-            (lo, mx.max(lo * 10.0))
+            (lo, mx.max(safe_log_hi_floor(lo)))
         } else {
             let hi = if mx > 0.0 {
                 mx

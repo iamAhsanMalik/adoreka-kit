@@ -7,6 +7,27 @@ fn bucket_summary(b: &HitBucket) -> Option<f64> {
     b.summary_value()
 }
 
+#[inline]
+fn pct_change_safe(cur: f64, denom: f64, min_denom: f64) -> Option<f64> {
+    let d = denom.abs();
+    if d <= min_denom || !d.is_finite() {
+        return None;
+    }
+    let diff = cur - denom;
+    let pct = if diff.is_finite() {
+        (diff / d) * 100.0
+    } else {
+        let half_diff = cur * 0.5 - denom * 0.5;
+        let half_d = d * 0.5;
+        if half_d > 0.0 && half_diff.is_finite() {
+            (half_diff / half_d) * 100.0
+        } else {
+            return None;
+        }
+    };
+    pct.is_finite().then_some(pct)
+}
+
 // Cohesive rendering/layout routine migrated from adoreka-charts v0.1.0.
 #[allow(clippy::too_many_lines)]
 /// Computes rich tooltip analytics (rank, % delta vs prev, % share, vs average) for any hovered
@@ -35,7 +56,9 @@ pub fn compute_tooltip_analytics(scene: &SceneIr, bucket: &HitBucket) -> Tooltip
         });
         let fc = scene.stats.sorted_desc_totals.len();
         let rank = if let Some(cur) = cur_opt {
-            let threshold = cur + 1e-9;
+            let avg_abs = if fc > 0 { scene.stats.sum_abs / fc as f64 } else { 0.0 };
+            let tie_tol = cur.abs().max(avg_abs) * 1e-9;
+            let threshold = if (cur + tie_tol).is_finite() { cur + tie_tol } else { cur };
             scene.stats.sorted_desc_totals.partition_point(|&v| v > threshold) + 1
         } else {
             fc.max(1)
@@ -59,8 +82,12 @@ pub fn compute_tooltip_analytics(scene: &SceneIr, bucket: &HitBucket) -> Tooltip
                 s_abs += t.abs();
                 s_signed += t;
                 fc += 1;
-                if cur_opt.is_some() && t > cur && (t - cur).abs() >= 1e-9 {
-                    higher += 1;
+                if cur_opt.is_some() && t > cur {
+                    let scale = cur.abs().max(t.abs());
+                    let half_diff = (t * 0.5 - cur * 0.5).abs();
+                    if half_diff > scale * 0.5e-9 {
+                        higher += 1;
+                    }
                 }
             }
             last = t_opt;
@@ -71,16 +98,16 @@ pub fn compute_tooltip_analytics(scene: &SceneIr, bucket: &HitBucket) -> Tooltip
 
     let avg_all = if finite_count == 0 { 0.0 } else { sum_signed / finite_count as f64 };
 
+    let min_denom = (sum_abs * 1e-12).max(0.0);
     let (cur_total, prev_pct, vs_avg_pct, share_of_all) = if let Some(cur) = cur_opt {
-        let p = prev_total.and_then(|prev| {
-            if prev.abs() > 1e-9 { Some(((cur - prev) / prev.abs()) * 100.0) } else { None }
-        });
-        let va = if avg_all.abs() > 1e-9 {
-            Some(((cur - avg_all) / avg_all.abs()) * 100.0)
+        let p = prev_total.and_then(|prev| pct_change_safe(cur, prev, min_denom));
+        let va = pct_change_safe(cur, avg_all, min_denom);
+        let sh = if sum_abs > 0.0 && sum_abs.is_finite() {
+            let v = (cur.abs() / sum_abs) * 100.0;
+            v.is_finite().then_some(v)
         } else {
             None
         };
-        let sh = if sum_abs > 1e-9 { Some((cur.abs() / sum_abs) * 100.0) } else { None };
         (cur, p, va, sh)
     } else {
         (f64::NAN, None, None, None)
@@ -89,7 +116,7 @@ pub fn compute_tooltip_analytics(scene: &SceneIr, bucket: &HitBucket) -> Tooltip
         .rows
         .iter()
         .map(|r| if r.raw.is_finite() { r.raw.abs() } else { 0.0 })
-        .fold(1e-9_f64, f64::max);
+        .fold(0.0_f64, f64::max);
     let row_sum: f64 =
         bucket.rows.iter().map(|r| if r.raw.is_finite() { r.raw.abs() } else { 0.0 }).sum();
 

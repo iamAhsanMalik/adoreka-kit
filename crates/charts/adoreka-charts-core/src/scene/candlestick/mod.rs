@@ -20,12 +20,13 @@ use super::overlays::{
     render_reference_lines, render_x_reference_bands, render_x_reference_lines,
 };
 use super::{
-    HitMode, Paint, PlotBox, Scale, SceneConfig, SceneIr, SceneOp, SceneStats, YScaleKind,
-    empty_scene, format_opt, resolve_downsample_cap,
+    HitMode, Paint, PlotBox, SceneConfig, SceneIr, SceneOp, SceneStats, YScaleKind, empty_scene,
+    format_opt, resolve_downsample_cap,
 };
 use marks::{CandleMarkCtx, emit_candle_marks};
 use ohlc::{
-    aggregate_candles_ohlc, align_auxiliary_series, candle_y_bounds, resolve_overlay_color,
+    aggregate_candles_ohlc, align_auxiliary_series, candle_y_bounds, clip_polyline_to_y,
+    resolve_overlay_color,
 };
 
 // Cohesive rendering/layout routine migrated from adoreka-charts v0.1.0.
@@ -148,8 +149,11 @@ pub(crate) fn build_candlestick_scene(
 
     let is_log_y = matches!(cfg.y_scale, YScaleKind::Log { .. });
     let (auto_min, auto_max) = candle_y_bounds(active_candles, &overlay_value_slices, is_log_y);
-    let pad_t = 20.0;
-    let pad_b = if cfg.show_axes { 28.0 } else { 10.0 };
+    let has_x_title = cfg.x_axis_title.as_deref().is_some_and(|t| !t.is_empty());
+    let has_y_title = cfg.y_axis_title.as_deref().is_some_and(|t| !t.is_empty())
+        || cfg.y2_axis_title.as_deref().is_some_and(|t| !t.is_empty());
+    let pad_t = if cfg.show_axes && has_y_title { 32.0 } else { 20.0 };
+    let pad_b = if cfg.show_axes { if has_x_title { 44.0 } else { 28.0 } } else { 10.0 };
     let total_plot_h = (h - pad_t - pad_b).max(30.0);
 
     let (price_h, vol_pane): (f64, Option<(f64, f64)>) = if has_volume_pane && total_plot_h >= 72.0
@@ -173,10 +177,6 @@ pub(crate) fn build_candlestick_scene(
         price_h,
         cfg.effective_y_ticks(),
     );
-    let domain_min = match y_scale {
-        Scale::Linear { domain_min, .. } | Scale::Log { domain_min, .. } => domain_min,
-        _ => ticks.first().copied().unwrap_or(0.0),
-    };
 
     let max_gutter = (w * 0.22).clamp(48.0, 88.0);
     let pad_l = if cfg.show_axes {
@@ -232,12 +232,13 @@ pub(crate) fn build_candlestick_scene(
         });
     }
     if cfg.show_axes {
+        let tick_y = if has_x_title { h - 24.0 } else { h - 8.0 };
         emit_x_axis_ticks(
             &mut ops,
             &x_scale,
             n,
             plot_w,
-            h,
+            tick_y,
             false,
             cfg.x_formatter.as_ref(),
             x_at,
@@ -248,8 +249,8 @@ pub(crate) fn build_candlestick_scene(
     let mctx = CandleMarkCtx {
         cfg,
         y_scale: &y_scale,
-        domain_min,
         pad_t,
+        price_h,
         slot_w,
         vol_pane,
         max_vol,
@@ -258,6 +259,7 @@ pub(crate) fn build_candlestick_scene(
     };
     emit_candle_marks(active_candles, &mctx, x_at, &mut ops, &mut hit_buckets);
 
+    let price_bot = pad_t + price_h;
     for (_, col, vals) in &visible_overlays {
         let pts: Vec<(f64, f64)> = (0..n)
             .map(|i| {
@@ -265,7 +267,16 @@ pub(crate) fn build_candlestick_scene(
                 if v.is_finite() { (x_at(i), y_scale.map(v)) } else { (x_at(i), f64::NAN) }
             })
             .collect();
-        let d = build_curve_path(&pts, cfg.curve);
+        let needs_y_clip = (vol_pane.is_some() || y_domain.is_constrained())
+            && pts.iter().any(|&(_, y)| y.is_finite() && (y < pad_t || y > price_bot));
+        let clipped_buf;
+        let active_pts = if needs_y_clip {
+            clipped_buf = clip_polyline_to_y(&pts, pad_t, price_bot);
+            clipped_buf.as_slice()
+        } else {
+            pts.as_slice()
+        };
+        let d = build_curve_path(active_pts, cfg.curve);
         if !d.is_empty() {
             ops.push(SceneOp::Path {
                 d,
