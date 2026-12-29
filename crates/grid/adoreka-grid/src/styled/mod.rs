@@ -17,7 +17,8 @@ use inner::DataGridInner;
 /// Props for the high-level [`DataGrid`] component.
 #[derive(Props, Clone)]
 pub struct DataGridProps<T: Clone + PartialEq + 'static> {
-    /// Dataset rows wrapped in `Rc<[T]>` for O(1) pointer-equality change detection.
+    /// Dataset rows wrapped in `Rc<[T]>` with O(1) pointer-equality fast path
+    /// (prefer `use_memo`/`Signal` for large datasets) and value-equality fallback.
     pub rows: Rc<[T]>,
     /// Column definitions controlling rendering, sorting, filtering, aggregation, and editing.
     pub columns: Vec<GridColumn<T>>,
@@ -99,7 +100,7 @@ pub struct DataGridProps<T: Clone + PartialEq + 'static> {
 
 impl<T: Clone + PartialEq + 'static> PartialEq for DataGridProps<T> {
     fn eq(&self, other: &Self) -> bool {
-        Rc::ptr_eq(&self.rows, &other.rows)
+        (Rc::ptr_eq(&self.rows, &other.rows) || self.rows.as_ref() == other.rows.as_ref())
             && self.columns == other.columns
             && std::ptr::fn_addr_eq(self.row_id, other.row_id)
             && crate::column::opt_fn_addr_eq(self.search_text, other.search_text)

@@ -258,7 +258,11 @@ pub fn use_data_grid<T: Clone + PartialEq + 'static>(
     let group_by = use_signal(|| None::<Key>);
 
     let mut rows_sig = use_signal(|| Rc::clone(&config.rows));
-    if !Rc::ptr_eq(&rows_sig.peek(), &config.rows) {
+    let rows_changed = {
+        let cur = rows_sig.peek();
+        !Rc::ptr_eq(&cur, &config.rows) && cur.as_ref() != config.rows.as_ref()
+    };
+    if rows_changed {
         rows_sig.set(Rc::clone(&config.rows));
     }
     let mut keyed_values = use_signal(|| config.keyed_values.clone());

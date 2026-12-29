@@ -26,7 +26,8 @@ static NEXT_GRID_DOM_ID: AtomicUsize = AtomicUsize::new(1);
 /// Props for the top-level compound [`Root`] component.
 #[derive(Props, Clone)]
 pub struct RootProps<T: Clone + PartialEq + 'static> {
-    /// Dataset rows wrapped in `Rc<[T]>` for O(1) pointer-equality change detection.
+    /// Dataset rows wrapped in `Rc<[T]>` with O(1) pointer-equality fast path
+    /// (prefer `use_memo`/`Signal` for large datasets) and value-equality fallback.
     pub rows: Rc<[T]>,
     /// Column definitions controlling sorting, filtering, aggregation, editing, and rendering.
     pub columns: Vec<GridColumn<T>>,
@@ -65,7 +66,7 @@ pub struct RootProps<T: Clone + PartialEq + 'static> {
 
 impl<T: Clone + PartialEq + 'static> PartialEq for RootProps<T> {
     fn eq(&self, other: &Self) -> bool {
-        Rc::ptr_eq(&self.rows, &other.rows)
+        (Rc::ptr_eq(&self.rows, &other.rows) || self.rows.as_ref() == other.rows.as_ref())
             && self.columns == other.columns
             && std::ptr::fn_addr_eq(self.row_id, other.row_id)
             && crate::column::opt_fn_addr_eq(self.search_text, other.search_text)
