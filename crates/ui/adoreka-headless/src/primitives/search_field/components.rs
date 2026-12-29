@@ -49,7 +49,11 @@ pub fn Root(props: RootProps) -> Element {
     use_sync_explicit_id(root_id, &props.attributes);
     let open = use_signal(|| false);
     let list_id = use_unique_id();
+    let input_id = use_unique_id();
+    let input_mounted = use_hook(|| CopyValue::new(None));
+    let dropdown_count = use_signal(|| 0usize);
     let active_index = use_signal(|| None::<usize>);
+    let next_order = use_hook(|| CopyValue::new(0usize));
     let options = use_signal(Vec::new);
     let ctx = SearchFieldCtx {
         query,
@@ -57,7 +61,11 @@ pub fn Root(props: RootProps) -> Element {
         open,
         disabled: props.disabled,
         list_id,
+        input_id,
+        input_mounted,
+        dropdown_count,
         active_index,
+        next_order,
         options,
     };
     use_context_provider(|| ctx);
@@ -169,6 +177,7 @@ fn handle_input_keydown(mut ctx: SearchFieldCtx, evt: &KeyboardEvent) {
                 ctx.close();
             }
         }
+        #[cfg(not(target_arch = "wasm32"))]
         Key::Named(NamedKey::Escape) if *ctx.open.peek() => {
             evt.prevent_default();
             ctx.close();
@@ -192,11 +201,16 @@ pub struct InputProps {
 #[component]
 pub fn Input(props: InputProps) -> Element {
     let mut ctx = use_context::<SearchFieldCtx>();
+    use_sync_explicit_id(ctx.input_id, &props.attributes);
     let val = ctx.query.read().clone();
-    let is_open = *ctx.open.read();
+    let has_dropdown = *ctx.dropdown_count.read() > 0;
+    let is_open = *ctx.open.read() && has_dropdown;
     let lid = ctx.list_id.read().clone();
+    let iid = ctx.input_id.read().clone();
     let active_desc = ctx.active_option_id();
     let is_disabled = (ctx.disabled)();
+    let merged =
+        merge_attributes(vec![vec![Attribute::new("id", iid, None, false)], props.attributes]);
     rsx! {
         input {
             r#type: "search",
@@ -209,6 +223,7 @@ pub fn Input(props: InputProps) -> Element {
             placeholder: "{props.placeholder}",
             disabled: is_disabled,
             "data-slot": "search-field-input",
+            onmounted: move |evt| ctx.register_input_mounted(evt.data()),
             onfocus: move |_| {
                 if !(ctx.disabled)() {
                     ctx.open.set(true);
@@ -222,7 +237,7 @@ pub fn Input(props: InputProps) -> Element {
                 }
             },
             onkeydown: move |evt: KeyboardEvent| handle_input_keydown(ctx, &evt),
-            ..props.attributes,
+            ..merged,
         }
     }
 }
@@ -252,8 +267,11 @@ pub fn Clear(props: ClearProps) -> Element {
             disabled: (ctx.disabled)(),
             "data-slot": "search-field-clear",
             onclick: move |_| {
-                ctx.set_query.call(String::new());
-                ctx.active_index.set(None);
+                if !(ctx.disabled)() {
+                    ctx.set_query.call(String::new());
+                    ctx.active_index.set(None);
+                    ctx.focus_input();
+                }
             },
             ..props.attributes,
             {props.children}

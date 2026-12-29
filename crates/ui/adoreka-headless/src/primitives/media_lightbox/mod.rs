@@ -89,6 +89,7 @@ pub fn MediaLightbox(
     let base_attrs = vec![
         Attribute::new("id", did, None, false),
         Attribute::new("role", "dialog", None, false),
+        Attribute::new("tabindex", "-1", None, false),
         Attribute::new("aria-modal", aria_bool(true), None, false),
         Attribute::new("aria-labelledby", title_id.clone(), None, false),
         Attribute::new("data-kind", item.kind.as_str(), None, false),
@@ -110,6 +111,7 @@ pub fn MediaLightbox(
                 "data-slot": "media-lightbox",
                 onkeydown: move |evt: KeyboardEvent| {
                     // Desktop/Blitz fallback (`use_escape_layer` is wasm32-only).
+                    #[cfg(not(target_arch = "wasm32"))]
                     if evt.key() == Key::Named(NamedKey::Escape) {
                         evt.prevent_default();
                         evt.stop_propagation();
@@ -117,10 +119,12 @@ pub fn MediaLightbox(
                             handler.call(());
                         }
                     }
+                    #[cfg(target_arch = "wasm32")]
+                    let _ = evt;
                 },
                 ..merged_attrs,
                 {render_lightbox_header(&item, title_id, on_close)}
-                {render_lightbox_stage(&item)}
+                {render_lightbox_stage(&item, idx)}
                 if count > 1 {
                     {render_lightbox_nav(idx, count, has_prev, has_next, on_change_index)}
                 }
@@ -215,7 +219,7 @@ fn render_lightbox_nav(
     }
 }
 
-fn render_lightbox_stage(item: &LightboxItem) -> Element {
+fn render_lightbox_stage(item: &LightboxItem, idx: usize) -> Element {
     let alt_text = item.alt.clone().or_else(|| item.title.clone()).unwrap_or_default();
     let safe_src = sanitize_resource_url(&item.src);
     match item.kind {
@@ -231,7 +235,7 @@ fn render_lightbox_stage(item: &LightboxItem) -> Element {
             div {
                 "data-slot": "media-lightbox-stage",
                 if let Some(src) = safe_src {
-                    video { src, controls: true, "data-slot": "media-lightbox-video" }
+                    video { key: "{idx}", src, controls: true, "data-slot": "media-lightbox-video" }
                 }
             }
         },
@@ -239,7 +243,7 @@ fn render_lightbox_stage(item: &LightboxItem) -> Element {
             div {
                 "data-slot": "media-lightbox-stage",
                 if let Some(src) = safe_src {
-                    audio { src, controls: true, "data-slot": "media-lightbox-audio" }
+                    audio { key: "{idx}", src, controls: true, "data-slot": "media-lightbox-audio" }
                 }
             }
         },

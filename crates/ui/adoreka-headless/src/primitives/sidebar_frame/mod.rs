@@ -97,6 +97,10 @@ impl SidebarNavSection {
     }
 }
 
+fn sanitize_dom_id_segment(raw: &str) -> String {
+    raw.chars().map(|ch| if ch.is_whitespace() { '-' } else { ch }).collect()
+}
+
 /// Semantic sidebar navigation frame hosting brand, grouped links, header, and footer slots.
 #[component]
 pub fn SidebarFrame(
@@ -127,12 +131,14 @@ pub fn SidebarFrame(
 ) -> Element {
     let root_id = use_unique_id();
     let rid = root_id.read().clone();
+    let sidebar_ctx = try_use_context::<SidebarContext>();
+    let is_collapsed = sidebar_ctx.map_or(collapsed, |ctx| ctx.collapsed());
     rsx! {
         nav {
             id: "{rid}",
             "aria-label": aria_label,
             "data-slot": "sidebar-frame",
-            "data-collapsed": data_flag(collapsed),
+            "data-collapsed": data_flag(is_collapsed),
             ..attributes,
             if let Some(brand_node) = brand {
                 div { "data-slot": "sidebar-frame-brand", {brand_node} }
@@ -144,8 +150,9 @@ pub fn SidebarFrame(
                 "data-slot": "sidebar-frame-sections",
                 for section in sections {
                     {
-                        let sec_label_id =
-                            section.label.as_ref().map(|_| format!("{rid}-sec-{}", section.id));
+                        let sec_label_id = section.label.as_ref().map(|_| {
+                            format!("{rid}-sec-{}", sanitize_dom_id_segment(&section.id))
+                        });
                         rsx! {
                             div {
                                 key: "{section.id}",

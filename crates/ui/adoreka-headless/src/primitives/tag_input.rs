@@ -145,14 +145,16 @@ pub fn TagInput(
                     }
                     let (added, next_draft) =
                         split_committed_tags(&val, &tags_for_input, max_tags, allow_duplicates);
-                    draft.set(next_draft);
-                    if !added.is_empty() {
+                    if added.is_empty() {
+                        draft.set(next_draft);
+                    } else if let Some(handler) = on_add {
+                        draft.set(next_draft);
                         announcement.set(format!("Added tag {}", added.join(", ")));
-                        if let Some(handler) = on_add {
-                            for clean in added {
-                                handler.call(clean);
-                            }
+                        for clean in added {
+                            handler.call(clean);
                         }
+                    } else {
+                        draft.set(val);
                     }
                 },
                 onkeydown: move |evt| {
@@ -164,14 +166,13 @@ pub fn TagInput(
                         || matches!(&key, Key::Character(ch) if ch == ",");
                     if is_commit {
                         evt.prevent_default();
-                        if let Some(clean) =
-                            can_add_tag(&tags_for_enter, &draft(), max_tags, allow_duplicates)
+                        if let Some(handler) = on_add
+                            && let Some(clean) =
+                                can_add_tag(&tags_for_enter, &draft(), max_tags, allow_duplicates)
                         {
                             draft.set(String::new());
                             announcement.set(format!("Added tag {clean}"));
-                            if let Some(handler) = on_add {
-                                handler.call(clean);
-                            }
+                            handler.call(clean);
                         }
                     } else if key == Key::Named(NamedKey::Backspace)
                         && draft().is_empty()

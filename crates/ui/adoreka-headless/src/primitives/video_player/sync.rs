@@ -3,6 +3,7 @@
 
 #[cfg(target_arch = "wasm32")]
 mod web {
+    use dioxus::prelude::{ReadableExt, WritableExt};
     use wasm_bindgen::closure::Closure;
     use wasm_bindgen::{JsCast, JsValue};
 
@@ -20,6 +21,71 @@ mod web {
                 );
             }
         }
+    }
+
+    pub(crate) struct PipListenerGuard {
+        target: web_sys::EventTarget,
+        enter_closure: Option<Closure<dyn FnMut(web_sys::Event)>>,
+        leave_closure: Option<Closure<dyn FnMut(web_sys::Event)>>,
+    }
+
+    impl Drop for PipListenerGuard {
+        fn drop(&mut self) {
+            if let Some(closure) = self.enter_closure.take() {
+                let _ = self.target.remove_event_listener_with_callback(
+                    "enterpictureinpicture",
+                    closure.as_ref().unchecked_ref(),
+                );
+            }
+            if let Some(closure) = self.leave_closure.take() {
+                let _ = self.target.remove_event_listener_with_callback(
+                    "leavepictureinpicture",
+                    closure.as_ref().unchecked_ref(),
+                );
+            }
+        }
+    }
+
+    fn catch_play_rejection(
+        res: Result<js_sys::Promise, JsValue>,
+        mut playing: dioxus::prelude::Signal<bool>,
+    ) {
+        use std::cell::{Cell, RefCell};
+        use std::rc::Rc;
+
+        type PendingEntry =
+            (Rc<Cell<bool>>, Closure<dyn FnMut(JsValue)>, Closure<dyn FnMut(JsValue)>);
+        thread_local! {
+            static PENDING: RefCell<Vec<PendingEntry>> = const { RefCell::new(Vec::new()) };
+        }
+        let _ = PENDING.with(|cell| {
+            cell.try_borrow_mut().map(|mut list| list.retain(|(done, _, _)| !done.get()))
+        });
+        let mut revert = move || {
+            if playing.try_peek().is_ok_and(|p| *p)
+                && let Ok(mut slot) = playing.try_write()
+            {
+                *slot = false;
+            }
+        };
+        let Ok(promise) = res else {
+            revert();
+            return;
+        };
+        let done = Rc::new(Cell::new(false));
+        let (done_ok, done_err) = (Rc::clone(&done), Rc::clone(&done));
+        let on_ok = Closure::<dyn FnMut(JsValue)>::new(move |_| done_ok.set(true));
+        let mut on_fail = revert;
+        let on_err = Closure::<dyn FnMut(JsValue)>::new(move |_| {
+            done_err.set(true);
+            on_fail();
+        });
+        let _ = promise.then2(&on_ok, &on_err);
+        PENDING.with(|cell| {
+            if let Ok(mut list) = cell.try_borrow_mut() {
+                list.push((done, on_ok, on_err));
+            }
+        });
     }
 
     fn document() -> Option<web_sys::Document> {
@@ -79,19 +145,66 @@ mod web {
         Some(FullscreenListenerGuard { target, closure: Some(closure) })
     }
 
+    pub(crate) fn add_pip_change_listeners(
+        id: &str,
+        on_change: impl FnMut(bool) + 'static,
+    ) -> Option<PipListenerGuard> {
+        use std::cell::RefCell;
+        use std::rc::Rc;
+
+        let target: web_sys::EventTarget = video_by_id(id)?.into();
+        let cb: Rc<RefCell<dyn FnMut(bool)>> = Rc::new(RefCell::new(on_change));
+        let (cb_enter, cb_leave) = (Rc::clone(&cb), cb);
+        let enter_closure = Closure::<dyn FnMut(web_sys::Event)>::new(move |_| {
+            if let Ok(mut f) = cb_enter.try_borrow_mut() {
+                f(true);
+            }
+        });
+        let leave_closure = Closure::<dyn FnMut(web_sys::Event)>::new(move |_| {
+            if let Ok(mut f) = cb_leave.try_borrow_mut() {
+                f(false);
+            }
+        });
+        target
+            .add_event_listener_with_callback(
+                "enterpictureinpicture",
+                enter_closure.as_ref().unchecked_ref(),
+            )
+            .ok()?;
+        if target
+            .add_event_listener_with_callback(
+                "leavepictureinpicture",
+                leave_closure.as_ref().unchecked_ref(),
+            )
+            .is_err()
+        {
+            let _ = target.remove_event_listener_with_callback(
+                "enterpictureinpicture",
+                enter_closure.as_ref().unchecked_ref(),
+            );
+            return None;
+        }
+        Some(PipListenerGuard {
+            target,
+            enter_closure: Some(enter_closure),
+            leave_closure: Some(leave_closure),
+        })
+    }
+
     pub(crate) fn sync_video_playback(
         id: &str,
         playing: bool,
         muted: bool,
         volume: f32,
         rate: f64,
+        playing_sig: dioxus::prelude::Signal<bool>,
     ) {
         if let Some(video) = video_by_id(id) {
             video.set_muted(muted);
             video.set_volume(f64::from(volume.clamp(0.0, 1.0)));
             video.set_playback_rate(rate.clamp(0.25, 4.0));
             if playing && video.paused() {
-                let _ = video.play();
+                catch_play_rejection(video.play(), playing_sig);
             } else if !playing && !video.paused() {
                 let _ = video.pause();
             }
@@ -101,7 +214,6 @@ mod web {
     pub(crate) fn seek_video_element(id: &str, current_time: f64) {
         if current_time.is_finite()
             && let Some(video) = video_by_id(id)
-            && (video.current_time() - current_time).abs() > 0.5
         {
             video.set_current_time(current_time.max(0.0));
         }
@@ -168,8 +280,9 @@ mod web {
 
 #[cfg(target_arch = "wasm32")]
 pub(super) use web::{
-    FullscreenListenerGuard, add_fullscreen_change_listener, read_video_metrics,
-    seek_video_element, sync_fullscreen, sync_pip, sync_subtitles, sync_video_playback,
+    FullscreenListenerGuard, PipListenerGuard, add_fullscreen_change_listener,
+    add_pip_change_listeners, read_video_metrics, seek_video_element, sync_fullscreen, sync_pip,
+    sync_subtitles, sync_video_playback,
 };
 
 #[cfg(not(target_arch = "wasm32"))]
@@ -177,6 +290,14 @@ pub(super) struct FullscreenListenerGuard;
 
 #[cfg(not(target_arch = "wasm32"))]
 impl Drop for FullscreenListenerGuard {
+    fn drop(&mut self) {}
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub(super) struct PipListenerGuard;
+
+#[cfg(not(target_arch = "wasm32"))]
+impl Drop for PipListenerGuard {
     fn drop(&mut self) {}
 }
 
@@ -189,12 +310,21 @@ pub(super) fn add_fullscreen_change_listener(
 }
 
 #[cfg(not(target_arch = "wasm32"))]
+pub(super) fn add_pip_change_listeners(
+    _id: &str,
+    _on_change: impl FnMut(bool) + 'static,
+) -> Option<PipListenerGuard> {
+    None
+}
+
+#[cfg(not(target_arch = "wasm32"))]
 pub(super) fn sync_video_playback(
     _id: &str,
     _playing: bool,
     _muted: bool,
     _volume: f32,
     _rate: f64,
+    _playing_sig: dioxus::prelude::Signal<bool>,
 ) {
 }
 

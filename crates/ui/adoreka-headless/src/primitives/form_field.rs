@@ -2,7 +2,7 @@
 
 use dioxus::prelude::*;
 
-use crate::core::{aria_bool, data_flag, use_unique_id};
+use crate::core::{data_flag, use_unique_id};
 
 /// Semantic wrapper grouping a form control with its label, hint, validation error, and counter.
 #[component]
@@ -38,16 +38,8 @@ pub fn FormField(
     let desc_id = use_unique_id();
     let error_id = use_unique_id();
     let invalid = error.is_some();
-    let has_hint = !invalid && hint.is_some();
     let did = desc_id.read().clone();
     let eid = error_id.read().clone();
-    let described_by = if invalid {
-        Some(eid.clone())
-    } else if has_hint {
-        Some(did.clone())
-    } else {
-        None
-    };
 
     rsx! {
         div {
@@ -68,14 +60,13 @@ pub fn FormField(
             }
             div {
                 "data-slot": "form-field-control",
-                aria_invalid: aria_bool(invalid),
-                aria_describedby: described_by,
                 {children}
+            }
+            if let Some(hint_text) = hint {
+                p { id: "{did}", "data-slot": "form-field-hint", {hint_text} }
             }
             if let Some(err) = error {
                 p { id: "{eid}", role: "alert", "data-slot": "form-field-error", {err} }
-            } else if let Some(hint_text) = hint {
-                p { id: "{did}", "data-slot": "form-field-hint", {hint_text} }
             }
             if let Some((count, max)) = character_count {
                 {

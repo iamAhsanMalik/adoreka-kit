@@ -47,6 +47,15 @@ impl ThemeMode {
     }
 }
 
+/// Computes the target mode when toggling between light and dark based on the resolved theme.
+#[must_use]
+pub const fn next_light_dark_mode(resolved: ThemeMode) -> ThemeMode {
+    match resolved {
+        ThemeMode::Dark => ThemeMode::Light,
+        ThemeMode::Light | ThemeMode::System => ThemeMode::Dark,
+    }
+}
+
 const fn resolve_mode(mode: ThemeMode, system_dark: bool) -> ThemeMode {
     match mode {
         ThemeMode::Light => ThemeMode::Light,
@@ -135,7 +144,7 @@ pub struct ThemeContext {
     /// Effective color scheme (`Light` or `Dark`) with [`ThemeMode::System`] resolved.
     pub resolved_mode: Memo<ThemeMode>,
     controlled: Memo<bool>,
-    on_mode_change: Callback<ThemeMode>,
+    on_mode_change: Signal<Callback<ThemeMode>>,
 }
 
 impl ThemeContext {
@@ -144,15 +153,15 @@ impl ThemeContext {
         if !*self.controlled.peek() {
             self.mode.set(next);
         }
-        self.on_mode_change.call(next);
+        self.on_mode_change.peek().call(next);
     }
 
     /// Toggles directly between [`ThemeMode::Light`] and [`ThemeMode::Dark`].
+    ///
+    /// Branches on [`Self::resolved_mode`] so toggling from [`ThemeMode::System`] switches away
+    /// from the currently active OS color scheme.
     pub fn toggle_light_dark(&mut self) {
-        let next = match *self.mode.read() {
-            ThemeMode::Dark => ThemeMode::Light,
-            ThemeMode::Light | ThemeMode::System => ThemeMode::Dark,
-        };
+        let next = next_light_dark_mode(*self.resolved_mode.peek());
         self.set_mode(next);
     }
 }
@@ -207,13 +216,15 @@ pub fn Provider(props: ProviderProps) -> Element {
         let active = (props.mode)().unwrap_or_else(|| *mode.read());
         resolve_mode(active, *system_dark.read())
     });
+    let on_mode_change_prop = props.on_mode_change;
+    let mut on_mode_change = use_signal(|| on_mode_change_prop);
+    use_effect(use_reactive!(|(on_mode_change_prop,)| {
+        if *on_mode_change.peek() != on_mode_change_prop {
+            on_mode_change.set(on_mode_change_prop);
+        }
+    }));
 
-    use_context_provider(|| ThemeContext {
-        mode,
-        resolved_mode,
-        controlled,
-        on_mode_change: props.on_mode_change,
-    });
+    use_context_provider(|| ThemeContext { mode, resolved_mode, controlled, on_mode_change });
 
     let active_mode = (props.mode)().unwrap_or_else(|| *mode.read());
     let resolved = resolve_mode(active_mode, *system_dark.read());

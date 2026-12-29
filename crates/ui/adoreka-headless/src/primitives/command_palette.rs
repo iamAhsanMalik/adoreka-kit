@@ -3,8 +3,10 @@
 use dioxus::prelude::keyboard_types::{Key, NamedKey};
 use dioxus::prelude::*;
 
+use crate::core::attributes::{extract_id_attr, use_sync_explicit_id};
 use crate::core::{
-    aria_bool, data_flag, use_escape_layer, use_focus_trap, use_outside_scroll_lock, use_unique_id,
+    aria_bool, data_flag, merge_attributes, use_escape_layer, use_focus_trap,
+    use_outside_scroll_lock, use_unique_id,
 };
 
 /// Single searchable action inside [`CommandPaletteFrame`].
@@ -73,19 +75,16 @@ impl CommandItem {
 /// Filters command items case-insensitively by label, group, or subtitle.
 #[must_use]
 pub fn filter_command_items(items: &[CommandItem], query: &str) -> Vec<CommandItem> {
-    let needle = query.trim().to_ascii_lowercase();
+    let needle = query.trim().to_lowercase();
     if needle.is_empty() {
         return items.to_vec();
     }
     items
         .iter()
         .filter(|item| {
-            item.label.to_ascii_lowercase().contains(&needle)
-                || item.group.to_ascii_lowercase().contains(&needle)
-                || item
-                    .subtitle
-                    .as_deref()
-                    .is_some_and(|s| s.to_ascii_lowercase().contains(&needle))
+            item.label.to_lowercase().contains(&needle)
+                || item.group.to_lowercase().contains(&needle)
+                || item.subtitle.as_deref().is_some_and(|s| s.to_lowercase().contains(&needle))
         })
         .cloned()
         .collect()
@@ -118,6 +117,7 @@ pub fn CommandPaletteFrame(
     let mut active_idx = use_signal(|| 0usize);
     let listbox_id_sig = use_unique_id();
     let dialog_id = use_unique_id();
+    use_sync_explicit_id(dialog_id, &attributes);
     let mut open_sig = use_signal(|| open);
     let mut on_close_sig = use_signal(|| on_close);
     let mut items_sig = use_signal(|| items.clone());
@@ -151,13 +151,23 @@ pub fn CommandPaletteFrame(
         return rsx! {};
     }
     let listbox_id = listbox_id_sig.read().clone();
-    let did = dialog_id.read().clone();
+    let did = extract_id_attr(&attributes).unwrap_or_else(|| dialog_id.read().clone());
     let filtered_items = filtered.read().clone();
     let count = filtered_items.len();
-    let clamped_idx = if count == 0 { 0 } else { active_idx().min(count - 1) };
+    let has_results = count > 0;
+    let clamped_idx = if has_results { active_idx().min(count - 1) } else { 0 };
     let filtered_ids: Vec<String> = filtered_items.iter().map(|i| i.id.clone()).collect();
-    let active_descendant =
-        (!filtered_items.is_empty()).then(|| format!("{listbox_id}-opt-{clamped_idx}"));
+    let active_descendant = has_results.then(|| format!("{listbox_id}-opt-{clamped_idx}"));
+    let merged_attrs = merge_attributes(vec![
+        vec![
+            Attribute::new("id", did, None, false),
+            Attribute::new("role", "dialog", None, false),
+            Attribute::new("tabindex", "-1", None, false),
+            Attribute::new("aria-modal", aria_bool(true), None, false),
+            Attribute::new("aria-label", "Command palette", None, false),
+        ],
+        attributes,
+    ]);
 
     rsx! {
         div {
@@ -177,28 +187,16 @@ pub fn CommandPaletteFrame(
                 onkeydown: move |_| {},
             }
             div {
-                id: "{did}",
-                role: "dialog",
-                aria_modal: aria_bool(true),
-                "aria-label": "Command palette",
                 "data-slot": "command-palette",
-                onkeydown: move |evt| {
-                    if evt.key() == Key::Named(NamedKey::Escape) {
-                        evt.prevent_default();
-                        evt.stop_propagation();
-                        if let Some(handler) = *on_close_sig.peek() {
-                            handler.call(());
-                        }
-                    }
-                },
-                ..attributes,
+                onkeydown: move |evt| handle_palette_escape_fallback(&evt, on_close_sig),
+                ..merged_attrs,
                 div {
                     "data-slot": "command-palette-search",
                     input {
                         r#type: "search",
                         role: "combobox",
-                        aria_expanded: aria_bool(true),
-                        aria_controls: listbox_id.clone(),
+                        aria_expanded: aria_bool(has_results),
+                        aria_controls: has_results.then(|| listbox_id.clone()),
                         aria_activedescendant: active_descendant,
                         "aria-label": "Search commands",
                         placeholder,
@@ -209,7 +207,7 @@ pub fn CommandPaletteFrame(
                         },
                     }
                 }
-                if filtered_items.is_empty() {
+                if !has_results {
                     p { role: "status", "data-slot": "command-palette-empty", {empty_text} }
                 } else {
                     {render_command_list(&listbox_id, filtered_items, clamped_idx, on_select)}
@@ -217,6 +215,22 @@ pub fn CommandPaletteFrame(
             }
         }
     }
+}
+
+fn handle_palette_escape_fallback(
+    evt: &KeyboardEvent,
+    on_close_sig: Signal<Option<EventHandler<()>>>,
+) {
+    #[cfg(not(target_arch = "wasm32"))]
+    if evt.key() == Key::Named(NamedKey::Escape) {
+        evt.prevent_default();
+        evt.stop_propagation();
+        if let Some(handler) = *on_close_sig.peek() {
+            handler.call(());
+        }
+    }
+    #[cfg(target_arch = "wasm32")]
+    let _ = (evt, on_close_sig);
 }
 
 fn handle_palette_keydown(
@@ -235,6 +249,14 @@ fn handle_palette_keydown(
         Key::Named(NamedKey::ArrowUp) if count > 0 => {
             evt.prevent_default();
             active_idx.set(if clamped_idx == 0 { count - 1 } else { clamped_idx - 1 });
+        }
+        Key::Named(NamedKey::Home) if count > 0 => {
+            evt.prevent_default();
+            active_idx.set(0);
+        }
+        Key::Named(NamedKey::End) if count > 0 => {
+            evt.prevent_default();
+            active_idx.set(count - 1);
         }
         Key::Named(NamedKey::Enter) => {
             if let Some(chosen) = filtered_ids.get(clamped_idx).cloned() {
@@ -271,6 +293,7 @@ fn render_command_list(
                             id: "{opt_id}",
                             r#type: "button",
                             role: "option",
+                            tabindex: "-1",
                             aria_selected: aria_bool(selected),
                             "data-slot": "command-palette-item",
                             "data-active": data_flag(selected),

@@ -197,6 +197,7 @@ pub fn Stats(props: StatsProps) -> Element {
     let removed = (ctx.removed)();
     rsx! {
         span {
+            role: "group",
             "data-slot": "diff-stats",
             aria_label: "{added} additions, {removed} deletions",
             ..props.attributes,

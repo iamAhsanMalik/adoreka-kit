@@ -7,7 +7,7 @@ use dioxus::prelude::*;
 
 use crate::core::attributes::use_sync_explicit_id;
 use crate::core::{
-    RovingState, aria_bool, data_flag, dom, merge_attributes, use_escape_layer,
+    RovingState, aria_bool, data_flag, dom, merge_attributes, use_controlled, use_escape_layer,
     use_outside_dismiss_when, use_roving_state, use_unique_id,
 };
 
@@ -98,52 +98,49 @@ pub fn unread_notification_count(items: &[NotificationItem]) -> usize {
 }
 
 fn close_and_restore(
-    mut open: Signal<bool>,
+    set_open: Callback<bool>,
     trigger_mounted: CopyValue<Option<Rc<MountedData>>>,
     trigger_id: Signal<String>,
 ) {
-    open.set(false);
+    set_open.call(false);
     let mounted = trigger_mounted.try_peek().ok().and_then(|g| g.clone());
     let tid = trigger_id.try_peek().ok().map(|s| s.clone()).unwrap_or_default();
     dom::focus_mounted(mounted, &tid);
 }
 
-fn handle_notification_keydown(
-    idx: usize,
-    evt: &KeyboardEvent,
-    roving: RovingState,
-    open: Signal<bool>,
-    trigger_mounted: CopyValue<Option<Rc<MountedData>>>,
-    trigger_id: Signal<String>,
-) {
-    match evt.key() {
-        Key::Named(NamedKey::ArrowDown) => {
-            evt.prevent_default();
-            roving.focus_move(idx, 1, true);
+fn handle_notification_keydown(idx: usize, evt: &KeyboardEvent, h: &PanelHandlers) {
+    let Key::Named(key) = evt.key() else { return };
+    if matches!(key, NamedKey::ArrowDown | NamedKey::ArrowUp | NamedKey::Home | NamedKey::End) {
+        evt.prevent_default();
+    }
+    match key {
+        NamedKey::ArrowDown => {
+            let _ = h.roving.focus_move(idx, 1, true);
         }
-        Key::Named(NamedKey::ArrowUp) => {
-            evt.prevent_default();
-            roving.focus_move(idx, -1, true);
+        NamedKey::ArrowUp => {
+            let _ = h.roving.focus_move(idx, -1, true);
         }
-        Key::Named(NamedKey::Home) => {
-            evt.prevent_default();
-            roving.focus_first();
+        NamedKey::Home => {
+            let _ = h.roving.focus_first();
         }
-        Key::Named(NamedKey::End) => {
-            evt.prevent_default();
-            roving.focus_last();
+        NamedKey::End => {
+            let _ = h.roving.focus_last();
         }
-        Key::Named(NamedKey::Escape) => {
+        #[cfg(not(target_arch = "wasm32"))]
+        NamedKey::Escape => {
             evt.prevent_default();
-            close_and_restore(open, trigger_mounted, trigger_id);
+            close_and_restore(h.set_open, h.trigger_mounted, h.trigger_id);
         }
-        _ => {}
+        _ => {
+            #[cfg(target_arch = "wasm32")]
+            let _ = (h.set_open, h.trigger_mounted, h.trigger_id);
+        }
     }
 }
 
 #[derive(Clone, Copy)]
 struct PanelHandlers {
-    open: Signal<bool>,
+    set_open: Callback<bool>,
     roving: RovingState,
     trigger_mounted: CopyValue<Option<Rc<MountedData>>>,
     trigger_id: Signal<String>,
@@ -204,9 +201,7 @@ fn render_panel(
                                         onclick: move |_| if let Some(handler) = h.on_select {
                                             handler.call(item_id.clone());
                                         },
-                                        onkeydown: move |evt| handle_notification_keydown(
-                                            idx, &evt, h.roving, h.open, h.trigger_mounted, h.trigger_id,
-                                        ),
+                                        onkeydown: move |evt| handle_notification_keydown(idx, &evt, &h),
                                         span { "data-slot": "notification-title", {item.title} }
                                         span { "data-slot": "notification-time", {item.time} }
                                         if let Some(desc) = item.description {
@@ -236,9 +231,15 @@ fn render_panel(
 pub fn NotificationPopover(
     /// Notification entries rendered inside the panel.
     items: Vec<NotificationItem>,
-    /// Starts expanded when `true`.
+    /// Controlled open state.
+    #[props(default)]
+    open: ReadSignal<Option<bool>>,
+    /// Starts expanded when `true` (uncontrolled mode).
     #[props(default = false)]
     default_open: bool,
+    /// Callback invoked when the popover open state changes.
+    #[props(default)]
+    on_open_change: Callback<bool>,
     /// Optional footer action label (for example `"View all notifications"`).
     #[props(default)]
     footer_label: Option<String>,
@@ -255,31 +256,40 @@ pub fn NotificationPopover(
     #[props(extends = GlobalAttributes)]
     attributes: Vec<Attribute>,
 ) -> Element {
-    let mut open = use_signal(|| default_open);
+    let (open_state, set_open) = use_controlled(open, default_open, on_open_change);
+    let mut pending_focus = use_signal(|| None::<bool>);
     let root_id = use_unique_id();
     use_sync_explicit_id(root_id, &attributes);
     let trigger_id = use_unique_id();
     let trigger_mounted = use_hook(|| CopyValue::new(None::<Rc<MountedData>>));
     let panel_id = use_unique_id()();
     let roving = use_roving_state(0);
-    let entries: Vec<(String, bool)> =
-        (0..items.len()).map(|i| (format!("{panel_id}-item-{i}"), false)).collect();
-    roving.sync_items(entries);
-    use_escape_layer(open, move || close_and_restore(open, trigger_mounted, trigger_id));
-    use_outside_dismiss_when(root_id, open, move || open.set(false));
+    roving.sync_items((0..items.len()).map(|i| (format!("{panel_id}-item-{i}"), false)).collect());
+    use_effect(move || {
+        let pending = *pending_focus.read();
+        match (open_state(), pending) {
+            (false, Some(_)) => pending_focus.set(None),
+            (true, Some(first)) if roving.has_enabled_item() => {
+                pending_focus.set(None);
+                let _ = if first { roving.focus_first() } else { roving.focus_last() };
+            }
+            _ => {}
+        }
+    });
+    use_escape_layer(open_state, move || close_and_restore(set_open, trigger_mounted, trigger_id));
+    use_outside_dismiss_when(root_id, open_state, move || set_open.call(false));
 
     let unread = unread_notification_count(&items);
-    let trigger_label = if unread == 0 {
-        "Notifications".to_owned()
-    } else {
-        format!("{unread} unread notifications")
+    let trigger_label = match unread {
+        0 => "Notifications".to_owned(),
+        n => format!("{n} unread notifications"),
     };
     let merged = merge_attributes(vec![
         vec![Attribute::new("id", root_id.read().clone(), None, false)],
         attributes,
     ]);
     let handlers = PanelHandlers {
-        open,
+        set_open,
         roving,
         trigger_mounted,
         trigger_id,
@@ -287,18 +297,21 @@ pub fn NotificationPopover(
         on_select,
         on_footer_click,
     };
-
-    let controls_id = open().then_some(panel_id.clone());
+    let is_open = open_state();
+    let controls_id = is_open.then_some(panel_id.clone());
 
     rsx! {
         div {
             "data-slot": "notification-popover",
-            "data-open": data_flag(open()),
+            "data-open": data_flag(is_open),
             onkeydown: move |evt| {
-                if evt.key() == Key::Named(NamedKey::Escape) && open() {
+                #[cfg(not(target_arch = "wasm32"))]
+                if evt.key() == Key::Named(NamedKey::Escape) && *open_state.peek() {
                     evt.prevent_default();
-                    close_and_restore(open, trigger_mounted, trigger_id);
+                    close_and_restore(set_open, trigger_mounted, trigger_id);
                 }
+                #[cfg(target_arch = "wasm32")]
+                let _ = evt;
             },
             ..merged,
             button {
@@ -306,21 +319,24 @@ pub fn NotificationPopover(
                 r#type: "button",
                 "aria-label": trigger_label,
                 aria_haspopup: "dialog",
-                aria_expanded: aria_bool(open()),
+                aria_expanded: aria_bool(is_open),
                 aria_controls: controls_id,
                 "data-slot": "notification-trigger",
                 onmounted: move |evt| { let mut tm = trigger_mounted; tm.set(Some(evt.data())); },
-                onclick: move |_| open.set(!open()),
+                onclick: move |_| set_open.call(!*open_state.peek()),
                 onkeydown: move |evt: KeyboardEvent| {
-                    if evt.key() == Key::Named(NamedKey::ArrowDown) && !open() {
+                    if evt.key() == Key::Named(NamedKey::ArrowDown) {
                         evt.prevent_default();
-                        open.set(true);
-                        roving.focus_first();
+                        if *open_state.peek() { roving.focus_first(); } else { pending_focus.set(Some(true)); set_open.call(true); }
                     }
                 },
-                span { "data-slot": "notification-badge", "{unread}" }
+                span {
+                    "data-slot": "notification-badge",
+                    aria_hidden: (unread == 0).then_some("true"),
+                    "{unread}"
+                }
             }
-            if open() {
+            if is_open {
                 {render_panel(&panel_id, items, unread, footer_label, &handlers)}
             }
         }

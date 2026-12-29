@@ -51,14 +51,18 @@ pub fn pagination_pages(
     let right = cur.saturating_add(sibling_count).min(total - 1);
     let mut out = Vec::with_capacity(max_inline);
     out.push(PaginationToken::Page(1));
-    if left > 2 {
+    if left > 3 {
         out.push(PaginationToken::Ellipsis);
+    } else if left == 3 {
+        out.push(PaginationToken::Page(2));
     }
     for p in left..=right {
         out.push(PaginationToken::Page(p));
     }
-    if right < total - 1 {
+    if right.saturating_add(2) < total {
         out.push(PaginationToken::Ellipsis);
+    } else if right.saturating_add(2) == total {
+        out.push(PaginationToken::Page(total.saturating_sub(1)));
     }
     out.push(PaginationToken::Page(total));
     out
@@ -150,6 +154,9 @@ pub struct LinkProps {
     /// Optional target URL; renders `<a>` when set and `<button type="button">` otherwise.
     #[props(default)]
     pub href: Option<String>,
+    /// Optional one-based page number wired to [`PaginationContext`] when inside [`Root`].
+    #[props(default)]
+    pub page: Option<usize>,
     /// Marks the active page with `aria-current="page"`.
     #[props(default = false)]
     pub active: bool,
@@ -169,23 +176,32 @@ pub struct LinkProps {
 /// Page link or button (`aria-current="page"` when active).
 #[component]
 pub fn Link(props: LinkProps) -> Element {
+    let ctx = try_use_context::<PaginationContext>();
+    let is_active =
+        props.active || props.page.is_some_and(|p| ctx.is_some_and(|c| (c.page)() == p));
+    let activate = move || {
+        if !props.disabled {
+            if let (Some(c), Some(p)) = (ctx, props.page) {
+                c.on_page_change.call(p);
+            }
+            props.on_select.call(());
+        }
+    };
     if let Some(href) = props.href {
         let safe_href =
             (!props.disabled).then(|| crate::core::sanitize::sanitize_href(&href)).flatten();
+        let needs_link_role = safe_href.is_none();
         rsx! {
             a {
                 href: safe_href,
+                role: needs_link_role.then_some("link"),
                 tabindex: props.disabled.then_some("-1"),
-                aria_current: props.active.then_some("page"),
+                aria_current: is_active.then_some("page"),
                 aria_disabled: props.disabled.then_some("true"),
                 "data-slot": "pagination-link",
-                "data-active": data_flag(props.active),
+                "data-active": data_flag(is_active),
                 "data-disabled": data_flag(props.disabled),
-                onclick: move |_| {
-                    if !props.disabled {
-                        props.on_select.call(());
-                    }
-                },
+                onclick: move |_| activate(),
                 ..props.attributes,
                 {props.children}
             }
@@ -195,15 +211,11 @@ pub fn Link(props: LinkProps) -> Element {
             button {
                 r#type: "button",
                 disabled: props.disabled,
-                aria_current: props.active.then_some("page"),
+                aria_current: is_active.then_some("page"),
                 "data-slot": "pagination-link",
-                "data-active": data_flag(props.active),
+                "data-active": data_flag(is_active),
                 "data-disabled": data_flag(props.disabled),
-                onclick: move |_| {
-                    if !props.disabled {
-                        props.on_select.call(());
-                    }
-                },
+                onclick: move |_| activate(),
                 ..props.attributes,
                 {props.children}
             }
@@ -231,17 +243,21 @@ pub struct NavButtonProps {
 /// Previous-page button.
 #[component]
 pub fn Previous(props: NavButtonProps) -> Element {
+    let ctx = try_use_context::<PaginationContext>();
+    let is_disabled =
+        props.disabled || ctx.is_some_and(|c| (c.total_pages)().is_some() && (c.page)() <= 1);
+    let has_children = props.children.is_some();
     rsx! {
         button {
             r#type: "button",
-            disabled: props.disabled,
-            aria_label: "Go to previous page",
+            disabled: is_disabled,
+            aria_label: (!has_children).then_some("Go to previous page"),
             "data-slot": "pagination-previous",
-            "data-disabled": data_flag(props.disabled),
+            "data-disabled": data_flag(is_disabled),
             onclick: move |_| {
-                if !props.disabled {
-                    props.on_select.call(());
-                }
+                if is_disabled { return; }
+                if let Some(c) = ctx { c.on_page_change.call((c.page)().saturating_sub(1).max(1)); }
+                props.on_select.call(());
             },
             ..props.attributes,
             if let Some(children) = props.children { {children} } else { "Previous" }
@@ -252,17 +268,24 @@ pub fn Previous(props: NavButtonProps) -> Element {
 /// Next-page button.
 #[component]
 pub fn Next(props: NavButtonProps) -> Element {
+    let ctx = try_use_context::<PaginationContext>();
+    let is_disabled =
+        props.disabled || ctx.is_some_and(|c| (c.total_pages)().is_some_and(|t| (c.page)() >= t));
+    let has_children = props.children.is_some();
     rsx! {
         button {
             r#type: "button",
-            disabled: props.disabled,
-            aria_label: "Go to next page",
+            disabled: is_disabled,
+            aria_label: (!has_children).then_some("Go to next page"),
             "data-slot": "pagination-next",
-            "data-disabled": data_flag(props.disabled),
+            "data-disabled": data_flag(is_disabled),
             onclick: move |_| {
-                if !props.disabled {
-                    props.on_select.call(());
+                if is_disabled { return; }
+                if let Some(c) = ctx {
+                    let raw = (c.page)().saturating_add(1);
+                    c.on_page_change.call((c.total_pages)().map_or(raw, |t| raw.min(t.max(1))));
                 }
+                props.on_select.call(());
             },
             ..props.attributes,
             if let Some(children) = props.children { {children} } else { "Next" }

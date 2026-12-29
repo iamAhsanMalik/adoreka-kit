@@ -134,22 +134,22 @@ fn group_blocks(blocks: &[MarkdownBlock]) -> Vec<GroupedBlock<'_>> {
 fn render_block(idx: usize, block: &MarkdownBlock) -> Element {
     match block {
         MarkdownBlock::Heading { level: 1, text, id } => {
-            rsx! { h1 { key: "{idx}", id: "{id}", "{text}" } }
+            rsx! { h1 { key: "{idx}", id: "{id}", InlineText { text: text.clone() } } }
         }
         MarkdownBlock::Heading { level: 2, text, id } => {
-            rsx! { h2 { key: "{idx}", id: "{id}", "{text}" } }
+            rsx! { h2 { key: "{idx}", id: "{id}", InlineText { text: text.clone() } } }
         }
         MarkdownBlock::Heading { level: 3, text, id } => {
-            rsx! { h3 { key: "{idx}", id: "{id}", "{text}" } }
+            rsx! { h3 { key: "{idx}", id: "{id}", InlineText { text: text.clone() } } }
         }
         MarkdownBlock::Heading { level: 4, text, id } => {
-            rsx! { h4 { key: "{idx}", id: "{id}", "{text}" } }
+            rsx! { h4 { key: "{idx}", id: "{id}", InlineText { text: text.clone() } } }
         }
         MarkdownBlock::Heading { level: 5, text, id } => {
-            rsx! { h5 { key: "{idx}", id: "{id}", "{text}" } }
+            rsx! { h5 { key: "{idx}", id: "{id}", InlineText { text: text.clone() } } }
         }
         MarkdownBlock::Heading { text, id, .. } => {
-            rsx! { h6 { key: "{idx}", id: "{id}", "{text}" } }
+            rsx! { h6 { key: "{idx}", id: "{id}", InlineText { text: text.clone() } } }
         }
         MarkdownBlock::Rule => rsx! { hr { key: "{idx}" } },
         MarkdownBlock::ListItem(text) => {
@@ -171,6 +171,7 @@ fn render_block(idx: usize, block: &MarkdownBlock) -> Element {
         MarkdownBlock::CodeBlock { language, code } => rsx! {
             pre {
                 key: "{idx}",
+                tabindex: "0",
                 "data-slot": "text-view-code",
                 "data-language": language.clone(),
                 code { "{code}" }
@@ -188,7 +189,7 @@ fn InlineText(text: String) -> Element {
     rsx! {
         for (idx, span) in spans.into_iter().enumerate() {
             match span {
-                InlineSpan::Text(s) => rsx! { span { key: "{idx}", "{s}" } },
+                InlineSpan::Text(s) => rsx! { Fragment { key: "{idx}", "{s}" } },
                 InlineSpan::Code(s) => rsx! { code { key: "{idx}", "{s}" } },
                 InlineSpan::Bold(s) => rsx! { strong { key: "{idx}", "{s}" } },
                 InlineSpan::Link { label, url } => {
@@ -217,6 +218,7 @@ pub struct CodeBlockProps {
 pub fn CodeBlock(props: CodeBlockProps) -> Element {
     rsx! {
         pre {
+            tabindex: "0",
             "data-slot": "text-view-code",
             "data-language": props.language,
             ..props.attributes,

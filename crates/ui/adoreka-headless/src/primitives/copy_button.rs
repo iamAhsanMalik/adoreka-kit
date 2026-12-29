@@ -46,21 +46,23 @@ pub fn CopyButton(
         }
     });
 
-    let current_label = if copied() {
-        copied_label.unwrap_or_else(|| "Copied".to_owned())
+    let is_copied = copied();
+    let copied_text = copied_label.unwrap_or_else(|| "Copied".to_owned());
+    let current_label =
+        if is_copied { copied_text.clone() } else { label.unwrap_or_else(|| "Copy".to_owned()) };
+    let accessible_label = if is_copied {
+        copied_text.clone()
     } else {
-        label.unwrap_or_else(|| "Copy".to_owned())
+        aria_label.unwrap_or_else(|| current_label.clone())
     };
-    let accessible_label = aria_label.unwrap_or_else(|| current_label.clone());
 
     rsx! {
         button {
             r#type: "button",
             disabled,
             "data-slot": "copy-button",
-            "data-copied": data_flag(copied()),
+            "data-copied": data_flag(is_copied),
             "aria-label": accessible_label,
-            aria_live: "polite",
             onclick: move |_| {
                 if disabled || !copy_to_clipboard(&text) {
                     return;
@@ -79,6 +81,14 @@ pub fn CopyButton(
             },
             ..attributes,
             {current_label}
+        }
+        span {
+            role: "status",
+            aria_live: "polite",
+            style: "position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0;",
+            if is_copied {
+                {copied_text}
+            }
         }
     }
 }

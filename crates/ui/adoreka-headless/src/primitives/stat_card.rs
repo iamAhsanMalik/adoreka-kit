@@ -39,18 +39,28 @@ pub fn sparkline_polyline_points(values: &[f64], width: f64, height: f64) -> Str
     let min_val = finite.iter().copied().fold(f64::INFINITY, f64::min);
     let max_val = finite.iter().copied().fold(f64::NEG_INFINITY, f64::max);
     let raw_span = max_val - min_val;
-    let has_span = raw_span.is_finite() && raw_span > 1e-9;
-    let span = if has_span { raw_span } else { 1.0 };
+    let (use_half, span) = if raw_span.is_finite() {
+        (false, raw_span)
+    } else {
+        (true, max_val * 0.5 - min_val * 0.5)
+    };
+    let has_span = span.is_finite() && span > 0.0;
     let denom = f64::from(u32::try_from(finite.len().saturating_sub(1)).unwrap_or(u32::MAX));
-    let pad = 2.0;
-    let usable_h = (height - pad * 2.0).max(1.0);
+    let pad = if height > 4.0 { 2.0 } else { 0.0 };
+    let usable_h = (height - pad * 2.0).max(0.0);
 
     finite
         .iter()
         .enumerate()
         .filter_map(|(idx, &val)| {
             let x = (f64::from(u32::try_from(idx).unwrap_or(u32::MAX)) / denom) * width;
-            let norm = if has_span { (val - min_val) / span } else { 0.5 };
+            let norm = if !has_span {
+                0.5
+            } else if use_half {
+                ((val * 0.5) - (min_val * 0.5)) / span
+            } else {
+                (val - min_val) / span
+            };
             let y = height - pad - norm * usable_h;
             (x.is_finite() && y.is_finite()).then(|| format!("{x:.1},{y:.1}"))
         })

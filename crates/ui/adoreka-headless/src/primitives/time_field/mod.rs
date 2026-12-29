@@ -1,130 +1,16 @@
 //! Accessible segmented time input primitives (`TimeValue`, `role="spinbutton"`).
 
+mod value;
+
 use dioxus::prelude::keyboard_types::{Key, NamedKey};
 use dioxus::prelude::*;
 
 use crate::core::{RovingState, data_flag, use_controlled, use_roving_state};
 
+pub use value::{TimeSegmentKind, TimeValue};
+use value::{apply_segment_digit, set_segment_bound};
+
 const PERIOD_SLOT: usize = 3;
-
-/// Wall-clock time value with wrapping arithmetic helpers.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub struct TimeValue {
-    /// Hour in 24-hour format (`0..=23`).
-    pub hour: u8,
-    /// Minute (`0..=59`).
-    pub minute: u8,
-    /// Second (`0..=59`).
-    pub second: u8,
-}
-
-const fn wrap_add(val: u8, delta: i8, modulus: i16) -> u8 {
-    // rem_euclid guarantees 0..modulus which fits in u8 for 24 and 60.
-    #[allow(clippy::cast_sign_loss, clippy::cast_possible_truncation)]
-    {
-        (val as i16 + delta as i16).rem_euclid(modulus) as u8
-    }
-}
-
-impl TimeValue {
-    /// Creates a normalized [`TimeValue`].
-    pub const fn new(hour: u8, minute: u8, second: u8) -> Self {
-        Self { hour: hour % 24, minute: minute % 60, second: second % 60 }
-    }
-    /// Normalizes out-of-range fields modulo `24`, `60`, and `60`.
-    #[must_use]
-    pub const fn normalize(self) -> Self {
-        Self::new(self.hour, self.minute, self.second)
-    }
-    /// Returns the 12-hour clock representation (`1..=12`).
-    pub const fn hour_12(self) -> u8 {
-        if self.hour.is_multiple_of(12) { 12 } else { self.hour % 12 }
-    }
-    /// Returns `true` when `hour >= 12` (PM).
-    pub const fn is_pm(self) -> bool {
-        self.hour >= 12
-    }
-    /// Adds `delta` hours wrapping modulo 24.
-    #[must_use]
-    pub const fn add_hours(self, delta: i8) -> Self {
-        let base = self.normalize();
-        Self { hour: wrap_add(base.hour, delta, 24), ..base }
-    }
-    /// Adds `delta` minutes wrapping modulo 60.
-    #[must_use]
-    pub const fn add_minutes(self, delta: i8) -> Self {
-        let base = self.normalize();
-        Self { minute: wrap_add(base.minute, delta, 60), ..base }
-    }
-    /// Adds `delta` seconds wrapping modulo 60.
-    #[must_use]
-    pub const fn add_seconds(self, delta: i8) -> Self {
-        let base = self.normalize();
-        Self { second: wrap_add(base.second, delta, 60), ..base }
-    }
-    /// Switches AM to PM or PM to AM by toggling 12 hours.
-    #[must_use]
-    pub const fn toggle_period(self) -> Self {
-        let base = self.normalize();
-        Self { hour: (base.hour + 12) % 24, ..base }
-    }
-}
-
-/// Editable component segment inside a [`Root`] time field.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum TimeSegmentKind {
-    /// Hour segment.
-    Hour,
-    /// Minute segment.
-    Minute,
-    /// Second segment.
-    Second,
-}
-
-impl TimeSegmentKind {
-    const fn slot_index(self) -> usize {
-        match self {
-            Self::Hour => 0,
-            Self::Minute => 1,
-            Self::Second => 2,
-        }
-    }
-}
-
-fn apply_segment_digit(
-    time: TimeValue,
-    kind: TimeSegmentKind,
-    hour_12: bool,
-    prev: Option<u8>,
-    digit: u8,
-) -> (TimeValue, Option<u8>) {
-    let (b, d) = (time.normalize(), digit % 10);
-    let combined = prev.map_or(d, |p| p.saturating_mul(10).saturating_add(d));
-    if kind == TimeSegmentKind::Hour && hour_12 {
-        let (h12, buf) = if (1..=12).contains(&combined) {
-            (combined, if prev.is_some() || d > 1 { None } else { Some(d) })
-        } else if prev.is_some() && combined == 0 {
-            (12, None)
-        } else if d == 0 {
-            return (b, Some(0));
-        } else {
-            (d, if d > 1 { None } else { Some(d) })
-        };
-        let h24 = (h12 % 12) + if b.is_pm() { 12 } else { 0 };
-        return (TimeValue::new(h24, b.minute, b.second), buf);
-    }
-    let (max_val, cap) = if kind == TimeSegmentKind::Hour { (23, 2) } else { (59, 5) };
-    let (val, buf) = (
-        if combined <= max_val { combined } else { d },
-        if prev.is_some() || d > cap { None } else { Some(d) },
-    );
-    let next = match kind {
-        TimeSegmentKind::Hour => TimeValue::new(val, b.minute, b.second),
-        TimeSegmentKind::Minute => TimeValue::new(b.hour, val, b.second),
-        TimeSegmentKind::Second => TimeValue::new(b.hour, b.minute, val),
-    };
-    (next, buf)
-}
 
 #[derive(Clone, Copy)]
 struct TimeFieldCtx {
@@ -205,31 +91,43 @@ fn handle_segment_key(
     if (ctx.disabled)() {
         return;
     }
-    let (t, slot) = ((ctx.value)(), kind.slot_index());
+    let (t, slot, h12) = ((ctx.value)(), kind.slot_index(), *ctx.hour_12_mode.peek());
+    let mods = evt.modifiers();
+    let shortcut = mods.ctrl() || mods.meta() || mods.alt();
     match evt.key() {
         Key::Named(k @ (NamedKey::ArrowUp | NamedKey::ArrowDown)) => {
             evt.prevent_default();
             buf.set(None);
             let d = if k == NamedKey::ArrowUp { 1 } else { -1 };
-            let next = match kind {
+            ctx.set_value.call(match kind {
                 TimeSegmentKind::Hour => t.add_hours(d),
                 TimeSegmentKind::Minute => t.add_minutes(d),
                 TimeSegmentKind::Second => t.add_seconds(d),
-            };
-            ctx.set_value.call(next);
+            });
         }
         Key::Named(k @ (NamedKey::ArrowLeft | NamedKey::ArrowRight)) => {
             evt.prevent_default();
             buf.set(None);
             ctx.roving.focus_move(slot, if k == NamedKey::ArrowRight { 1 } else { -1 }, false);
         }
-        Key::Character(ref ch) if ch.len() == 1 => {
+        Key::Named(k @ (NamedKey::Home | NamedKey::End | NamedKey::Backspace)) => {
+            evt.prevent_default();
+            buf.set(None);
+            let next = match k {
+                NamedKey::End => set_segment_bound(t, kind, h12, true),
+                NamedKey::Backspace if kind == TimeSegmentKind::Hour && h12 => {
+                    TimeValue::new(if t.is_pm() { 12 } else { 0 }, t.minute, t.second)
+                }
+                _ => set_segment_bound(t, kind, h12, false),
+            };
+            ctx.set_value.call(next);
+        }
+        Key::Character(ref ch) if !shortcut && ch.len() == 1 => {
             if let Some(d) = ch.chars().next().and_then(|c| c.to_digit(10)) {
                 evt.prevent_default();
                 // to_digit(10) always yields 0..=9.
                 #[allow(clippy::cast_possible_truncation)]
-                let (next, nbuf) =
-                    apply_segment_digit(t, kind, *ctx.hour_12_mode.peek(), *buf.peek(), d as u8);
+                let (next, nbuf) = apply_segment_digit(t, kind, h12, *buf.peek(), d as u8);
                 buf.set(nbuf);
                 ctx.set_value.call(next);
             }
@@ -294,6 +192,8 @@ fn handle_period_key(ctx: &TimeFieldCtx, evt: &KeyboardEvent) {
         return;
     }
     let cur = (ctx.value)();
+    let mods = evt.modifiers();
+    let shortcut = mods.ctrl() || mods.meta() || mods.alt();
     let next = match evt.key() {
         Key::Named(NamedKey::ArrowUp | NamedKey::ArrowDown) => Some(cur.toggle_period()),
         Key::Named(k @ (NamedKey::ArrowLeft | NamedKey::ArrowRight)) => {
@@ -305,10 +205,10 @@ fn handle_period_key(ctx: &TimeFieldCtx, evt: &KeyboardEvent) {
             );
             return;
         }
-        Key::Character(ref c) if c.eq_ignore_ascii_case("a") => {
+        Key::Character(ref c) if !shortcut && c.eq_ignore_ascii_case("a") => {
             Some(if cur.is_pm() { cur.toggle_period() } else { cur })
         }
-        Key::Character(ref c) if c.eq_ignore_ascii_case("p") => {
+        Key::Character(ref c) if !shortcut && c.eq_ignore_ascii_case("p") => {
             Some(if cur.is_pm() { cur } else { cur.toggle_period() })
         }
         _ => None,
@@ -327,17 +227,17 @@ pub fn Period(props: PeriodProps) -> Element {
     let ctx = use_context::<TimeFieldCtx>();
     let (t, is_disabled) = ((ctx.value)(), (ctx.disabled)());
     let pid = ctx.roving.item_id(PERIOD_SLOT);
+    let label = if t.is_pm() { "PM" } else { "AM" };
     ctx.roving.register(PERIOD_SLOT, pid.clone(), is_disabled);
     rsx! {
         button {
-            id: "{pid}", r#type: "button", aria_label: "AM or PM", disabled: is_disabled,
+            id: "{pid}", r#type: "button", aria_label: "{label}, period", disabled: is_disabled,
             "data-slot": "time-period",
             onmounted: move |evt| ctx.roving.register_mounted(PERIOD_SLOT, evt.data()),
             onfocus: move |_| ctx.roving.set_focused(PERIOD_SLOT),
             onclick: move |_| if !(ctx.disabled)() { ctx.set_value.call((ctx.value)().toggle_period()); },
             onkeydown: move |evt| handle_period_key(&ctx, &evt),
-            ..props.attributes,
-            if t.is_pm() { "PM" } else { "AM" }
+            ..props.attributes, "{label}"
         }
     }
 }

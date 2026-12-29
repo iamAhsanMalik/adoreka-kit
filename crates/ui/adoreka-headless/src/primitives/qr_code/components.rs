@@ -5,6 +5,7 @@ use dioxus::prelude::*;
 use super::matrix::{
     QrErrorCorrection, QrShape, QrStatus, QrTimerStyle, encode_code128_bars, encode_qr_matrix,
 };
+use super::svg_path::build_qr_path;
 
 #[derive(Clone, Copy)]
 struct QrCtx {
@@ -108,17 +109,14 @@ pub fn Frame(props: FrameProps) -> Element {
                 "data-error": "payload-too-large",
                 role: "alert",
                 ..props.attributes,
+                "QR code payload exceeds maximum capacity"
                 {props.children}
             }
         };
     };
     let s = mat.size;
     let total = s + QR_QUIET_ZONE * 2;
-    let rx = match *ctx.shape.read() {
-        QrShape::Square => "0",
-        QrShape::Rounded => "0.25",
-        QrShape::Dots => "0.5",
-    };
+    let path_d = build_qr_path(mat, *ctx.shape.read(), QR_QUIET_ZONE);
     rsx! {
         div {
             "data-slot": "qr-frame",
@@ -128,20 +126,7 @@ pub fn Frame(props: FrameProps) -> Element {
                 "aria-label": "{props.aria_label}",
                 view_box: "0 0 {total} {total}",
                 fill: "currentColor",
-                for y in 0..s {
-                    for x in 0..s {
-                        if mat.get(x, y) {
-                            rect {
-                                key: "{x}-{y}",
-                                x: "{x + QR_QUIET_ZONE}",
-                                y: "{y + QR_QUIET_ZONE}",
-                                width: "1",
-                                height: "1",
-                                rx: "{rx}",
-                            }
-                        }
-                    }
-                }
+                path { d: "{path_d}" }
             }
             {props.children}
         }
@@ -264,6 +249,7 @@ pub fn Barcode(props: BarcodeProps) -> Element {
                 "data-slot": "qr-barcode",
                 "data-error": "unsupported-character",
                 ..props.attributes,
+                "Barcode contains unsupported characters"
             }
         };
     };

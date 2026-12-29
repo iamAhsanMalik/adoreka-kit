@@ -4,20 +4,19 @@ use std::cell::Cell;
 use std::collections::HashMap;
 use std::rc::Rc;
 
-use dioxus::prelude::keyboard_types::{Key, NamedKey};
 use dioxus::prelude::*;
 
 mod navigation;
+mod option;
 
-use crate::core::{
-    RovingState, aria_bool, data_flag, use_controlled, use_roving_state, use_unique_id,
-};
+use crate::core::{RovingState, use_controlled, use_roving_state, use_unique_id};
 
 pub use navigation::{
     Description, DescriptionProps, Header, HeaderProps, Navigation, NavigationProps, Next,
     NextProps, Prev, PrevProps, Progress, ProgressProps, Step, StepProps, Submit, SubmitProps,
     Title, TitleProps,
 };
+pub use option::{Option, OptionItem, OptionProps};
 
 /// Toggles `option` inside `selected` in single- or multi-choice mode.
 pub fn toggle_answer(selected: &[String], option: &str, multiple: bool) -> Vec<String> {
@@ -38,8 +37,9 @@ pub(super) struct QuestionnaireCtx {
     pub step: Memo<usize>,
     pub set_step: Callback<usize>,
     pub total_steps: Signal<usize>,
-    answers: Signal<HashMap<String, Vec<String>>>,
-    on_answers_change: Callback<HashMap<String, Vec<String>>>,
+    pub title_id: Signal<Option<String>>,
+    pub(super) answers: Signal<HashMap<String, Vec<String>>>,
+    pub(super) on_answers_change: Signal<Callback<HashMap<String, Vec<String>>>>,
 }
 
 /// Public handle returned by [`use_questionnaire`] for inspecting and updating survey state.
@@ -81,7 +81,7 @@ impl QuestionnaireHandle {
             map.insert(key.into(), values);
             map.clone()
         };
-        self.0.on_answers_change.call(snapshot);
+        (*self.0.on_answers_change.peek()).call(snapshot);
     }
 }
 
@@ -93,15 +93,18 @@ pub fn use_questionnaire() -> Option<QuestionnaireHandle> {
 #[derive(Clone, Copy)]
 pub(super) struct StepCtx {
     pub index: Signal<usize>,
+    pub next_question: CopyValue<usize>,
+    pub title_id: Signal<Option<String>>,
 }
 
 #[derive(Clone)]
-struct QuestionCtx {
-    key: Signal<String>,
-    multiple: Signal<bool>,
-    fallback: Signal<Vec<String>>,
-    roving: RovingState,
-    next_opt: Rc<Cell<usize>>,
+pub(super) struct QuestionCtx {
+    pub(super) key: Signal<String>,
+    pub(super) multiple: Signal<bool>,
+    pub(super) fallback: Signal<Vec<String>>,
+    pub(super) roving: RovingState,
+    pub(super) next_opt: Rc<Cell<usize>>,
+    pub(super) option_values: CopyValue<HashMap<usize, String>>,
 }
 
 /// Props for [`Root`].
@@ -141,15 +144,22 @@ pub fn Root(props: RootProps) -> Element {
             total_steps.set(total_prop);
         }
     }));
+    let on_answers_prop = props.on_answers_change;
+    let mut on_answers_change = use_signal(|| on_answers_prop);
+    use_effect(use_reactive!(|(on_answers_prop,)| {
+        on_answers_change.set(on_answers_prop);
+    }));
     let (step, set_step) =
         use_controlled(props.step, props.default_step.min(total_prop - 1), props.on_step_change);
     let answers = use_signal(HashMap::<String, Vec<String>>::new);
+    let title_id = use_signal(|| None::<String>);
     use_context_provider(|| QuestionnaireCtx {
         step,
         set_step,
         total_steps,
+        title_id,
         answers,
-        on_answers_change: props.on_answers_change,
+        on_answers_change,
     });
     rsx! {
         form {
@@ -167,7 +177,7 @@ pub fn Root(props: RootProps) -> Element {
 /// Props for [`Question`].
 #[derive(Props, Clone, PartialEq)]
 pub struct QuestionProps {
-    /// Optional stable answer key (defaults to a unique auto-generated key scoped to the step).
+    /// Optional stable answer key (defaults to a deterministic key scoped to the step).
     #[props(default)]
     pub name: Option<String>,
     /// Allows selecting multiple answers when `true`.
@@ -183,17 +193,40 @@ pub struct QuestionProps {
     pub children: Element,
 }
 
+fn fallback_question_key(
+    step_ctx: Option<StepCtx>,
+    q_idx: Option<usize>,
+    auto_id: Signal<String>,
+) -> String {
+    match (step_ctx, q_idx) {
+        (Some(sc), Some(i)) => format!("step-{}-q-{i}", *sc.index.read()),
+        _ => format!("step-0-{}", auto_id.read()),
+    }
+}
+
+fn has_aria_label(attrs: &[Attribute]) -> bool {
+    attrs.iter().any(|a| a.name == "aria-label" || a.name == "aria-labelledby")
+}
+
 /// Question group (`role="group"` or `role="radiogroup"`) with persisted cross-step answers.
 #[component]
 pub fn Question(props: QuestionProps) -> Element {
+    let root_ctx = try_use_context::<QuestionnaireCtx>();
     let step_ctx = try_use_context::<StepCtx>();
     let auto_id = use_unique_id();
+    let q_idx = use_hook(|| {
+        step_ctx.map(|mut sc| {
+            let i = *sc.next_question.peek();
+            sc.next_question.set(i.saturating_add(1));
+            i
+        })
+    });
     let name_init = props.name.clone();
     let mult_prop = props.multiple;
     let mut key = use_signal(move || {
-        name_init.unwrap_or_else(|| {
-            let s = step_ctx.map_or(0, |sc| *sc.index.read());
-            format!("step-{s}-{}", auto_id.peek())
+        name_init.unwrap_or_else(|| match (step_ctx, q_idx) {
+            (Some(sc), Some(i)) => format!("step-{}-q-{i}", *sc.index.peek()),
+            _ => format!("step-0-{}", auto_id.peek()),
         })
     });
     let mut multiple = use_signal(|| mult_prop);
@@ -202,137 +235,39 @@ pub fn Question(props: QuestionProps) -> Element {
             multiple.set(mult_prop);
         }
     }));
-    let name_fx = props.name;
-    use_effect(move || {
-        let next_key = name_fx.clone().unwrap_or_else(|| {
-            let s = step_ctx.map_or(0, |sc| *sc.index.read());
-            format!("step-{s}-{}", auto_id.read())
-        });
+    let name_prop = props.name;
+    use_effect(use_reactive!(|(name_prop,)| {
+        let next_key = name_prop.unwrap_or_else(|| fallback_question_key(step_ctx, q_idx, auto_id));
         if *key.peek() != next_key {
             key.set(next_key);
         }
-    });
+    }));
     let fallback = use_signal(|| props.default_value);
     let roving = use_roving_state(0);
     let next_opt = use_hook(|| Rc::new(Cell::new(0usize)));
-    use_context_provider(|| QuestionCtx { key, multiple, fallback, roving, next_opt });
+    let option_values = use_hook(|| CopyValue::new(HashMap::new()));
+    use_context_provider(|| QuestionCtx {
+        key,
+        multiple,
+        fallback,
+        roving,
+        next_opt,
+        option_values,
+    });
+    let labelled_by = if !mult_prop && !has_aria_label(&props.attributes) {
+        step_ctx
+            .and_then(|sc| sc.title_id.read().clone())
+            .or_else(|| root_ctx.and_then(|rc| rc.title_id.read().clone()))
+    } else {
+        None
+    };
     rsx! {
         div {
             role: if mult_prop { "group" } else { "radiogroup" },
+            aria_labelledby: labelled_by,
             "data-slot": "questionnaire-question",
             ..props.attributes,
             {props.children}
         }
     }
 }
-
-/// Props for [`OptionItem`].
-#[derive(Props, Clone, PartialEq)]
-pub struct OptionProps {
-    /// Answer value token.
-    pub value: String,
-    /// Additional HTML attributes.
-    #[props(extends = GlobalAttributes)]
-    pub attributes: Vec<Attribute>,
-    /// Option label.
-    pub children: Element,
-}
-
-fn handle_option_keydown(qctx: &QuestionCtx, opt_idx: usize, evt: &KeyboardEvent) {
-    if *qctx.multiple.peek() {
-        return;
-    }
-    match evt.key() {
-        Key::Named(NamedKey::ArrowRight | NamedKey::ArrowDown) => {
-            evt.prevent_default();
-            qctx.roving.focus_move(opt_idx, 1, true);
-        }
-        Key::Named(NamedKey::ArrowLeft | NamedKey::ArrowUp) => {
-            evt.prevent_default();
-            qctx.roving.focus_move(opt_idx, -1, true);
-        }
-        Key::Named(NamedKey::Home) => {
-            evt.prevent_default();
-            qctx.roving.focus_first();
-        }
-        Key::Named(NamedKey::End) => {
-            evt.prevent_default();
-            qctx.roving.focus_last();
-        }
-        _ => {}
-    }
-}
-
-/// Selectable answer button (`role="checkbox"` or `role="radio"`).
-#[component]
-pub fn OptionItem(props: OptionProps) -> Element {
-    let mut qctx = use_context::<QuestionCtx>();
-    let root_ctx = try_use_context::<QuestionnaireCtx>();
-    let opt_idx = use_hook(|| {
-        let i = qctx.next_opt.get();
-        qctx.next_opt.set(i.saturating_add(1));
-        i
-    });
-    let opt_id = qctx.roving.item_id(opt_idx);
-    let is_multiple = *qctx.multiple.read();
-    qctx.roving.register(opt_idx, opt_id.clone(), false);
-    let cur_key = qctx.key.read().clone();
-    let is_selected = root_ctx
-        .and_then(|r| r.answers.read().get(&cur_key).map(|v| v.contains(&props.value)))
-        .unwrap_or_else(|| qctx.fallback.read().contains(&props.value));
-    let val = props.value.clone();
-    let tab_index = if is_multiple {
-        None
-    } else if qctx.roving.is_tab_stop(opt_idx) {
-        Some("0")
-    } else {
-        Some("-1")
-    };
-    let qctx_key = qctx.clone();
-    let qctx_focus = qctx.clone();
-    let qctx_mount = qctx.clone();
-    rsx! {
-        button {
-            id: opt_id,
-            r#type: "button",
-            role: if is_multiple { "checkbox" } else { "radio" },
-            aria_checked: aria_bool(is_selected),
-            tabindex: tab_index,
-            "data-slot": "questionnaire-option",
-            "data-selected": data_flag(is_selected),
-            onmounted: move |evt| qctx_mount.roving.register_mounted(opt_idx, evt.data()),
-            onfocus: move |_| {
-                if !*qctx_focus.multiple.peek() {
-                    qctx_focus.roving.set_focused(opt_idx);
-                }
-            },
-            onclick: move |_| {
-                let (k, mult) = (qctx.key.peek().clone(), *qctx.multiple.peek());
-                if let Some(mut root) = root_ctx {
-                    let cur = root
-                        .answers
-                        .read()
-                        .get(&k)
-                        .cloned()
-                        .unwrap_or_else(|| qctx.fallback.read().clone());
-                    let next = toggle_answer(&cur, &val, mult);
-                    let snap = {
-                        let mut map = root.answers.write();
-                        map.insert(k, next);
-                        map.clone()
-                    };
-                    root.on_answers_change.call(snap);
-                } else {
-                    let next = toggle_answer(&qctx.fallback.read(), &val, mult);
-                    qctx.fallback.set(next);
-                }
-            },
-            onkeydown: move |evt: KeyboardEvent| handle_option_keydown(&qctx_key, opt_idx, &evt),
-            ..props.attributes,
-            {props.children}
-        }
-    }
-}
-
-/// Alias matching upstream naming (`Questionnaire::Option`).
-pub use OptionItem as Option;

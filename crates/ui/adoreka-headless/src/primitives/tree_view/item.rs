@@ -7,14 +7,16 @@ use dioxus_vdom::use_drop;
 use super::{TreeCtx, TreeNodeMeta};
 use crate::core::{aria_bool, data_flag};
 
-#[derive(Clone)]
+#[derive(Clone, Copy)]
 struct TreeItemCtx {
-    id: String,
+    id: Signal<String>,
+    level: Signal<usize>,
 }
 
-#[derive(Clone)]
+#[derive(Clone, Copy)]
 struct TreeParentCtx {
-    id: String,
+    id: Signal<String>,
+    level: Signal<usize>,
 }
 
 /// Props for [`Item`].
@@ -22,9 +24,12 @@ struct TreeParentCtx {
 pub struct ItemProps {
     /// Unique identifier for this tree node.
     pub id: String,
-    /// Nesting depth (`1`-indexed) emitted as `aria-level`.
-    #[props(default = 1)]
-    pub level: usize,
+    /// Optional nesting depth (`1`-indexed) emitted as `aria-level`.
+    ///
+    /// When omitted, automatically derives `parent_level + 1` from the enclosing [`Content`]
+    /// group, defaulting to `1` for root nodes.
+    #[props(default)]
+    pub level: Option<usize>,
     /// Optional explicit override for whether this node is an expandable branch.
     ///
     /// When omitted, `aria-expanded` is emitted only if this item has a [`Content`] child
@@ -42,50 +47,73 @@ pub struct ItemProps {
 #[component]
 pub fn Item(props: ItemProps) -> Element {
     let ctx = use_context::<TreeCtx>();
-    let parent_id = try_use_context::<TreeParentCtx>().map(|p| p.id);
-    let is_expanded = ctx.is_expanded(&props.id);
-    let is_selected = ctx.is_selected(&props.id);
-    let is_branch = props.expandable.unwrap_or_else(|| is_expanded || ctx.is_branch(&props.id));
-    let tab_index = if ctx.is_tab_stop(&props.id) { 0 } else { -1 };
-    let dom_id = ctx.dom_id(&props.id);
-
-    let (id_eff, parent_eff, level_eff) = (props.id.clone(), parent_id.clone(), props.level);
-    use_effect(use_reactive!(|(id_eff, parent_eff, level_eff)| {
-        ctx.register_visible(TreeNodeMeta { id: id_eff, parent_id: parent_eff, level: level_eff });
+    let parent_ctx = try_use_context::<TreeParentCtx>();
+    let derived_level = props.level.map_or_else(
+        || parent_ctx.map_or(1, |p| (*p.level.read()).saturating_add(1)),
+        |l| l.max(1),
+    );
+    let id_prop = props.id;
+    let id_eff = id_prop.clone();
+    let mut id_sig = use_signal(|| id_prop.clone());
+    let mut level_sig = use_signal(|| derived_level);
+    use_effect(use_reactive!(|(id_eff, derived_level)| {
+        let prev_id = id_sig.peek().clone();
+        if prev_id != id_eff {
+            ctx.unregister_visible(&prev_id);
+            id_sig.set(id_eff.clone());
+        }
+        if *level_sig.peek() != derived_level {
+            level_sig.set(derived_level);
+        }
     }));
-    let id_drop = props.id.clone();
-    use_drop(move || ctx.unregister_visible(&id_drop));
+    use_effect(move || {
+        let cur_id = id_sig.read().clone();
+        let cur_level = *level_sig.read();
+        let cur_parent = parent_ctx.map(|p| p.id.read().clone());
+        ctx.register_visible(TreeNodeMeta { id: cur_id, parent_id: cur_parent, level: cur_level });
+    });
+    use_drop(move || {
+        if let Ok(cur_id) = id_sig.try_peek() {
+            ctx.unregister_visible(&cur_id);
+        }
+    });
 
-    use_context_provider(|| TreeItemCtx { id: props.id.clone() });
-    let (id_mount, id_focus, id_click, id_key) =
-        (props.id.clone(), props.id.clone(), props.id.clone(), props.id.clone());
+    let is_expanded = ctx.is_expanded(&id_prop);
+    let is_selected = ctx.is_selected(&id_prop);
+    let is_branch = props.expandable.unwrap_or_else(|| is_expanded || ctx.is_branch(&id_prop));
+    let tab_index = if ctx.is_tab_stop(&id_prop) { 0 } else { -1 };
+    let dom_id = ctx.dom_id(&id_prop);
+    use_context_provider(|| TreeItemCtx { id: id_sig, level: level_sig });
 
     rsx! {
         div {
             id: "{dom_id}",
             role: "treeitem",
             tabindex: "{tab_index}",
-            aria_level: "{props.level}",
+            aria_level: "{derived_level}",
             aria_expanded: is_branch.then_some(aria_bool(is_expanded)),
             aria_selected: aria_bool(is_selected),
             "data-slot": "tree-view-item",
             "data-state": if is_expanded { "open" } else { "closed" },
             "data-selected": data_flag(is_selected),
-            onmounted: move |evt| ctx.register_mounted(id_mount.clone(), evt.data()),
+            onmounted: move |evt| ctx.register_mounted(id_sig.peek().clone(), evt.data()),
             onfocus: move |evt| {
                 evt.stop_propagation();
-                ctx.set_focused(&id_focus);
+                ctx.set_focused(&id_sig.peek());
             },
             onclick: move |evt| {
                 evt.stop_propagation();
-                ctx.focus_node(&id_click);
-                ctx.select_node(&id_click);
+                let cur_id = id_sig.peek().clone();
+                ctx.focus_node(&cur_id);
+                ctx.select_node(&cur_id);
                 if is_branch {
-                    ctx.toggle_branch(&id_click);
+                    ctx.toggle_branch(&cur_id);
                 }
             },
             onkeydown: move |evt: KeyboardEvent| {
-                handle_tree_keydown(&evt, &ctx, &id_key, parent_id.as_deref(), is_branch);
+                let cur_id = id_sig.peek().clone();
+                let pid = parent_ctx.map(|p| p.id.peek().clone());
+                handle_tree_keydown(&evt, &ctx, &cur_id, pid.as_deref(), is_branch);
             },
             ..props.attributes,
             {props.children}
@@ -107,7 +135,7 @@ fn handle_tree_keydown(
             if is_branch && !ctx.expanded.peek().contains(id) {
                 ctx.set_branch_expanded(id, true);
             } else if is_branch {
-                ctx.focus_neighbor(id, 1);
+                ctx.focus_first_child(id);
             }
         }
         Key::Named(NamedKey::ArrowLeft) => {
@@ -196,21 +224,32 @@ pub struct ContentProps {
 pub fn Content(props: ContentProps) -> Element {
     let mut ctx = use_context::<TreeCtx>();
     let item = use_context::<TreeItemCtx>();
-    let id_reg = item.id.clone();
-    let id_drop = item.id.clone();
-    use_effect(use_reactive!(|(id_reg,)| {
-        if !ctx.branch_ids.peek().contains(&id_reg) {
-            ctx.branch_ids.write().insert(id_reg);
-        }
-    }));
-    use_drop(move || {
-        if let Ok(mut set) = ctx.branch_ids.try_write() {
-            set.remove(&id_drop);
+    let mut last_id = use_signal(|| None::<String>);
+    use_effect(move || {
+        let cur_id = item.id.read().clone();
+        let prev = last_id.peek().clone();
+        if prev.as_deref() != Some(cur_id.as_str()) {
+            let mut set = ctx.branch_ids.write();
+            if let Some(old) = prev {
+                set.remove(&old);
+            }
+            set.insert(cur_id.clone());
+            drop(set);
+            last_id.set(Some(cur_id));
         }
     });
-    use_context_provider(|| TreeParentCtx { id: item.id.clone() });
+    use_drop(move || {
+        if let Ok(prev) = last_id.try_peek()
+            && let Some(old) = prev.as_deref()
+            && let Ok(mut set) = ctx.branch_ids.try_write()
+        {
+            set.remove(old);
+        }
+    });
+    use_context_provider(|| TreeParentCtx { id: item.id, level: item.level });
 
-    if !ctx.is_expanded(&item.id) {
+    let cur_id = item.id.read().clone();
+    if !ctx.is_expanded(&cur_id) {
         return rsx! {};
     }
     rsx! {
@@ -239,8 +278,9 @@ pub struct IndicatorProps {
 pub fn Indicator(props: IndicatorProps) -> Element {
     let ctx = use_context::<TreeCtx>();
     let item = use_context::<TreeItemCtx>();
-    let is_expanded = ctx.is_expanded(&item.id);
-    let is_selected = ctx.is_selected(&item.id);
+    let cur_id = item.id.read().clone();
+    let is_expanded = ctx.is_expanded(&cur_id);
+    let is_selected = ctx.is_selected(&cur_id);
     rsx! {
         span {
             aria_hidden: "true",

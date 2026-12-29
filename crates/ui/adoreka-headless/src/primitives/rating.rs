@@ -63,6 +63,10 @@ pub struct RootProps {
     pub children: Element,
 }
 
+fn sanitize_rating(v: f64, max_f: f64) -> f64 {
+    if v.is_finite() { v.clamp(0.0, max_f) } else { 0.0 }
+}
+
 /// Top-level rating radio group (`role="radiogroup"`).
 #[component]
 pub fn Root(props: RootProps) -> Element {
@@ -82,8 +86,14 @@ pub fn Root(props: RootProps) -> Element {
     // Precision is exact for realistic rating scales.
     #[allow(clippy::cast_precision_loss)]
     let max_f = max_prop as f64;
-    let (value, set_value) =
-        use_controlled(props.value, props.default_value.clamp(0.0, max_f), props.on_value_change);
+    let initial = sanitize_rating(props.default_value, max_f);
+    let (raw_value, set_value) = use_controlled(props.value, initial, props.on_value_change);
+    let value = use_memo(move || {
+        // Precision is exact for realistic rating scales.
+        #[allow(clippy::cast_precision_loss)]
+        let cur_max_f = (*max.read()).max(1) as f64;
+        sanitize_rating(raw_value(), cur_max_f)
+    });
     let roving = use_roving_state(0);
 
     use_effect(move || {
@@ -180,13 +190,19 @@ pub fn Item(props: ItemProps) -> Element {
     let is_disabled = (ctx.disabled)();
     ctx.roving.register(idx, item_id.read().clone(), is_disabled);
 
+    let half = *ctx.allow_half.read();
     // Precision is exact for realistic rating scales.
     #[allow(clippy::cast_precision_loss)]
     let item_f = props.value as f64;
     let is_filled = current >= item_f;
-    let is_checked = (current - item_f).abs() < 0.01;
+    let is_half = half && (current - (item_f - 0.5)).abs() < 1e-6;
+    let is_checked = (current - item_f).abs() < 0.01 || is_half;
     let tab_index = if active_tab_stop(current, max_val) == props.value { 0 } else { -1 };
-    let label = format!("{} out of {max_val}", props.value);
+    let label = if is_half {
+        format!("{} out of {max_val}", item_f - 0.5)
+    } else {
+        format!("{} out of {max_val}", props.value)
+    };
     let merged = merge_attributes(vec![
         vec![Attribute::new("id", item_id.read().clone(), None, false)],
         props.attributes,
@@ -202,6 +218,7 @@ pub fn Item(props: ItemProps) -> Element {
             tabindex: "{tab_index}",
             "data-slot": "rating-item",
             "data-filled": data_flag(is_filled),
+            "data-half": data_flag(is_half),
             onmounted: move |evt| ctx.roving.register_mounted(idx, evt.data()),
             onfocus: move |_| ctx.roving.set_focused(idx),
             onclick: move |_| {

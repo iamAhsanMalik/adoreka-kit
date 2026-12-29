@@ -73,17 +73,22 @@ fn handle_menu_item_keydown(
             evt.prevent_default();
             roving.focus_last();
         }
+        #[cfg(not(target_arch = "wasm32"))]
         Key::Named(NamedKey::Escape) => {
             evt.prevent_default();
             close_and_restore(open, trigger_mounted, trigger_id);
         }
         Key::Named(NamedKey::Tab) => open.set(false),
-        _ => {}
+        _ => {
+            #[cfg(target_arch = "wasm32")]
+            let _ = (open, trigger_mounted, trigger_id);
+        }
     }
 }
 
 fn render_split_menu(
     menu_id: &str,
+    menu_aria_label: &str,
     align_attr: &'static str,
     items: Vec<SplitButtonItem>,
     roving: RovingState,
@@ -96,6 +101,7 @@ fn render_split_menu(
         div {
             id: menu_id.to_owned(),
             role: "menu",
+            "aria-label": menu_aria_label.to_owned(),
             "data-slot": "split-button-menu",
             "data-align": align_attr,
             for (idx, item) in items.into_iter().enumerate() {
@@ -166,10 +172,14 @@ pub fn SplitButton(
     attributes: Vec<Attribute>,
 ) -> Element {
     let mut open = use_signal(|| false);
+    let mut pending_focus = use_signal(|| None::<bool>);
     let mut disabled_sig = use_signal(|| disabled);
     use_effect(use_reactive!(|(disabled,)| {
         if *disabled_sig.peek() != disabled {
             disabled_sig.set(disabled);
+        }
+        if disabled && *open.peek() {
+            open.set(false);
         }
     }));
     let is_open = use_memo(move || open() && !disabled_sig());
@@ -185,6 +195,26 @@ pub fn SplitButton(
         .map(|(i, it)| (format!("{menu_id}-item-{i}"), it.disabled))
         .collect();
     roving.sync_items(entries);
+    use_effect(move || {
+        let open_now = is_open();
+        let pending = *pending_focus.read();
+        if !open_now {
+            if pending.is_some() {
+                pending_focus.set(None);
+            }
+            return;
+        }
+        if let Some(first) = pending
+            && roving.has_enabled_item()
+        {
+            pending_focus.set(None);
+            if first {
+                roving.focus_first();
+            } else {
+                roving.focus_last();
+            }
+        }
+    });
     use_escape_layer(is_open, move || close_and_restore(open, trigger_mounted, trigger_id));
     use_outside_dismiss_when(root_id, is_open, move || open.set(false));
 
@@ -215,16 +245,23 @@ pub fn SplitButton(
             button {
                 id: trigger_id.read().clone(), r#type: "button", disabled,
                 "data-slot": "split-button-trigger",
-                "aria-label": menu_aria_label, aria_haspopup: "menu",
+                "aria-label": menu_aria_label.clone(), aria_haspopup: "menu",
                 aria_expanded: aria_bool(is_open()),
                 aria_controls: controls_id,
                 onmounted: move |evt| { let mut tm = trigger_mounted; tm.set(Some(evt.data())); },
-                onclick: move |_| if !disabled { open.set(!open()); },
+                onclick: move |_| if !disabled { let next = !*open.peek(); open.set(next); },
                 onkeydown: move |evt: KeyboardEvent| {
                     if disabled { return; }
                     match evt.key() {
-                        Key::Named(NamedKey::ArrowDown) => { evt.prevent_default(); open.set(true); roving.focus_first(); }
-                        Key::Named(NamedKey::ArrowUp) => { evt.prevent_default(); open.set(true); roving.focus_last(); }
+                        Key::Named(NamedKey::ArrowDown) => {
+                            evt.prevent_default();
+                            if is_open() { roving.focus_first(); } else { pending_focus.set(Some(true)); open.set(true); }
+                        }
+                        Key::Named(NamedKey::ArrowUp) => {
+                            evt.prevent_default();
+                            if is_open() { roving.focus_last(); } else { pending_focus.set(Some(false)); open.set(true); }
+                        }
+                        #[cfg(not(target_arch = "wasm32"))]
                         Key::Named(NamedKey::Escape) if is_open() => { evt.prevent_default(); open.set(false); }
                         _ => {}
                     }
@@ -232,7 +269,7 @@ pub fn SplitButton(
                 "▾"
             }
             if is_open() {
-                {render_split_menu(&menu_id, align_attr, items, roving, open, trigger_mounted, trigger_id, on_select)}
+                {render_split_menu(&menu_id, &menu_aria_label, align_attr, items, roving, open, trigger_mounted, trigger_id, on_select)}
             }
         }
     }

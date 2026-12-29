@@ -22,7 +22,7 @@ pub fn evaluate_password_strength(candidate: &str) -> u8 {
     if candidate.chars().any(|c| !c.is_alphanumeric()) {
         score += 1;
     }
-    score
+    score.clamp(1, 4)
 }
 
 /// Password input control with accessible show/hide toggle and optional strength meter.

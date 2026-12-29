@@ -18,12 +18,12 @@ struct MeterCtx {
 pub struct RootProps {
     /// Current scalar value.
     pub value: ReadSignal<f64>,
-    /// Minimum bound.
-    #[props(default = ReadSignal::new(Signal::new(0.0)))]
-    pub min: ReadSignal<f64>,
-    /// Maximum bound.
-    #[props(default = ReadSignal::new(Signal::new(100.0)))]
-    pub max: ReadSignal<f64>,
+    /// Minimum bound (defaults to `0.0`).
+    #[props(default)]
+    pub min: Option<f64>,
+    /// Maximum bound (defaults to `100.0`).
+    #[props(default)]
+    pub max: Option<f64>,
     /// Additional HTML attributes.
     #[props(extends = GlobalAttributes)]
     pub attributes: Vec<Attribute>,
@@ -31,19 +31,47 @@ pub struct RootProps {
     pub children: Element,
 }
 
+fn compute_meter_metrics(raw_min: f64, raw_max: f64, raw_val: f64) -> (f64, f64, f64, f64) {
+    let min = if raw_min.is_finite() { raw_min } else { 0.0 };
+    let max = if raw_max.is_finite() && raw_max > min {
+        raw_max
+    } else {
+        let fallback = min + 100.0;
+        if fallback.is_finite() && fallback > min { fallback } else { min }
+    };
+    let value = if raw_val.is_finite() { raw_val.clamp(min, max) } else { min };
+    let span = max - min;
+    let raw_pct = if span.is_finite() && span > 0.0 {
+        ((value - min) / span) * 100.0
+    } else {
+        let half_span = max * 0.5 - min * 0.5;
+        if half_span.is_finite() && half_span > 0.0 {
+            ((value * 0.5 - min * 0.5) / half_span) * 100.0
+        } else {
+            0.0
+        }
+    };
+    let pct = if raw_pct.is_finite() { raw_pct.clamp(0.0, 100.0) } else { 0.0 };
+    (min, max, value, pct)
+}
+
 /// Container exposing WAI-ARIA `role="meter"` semantics.
 #[component]
 pub fn Root(props: RootProps) -> Element {
-    let metrics = use_memo(move || {
-        let raw_min = (props.min)();
-        let min = if raw_min.is_finite() { raw_min } else { 0.0 };
-        let raw_max = (props.max)();
-        let max = if raw_max.is_finite() && raw_max > min { raw_max } else { min + 100.0 };
-        let raw_val = (props.value)();
-        let value = if raw_val.is_finite() { raw_val.clamp(min, max) } else { min };
-        let pct = ((value - min) / (max - min)) * 100.0;
-        (min, max, value, pct)
-    });
+    let min_prop = props.min.unwrap_or(0.0);
+    let max_prop = props.max.unwrap_or(100.0);
+    let mut min_sig = use_signal(|| min_prop);
+    let mut max_sig = use_signal(|| max_prop);
+    use_effect(use_reactive!(|(min_prop, max_prop)| {
+        if min_sig.peek().to_bits() != min_prop.to_bits() {
+            min_sig.set(min_prop);
+        }
+        if max_sig.peek().to_bits() != max_prop.to_bits() {
+            max_sig.set(max_prop);
+        }
+    }));
+    let metrics =
+        use_memo(move || compute_meter_metrics(*min_sig.read(), *max_sig.read(), (props.value)()));
     let pct = use_memo(move || metrics().3);
     let label_id = use_unique_id();
     let label_count = use_signal(|| 0usize);

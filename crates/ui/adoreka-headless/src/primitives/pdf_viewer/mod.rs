@@ -70,6 +70,12 @@ pub fn sanitize_zoom(zoom: f64) -> f64 {
     if zoom.is_finite() { zoom.clamp(MIN_ZOOM, MAX_ZOOM) } else { 1.0 }
 }
 
+fn is_managed_pdf_param(tok: &str) -> bool {
+    tok.split_once('=').is_some_and(|(key, _)| {
+        key.eq_ignore_ascii_case("page") || key.eq_ignore_ascii_case("zoom")
+    })
+}
+
 /// Builds a PDF iframe URL with `#page={page}&zoom={zoom_percent}` merged cleanly into any
 /// existing URL fragment so viewer parameters (such as `toolbar=0`) are preserved and stale
 /// `page`/`zoom` values are replaced without creating duplicate `#` delimiters.
@@ -79,7 +85,7 @@ pub fn build_pdf_frame_url(url: &str, page: usize, zoom_percent: u16) -> String 
     let mut parts: Vec<String> = fragment
         .split('#')
         .flat_map(|seg| seg.split('&'))
-        .filter(|tok| !tok.is_empty() && !tok.starts_with("page=") && !tok.starts_with("zoom="))
+        .filter(|tok| !tok.is_empty() && !is_managed_pdf_param(tok))
         .map(str::to_owned)
         .collect();
     parts.push(format!("page={}", page.max(1)));
@@ -105,6 +111,40 @@ fn is_editable_target() -> bool {
 
 #[cfg(not(target_arch = "wasm32"))]
 const fn is_editable_target() -> bool {
+    false
+}
+
+#[cfg(target_arch = "wasm32")]
+fn is_interactive_control_focused() -> bool {
+    let Some(el) = web_sys::window().and_then(|w| w.document()).and_then(|d| d.active_element())
+    else {
+        return false;
+    };
+    let tag = el.tag_name();
+    if tag.eq_ignore_ascii_case("BUTTON")
+        || tag.eq_ignore_ascii_case("A")
+        || tag.eq_ignore_ascii_case("SUMMARY")
+    {
+        return true;
+    }
+    el.get_attribute("role").is_some_and(|role| {
+        matches!(
+            role.to_ascii_lowercase().as_str(),
+            "slider"
+                | "button"
+                | "link"
+                | "spinbutton"
+                | "tab"
+                | "menuitem"
+                | "switch"
+                | "checkbox"
+                | "radio"
+        )
+    })
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+const fn is_interactive_control_focused() -> bool {
     false
 }
 
@@ -251,19 +291,27 @@ pub fn Root(props: RootProps) -> Element {
                     return;
                 }
                 match evt.key() {
-                    Key::Named(NamedKey::PageDown | NamedKey::ArrowRight) => {
+                    Key::Named(NamedKey::PageDown) => {
                         evt.prevent_default();
                         ctx.next_page();
                     }
-                    Key::Named(NamedKey::PageUp | NamedKey::ArrowLeft) => {
+                    Key::Named(NamedKey::PageUp) => {
                         evt.prevent_default();
                         ctx.prev_page();
                     }
-                    Key::Named(NamedKey::Home) => {
+                    Key::Named(NamedKey::ArrowRight) if !is_interactive_control_focused() => {
+                        evt.prevent_default();
+                        ctx.next_page();
+                    }
+                    Key::Named(NamedKey::ArrowLeft) if !is_interactive_control_focused() => {
+                        evt.prevent_default();
+                        ctx.prev_page();
+                    }
+                    Key::Named(NamedKey::Home) if !is_interactive_control_focused() => {
                         evt.prevent_default();
                         ctx.go_to_page(1);
                     }
-                    Key::Named(NamedKey::End) => {
+                    Key::Named(NamedKey::End) if !is_interactive_control_focused() => {
                         evt.prevent_default();
                         let last = *ctx.total_pages.read();
                         ctx.go_to_page(last);

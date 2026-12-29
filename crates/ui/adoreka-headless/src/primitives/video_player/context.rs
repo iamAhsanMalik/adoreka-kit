@@ -56,6 +56,8 @@ pub struct VideoPlayerContext {
     pub volume: Signal<f32>,
     /// Current playback time in seconds.
     pub current_time: Signal<f64>,
+    /// Monotonic counter incremented on every explicit [`Self::seek`] request.
+    pub seek_nonce: Signal<u64>,
     /// Known duration in seconds.
     pub duration: Signal<f64>,
     /// Playback speed multiplier (`0.5..=2.0`).
@@ -66,6 +68,7 @@ pub struct VideoPlayerContext {
     pub pip: Signal<bool>,
     /// Subtitles visibility flag.
     pub subtitles_enabled: Signal<bool>,
+    pub(super) video_id: Signal<String>,
 }
 
 impl VideoPlayerContext {
@@ -81,11 +84,13 @@ impl VideoPlayerContext {
         self.muted.set(next);
     }
 
-    /// Seeks to `secs` clamped to `[0.0, duration]`.
+    /// Seeks to `secs` clamped to `[0.0, duration]`, incrementing [`Self::seek_nonce`].
     pub fn seek(&mut self, secs: f64) {
         let max = (*self.duration.read()).max(0.0);
         let safe = if secs.is_finite() { secs.clamp(0.0, max) } else { 0.0 };
         self.current_time.set(safe);
+        let next_nonce = (*self.seek_nonce.peek()).wrapping_add(1);
+        self.seek_nonce.set(next_nonce);
     }
 
     /// Seeks relative to current playback time.

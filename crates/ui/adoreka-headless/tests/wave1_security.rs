@@ -250,7 +250,10 @@ fn qr_frame_and_barcode_components_include_iso_quiet_zones() {
 
     let html = render(CodesApp);
     assert!(html.contains(&expected_qr_box), "missing QR quiet zone box: {expected_qr_box}");
-    assert!(html.contains("x=\"4\"") && html.contains("y=\"4\""));
+    assert!(
+        html.contains("<path d=\"M4 4"),
+        "expected QR path starting at quiet zone (4,4): {html}"
+    );
     assert!(html.contains(&expected_bar_box), "missing barcode quiet zone box: {expected_bar_box}");
     assert!(html.contains("x=\"10\""));
 }

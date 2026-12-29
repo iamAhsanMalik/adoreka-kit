@@ -24,18 +24,22 @@ pub struct PreviousProps {
 #[component]
 pub fn Previous(props: PreviousProps) -> Element {
     let ctx = use_context::<CarouselCtx>();
+    let count = ctx.slide_count();
+    let is_disabled = count == 0 || (!*ctx.loop_slides.read() && (ctx.active)() == 0);
     rsx! {
         button {
             r#type: "button",
+            disabled: is_disabled,
             aria_label: "{props.aria_label}",
             "data-slot": "carousel-prev",
             onclick: move |_| {
-                let next = roving_next_index(
-                    (ctx.active)(),
-                    ctx.slide_count(),
-                    -1,
-                    *ctx.loop_slides.peek(),
-                );
+                let total = ctx.slide_count_peek();
+                let cur = (ctx.active)();
+                let loop_s = *ctx.loop_slides.peek();
+                if total == 0 || (!loop_s && cur == 0) {
+                    return;
+                }
+                let next = roving_next_index(cur, total, -1, loop_s);
                 ctx.set_active.call(next);
             },
             ..props.attributes,
@@ -62,18 +66,23 @@ pub struct NextProps {
 #[component]
 pub fn Next(props: NextProps) -> Element {
     let ctx = use_context::<CarouselCtx>();
+    let count = ctx.slide_count();
+    let is_disabled =
+        count == 0 || (!*ctx.loop_slides.read() && (ctx.active)() >= count.saturating_sub(1));
     rsx! {
         button {
             r#type: "button",
+            disabled: is_disabled,
             aria_label: "{props.aria_label}",
             "data-slot": "carousel-next",
             onclick: move |_| {
-                let next = roving_next_index(
-                    (ctx.active)(),
-                    ctx.slide_count(),
-                    1,
-                    *ctx.loop_slides.peek(),
-                );
+                let total = ctx.slide_count_peek();
+                let cur = (ctx.active)();
+                let loop_s = *ctx.loop_slides.peek();
+                if total == 0 || (!loop_s && cur >= total.saturating_sub(1)) {
+                    return;
+                }
+                let next = roving_next_index(cur, total, 1, loop_s);
                 ctx.set_active.call(next);
             },
             ..props.attributes,
@@ -85,6 +94,9 @@ pub fn Next(props: NextProps) -> Element {
 /// Props for [`Indicators`].
 #[derive(Props, Clone, PartialEq)]
 pub struct IndicatorsProps {
+    /// Accessible label for the indicator tablist.
+    #[props(default = "Slide indicators".to_string())]
+    pub aria_label: String,
     /// Additional HTML attributes.
     #[props(extends = GlobalAttributes)]
     pub attributes: Vec<Attribute>,
@@ -99,6 +111,7 @@ pub fn Indicators(props: IndicatorsProps) -> Element {
     rsx! {
         div {
             role: "tablist",
+            aria_label: "{props.aria_label}",
             aria_orientation: ctx.orientation.read().as_str(),
             "data-slot": "carousel-indicators",
             ..props.attributes,

@@ -5,7 +5,7 @@ use std::collections::HashSet;
 use dioxus::prelude::*;
 use dioxus_vdom::use_drop;
 
-use crate::core::{aria_bool, data_flag, use_controlled};
+use crate::core::{data_flag, use_controlled};
 
 #[derive(Clone, Copy)]
 struct SettingsCtx {
@@ -46,7 +46,7 @@ pub fn Root(props: RootProps) -> Element {
     let search = use_signal(String::new);
     use_context_provider(|| SettingsCtx { active_section, set_section, search });
     let is_searching = use_memo(move || !search.read().trim().is_empty());
-    rsx! { div { "data-slot": "settings", "data-active-section": "{active_section()}", "data-searching": aria_bool(is_searching()), ..props.attributes, {props.children} } }
+    rsx! { div { "data-slot": "settings", "data-active-section": "{active_section()}", "data-searching": data_flag(is_searching()), ..props.attributes, {props.children} } }
 }
 
 /// Props for [`Search`].
@@ -99,10 +99,10 @@ pub struct NavItemProps {
 /// Button switching the active settings [`Section`].
 #[component]
 pub fn NavItem(props: NavItemProps) -> Element {
-    let ctx = use_context::<SettingsCtx>();
+    let mut ctx = use_context::<SettingsCtx>();
     let active = ctx.active_section.read().as_str() == props.section_id;
     let id = props.section_id.clone();
-    rsx! { button { r#type: "button", aria_current: active.then_some("page"), aria_pressed: aria_bool(active), "data-slot": "settings-nav-item", "data-active": data_flag(active), onclick: move |_| ctx.set_section.call(id.clone()), ..props.attributes, {props.children} } }
+    rsx! { button { r#type: "button", aria_current: active.then_some("page"), "data-slot": "settings-nav-item", "data-active": data_flag(active), onclick: move |_| { if !ctx.search.peek().is_empty() { ctx.search.set(String::new()); } ctx.set_section.call(id.clone()); }, ..props.attributes, {props.children} } }
 }
 
 /// Props for [`Content`].
@@ -146,14 +146,13 @@ pub fn Section(props: SectionProps) -> Element {
     let (active, visible) = ctx.map_or((true, true), |c| {
         let active_id = c.active_section.read();
         let query = c.search.read();
-        let q = query.trim().to_ascii_lowercase();
+        let q = query.trim().to_lowercase();
         let is_active = active_id.is_empty() || active_id.as_str() == props.id;
         if q.is_empty() {
             (is_active, is_active)
         } else {
-            let id_match = props.id.to_ascii_lowercase().contains(&q);
-            let kw_match =
-                props.keywords.as_deref().is_some_and(|k| k.to_ascii_lowercase().contains(&q));
+            let id_match = props.id.to_lowercase().contains(&q);
+            let kw_match = props.keywords.as_deref().is_some_and(|k| k.to_lowercase().contains(&q));
             (is_active, id_match || kw_match || !matched_items.read().is_empty())
         }
     });
@@ -203,9 +202,9 @@ fn use_section_item_match(
     });
     use_effect(use_reactive!(|(keywords,)| {
         let (Some(c), Some(mut s), Some(k)) = (ctx, sec, key) else { return };
-        let q = c.search.read().trim().to_ascii_lowercase();
-        let hit = !q.is_empty()
-            && keywords.as_deref().is_some_and(|kw| kw.to_ascii_lowercase().contains(&q));
+        let q = c.search.read().trim().to_lowercase();
+        let hit =
+            !q.is_empty() && keywords.as_deref().is_some_and(|kw| kw.to_lowercase().contains(&q));
         if hit != s.matched_items.peek().contains(&k) {
             let mut set = s.matched_items.write();
             let _ = if hit { set.insert(k) } else { set.remove(&k) };
@@ -226,9 +225,8 @@ pub fn Item(props: ItemProps) -> Element {
     let ctx = try_use_context::<SettingsCtx>();
     let sec = try_use_context::<SectionCtx>();
     let visible = ctx.is_none_or(|c| {
-        let q = c.search.read().trim().to_ascii_lowercase();
-        q.is_empty()
-            || props.keywords.as_deref().is_none_or(|k| k.to_ascii_lowercase().contains(&q))
+        let q = c.search.read().trim().to_lowercase();
+        q.is_empty() || props.keywords.as_deref().is_none_or(|k| k.to_lowercase().contains(&q))
     });
     use_section_item_match(ctx, sec, props.keywords);
     rsx! { div { hidden: !visible, "data-slot": "settings-item", "data-hidden": data_flag(!visible), ..props.attributes, {props.children} } }

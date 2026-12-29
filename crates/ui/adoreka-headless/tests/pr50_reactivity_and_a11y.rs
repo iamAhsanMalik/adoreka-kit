@@ -90,7 +90,10 @@ fn qr_code_updates_shape_and_status_reactively() {
     }
 
     let html = render_after_ticks(VirtualDom::new(Host), 4);
-    assert!(html.contains("rx=\"0.5\""), "expected dot rx in QR SVG: {html}");
+    assert!(
+        html.contains("<path ") && html.contains("a.5 .5 0 1 0"),
+        "expected dot path arc in QR SVG: {html}"
+    );
     assert!(
         html.contains("data-slot=\"qr-status-overlay\" data-status=\"expired\"")
             || html.contains("data-status=\"expired\""),

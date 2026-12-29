@@ -60,11 +60,14 @@ pub fn ThemeToggle(
         (None, Some(ctx)) => *ctx.mode.read(),
         (None, None) => *internal_mode.read(),
     };
-    let initial_idx = SEGMENTED_MODES.iter().position(|&m| m == current).unwrap_or(0);
-    let roving = use_roving_state(initial_idx);
+    let active_idx = SEGMENTED_MODES.iter().position(|&m| m == current).unwrap_or(0);
+    let roving = use_roving_state(active_idx);
     roving.sync_items(
         SEGMENTED_MODES.iter().enumerate().map(|(idx, _)| (roving.item_id(idx), false)).collect(),
     );
+    use_effect(use_reactive!(|(active_idx,)| {
+        roving.set_focused(active_idx);
+    }));
 
     let mut select_mode = move |next: ThemeMode| {
         match (mode, theme_ctx) {
@@ -92,7 +95,6 @@ pub fn ThemeToggle(
             "data-mode": current.as_str(),
             "data-variant": toggle_variant.as_str(),
             "aria-label": accessible,
-            aria_pressed: aria_bool(current == ThemeMode::Dark),
             onclick: move |_| select_mode(next_mode),
             ..attributes,
             if show_label {

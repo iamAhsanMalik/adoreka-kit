@@ -49,8 +49,13 @@ pub fn TablePaginationBar(
     let current = page.clamp(1, total_pages);
     let at_start = current <= 1;
     let at_end = current >= total_pages;
-    let mut effective_options = page_size_options;
-    if !effective_options.is_empty() && !effective_options.contains(&page_size) {
+    let mut effective_options: Vec<usize> = Vec::with_capacity(page_size_options.len() + 1);
+    for opt in page_size_options {
+        if opt > 0 && !effective_options.contains(&opt) {
+            effective_options.push(opt);
+        }
+    }
+    if !effective_options.is_empty() && page_size > 0 && !effective_options.contains(&page_size) {
         effective_options.push(page_size);
         effective_options.sort_unstable();
     }
@@ -75,7 +80,7 @@ pub fn TablePaginationBar(
                 select {
                     "aria-label": "Rows per page",
                     "data-slot": "table-pagination-size",
-                    value: "{page_size}",
+                    value: (page_size > 0).then(|| page_size.to_string()),
                     onchange: move |evt| {
                         if let Ok(next_size) = evt.value().parse::<usize>()
                             && let Some(handler) = on_page_size_change
