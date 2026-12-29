@@ -17,11 +17,17 @@ pub mod audio_player;
 #[cfg(feature = "core")]
 pub mod avatar;
 #[cfg(feature = "core")]
+pub mod badge;
+#[cfg(feature = "core")]
 pub mod breadcrumb;
 #[cfg(feature = "enterprise")]
 pub mod bubble;
 #[cfg(feature = "core")]
+pub mod button;
+#[cfg(feature = "core")]
 pub mod calendar;
+#[cfg(feature = "core")]
+pub mod card;
 #[cfg(feature = "media")]
 pub mod carousel;
 #[cfg(feature = "core")]
@@ -82,6 +88,8 @@ pub mod grid_layout;
 pub mod hover_card;
 #[cfg(feature = "media")]
 pub mod image;
+#[cfg(feature = "forms")]
+pub mod input;
 #[cfg(feature = "core")]
 pub mod kbd;
 #[cfg(feature = "core")]

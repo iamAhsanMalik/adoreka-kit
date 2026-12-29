@@ -1,6 +1,8 @@
 //! Headless sidebar navigation frame and compound provider/trigger primitives.
 
 mod compound;
+mod studio_header;
+mod studio_menu;
 
 use dioxus::prelude::*;
 
@@ -10,6 +12,8 @@ pub use compound::{
     SidebarContext, SidebarProvider, SidebarProviderProps, SidebarTrigger, SidebarTriggerProps,
     use_sidebar,
 };
+pub use studio_header::{StudioContextHeader, StudioContextHeaderProps};
+pub use studio_menu::StudioOption;
 
 /// Single navigation link item rendered inside [`SidebarNavSection`].
 #[derive(Debug, Clone, PartialEq)]

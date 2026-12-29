@@ -160,3 +160,24 @@ fn preview_grid_css_is_layered_and_non_empty() {
     assert!(css.contains("prefers-reduced-motion: reduce"));
     assert!(!css.contains("!important"));
 }
+
+#[test]
+fn enterprise_css_uses_presence_selectors_for_data_flag_states() {
+    let css = include_str!("../assets/adoreka-ui-enterprise.css");
+    for required in [
+        r#"[data-slot="studio-context-header"][data-collapsed]"#,
+        r#"[data-slot="studio-context-back"][data-locked]"#,
+        r#"[data-slot="studio-context-option"][data-active]"#,
+        r#"[data-slot="scope-switcher"][data-locked] [data-slot="scope-switcher-trigger"]"#,
+    ] {
+        assert!(css.contains(required), "missing presence selector: {required}");
+    }
+    for forbidden in [
+        r#"[data-slot="studio-context-header"][data-collapsed="true"]"#,
+        r#"[data-slot="studio-context-back"][data-locked="true"]"#,
+        r#"[data-slot="studio-context-option"][data-active="true"]"#,
+        r#"[data-slot="scope-switcher"][data-locked="true"]"#,
+    ] {
+        assert!(!css.contains(forbidden), "broken data_flag selector found: {forbidden}");
+    }
+}

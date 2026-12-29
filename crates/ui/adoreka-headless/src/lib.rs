@@ -42,10 +42,16 @@ pub use primitives::attachment::AttachmentStatus;
 pub use primitives::audio_player::{
     AudioPlayerContext, AudioTrack, EqPreset, RepeatMode, use_audio_player,
 };
+#[cfg(feature = "core")]
+pub use primitives::badge::{BadgeSize, BadgeVariant};
 #[cfg(feature = "enterprise")]
 pub use primitives::bubble::{BubblePlacement, BubbleVariant};
 #[cfg(feature = "core")]
+pub use primitives::button::{ButtonSize, ButtonVariant};
+#[cfg(feature = "core")]
 pub use primitives::calendar::{CalendarDate, DateRange};
+#[cfg(feature = "core")]
+pub use primitives::card::CardVariant;
 #[cfg(feature = "forms")]
 pub use primitives::choice_cards::ChoiceCardOption;
 #[cfg(feature = "core")]
@@ -72,6 +78,8 @@ pub use primitives::filter_toolbar::FilterPillOption;
 pub use primitives::grid_layout::GridItemRect;
 #[cfg(feature = "media")]
 pub use primitives::image::ImageStatus;
+#[cfg(feature = "forms")]
+pub use primitives::input::InputSize;
 #[cfg(feature = "enterprise")]
 pub use primitives::language_switcher::{LanguageOption, default_languages, filter_languages};
 #[cfg(feature = "data")]
@@ -119,7 +127,7 @@ pub use primitives::scroll_area::{ScrollDirection, ScrollType};
 #[cfg(feature = "forms")]
 pub use primitives::search_field::{FilterPosition, IconPosition, ScopeStyle};
 #[cfg(feature = "enterprise")]
-pub use primitives::sidebar_frame::{SidebarNavItem, SidebarNavSection};
+pub use primitives::sidebar_frame::{SidebarNavItem, SidebarNavSection, StudioOption};
 #[cfg(feature = "sound")]
 pub use primitives::sound::{
     SoundContext, SoundEvent, SoundProfile, SoundTuner, SoundWaveform, play_sound, try_use_sound,

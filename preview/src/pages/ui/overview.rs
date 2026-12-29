@@ -29,7 +29,7 @@ pub fn UiOverviewPage() -> Element {
             DocHeader {
                 eyebrow: "UI Pillar · 111 Documented Components",
                 title: "Headless & Styled UI Components",
-                description: "106 zero-CSS WAI-ARIA primitives plus 5 opt-in styled wrappers using layered design tokens (@layer adoreka.tokens, adoreka.components;) and zero document::eval.",
+                description: "110 zero-CSS WAI-ARIA primitives plus opt-in styled preview layers using layered design tokens (@layer adoreka.tokens, adoreka.components;) and zero document::eval.",
             }
         }
 

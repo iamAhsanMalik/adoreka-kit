@@ -18,10 +18,16 @@ pub use crate::primitives::audio_player::{
 };
 #[cfg(feature = "core")]
 pub use crate::primitives::avatar::AvatarState;
+#[cfg(feature = "core")]
+pub use crate::primitives::badge::{BadgeSize, BadgeVariant};
 #[cfg(feature = "enterprise")]
 pub use crate::primitives::bubble::{BubblePlacement, BubbleVariant};
 #[cfg(feature = "core")]
+pub use crate::primitives::button::{ButtonSize, ButtonVariant};
+#[cfg(feature = "core")]
 pub use crate::primitives::calendar::{CalendarDate, DateRange};
+#[cfg(feature = "core")]
+pub use crate::primitives::card::CardVariant;
 #[cfg(feature = "media")]
 pub use crate::primitives::carousel::CarouselOrientation;
 #[cfg(feature = "core")]
@@ -52,6 +58,8 @@ pub use crate::primitives::filter_toolbar::FilterPillOption;
 pub use crate::primitives::grid_layout::GridItemRect;
 #[cfg(feature = "media")]
 pub use crate::primitives::image::ImageStatus;
+#[cfg(feature = "forms")]
+pub use crate::primitives::input::InputSize;
 #[cfg(feature = "enterprise")]
 pub use crate::primitives::language_switcher::{
     LanguageOption, default_languages, filter_languages,
@@ -105,7 +113,7 @@ pub use crate::primitives::scroll_area::{ScrollDirection, ScrollType};
 #[cfg(feature = "forms")]
 pub use crate::primitives::search_field::{FilterPosition, IconPosition, ScopeStyle};
 #[cfg(feature = "enterprise")]
-pub use crate::primitives::sidebar_frame::{SidebarNavItem, SidebarNavSection};
+pub use crate::primitives::sidebar_frame::{SidebarNavItem, SidebarNavSection, StudioOption};
 #[cfg(feature = "sound")]
 pub use crate::primitives::sound::{
     SoundContext, SoundEvent, SoundProfile, SoundTuner, SoundWaveform, play_sound, try_use_sound,

@@ -104,7 +104,7 @@ ui-sound = ["dep:adoreka-headless", "adoreka-headless/sound"]
 ui-enterprise = ["dep:adoreka-headless", "adoreka-headless/enterprise"]
 # Default lightweight UI bundle (core WAI-ARIA primitives + forms).
 ui = ["ui-core", "ui-forms"]
-# Complete 106-primitive headless UI toolkit.
+# Complete 110-primitive headless UI toolkit.
 ui-full = ["ui-core", "ui-forms", "ui-data", "ui-media", "ui-sound", "ui-enterprise"]
 # Headless virtualized Data Grid (backed by adoreka-grid).
 data-grid = ["dep:adoreka-grid"]

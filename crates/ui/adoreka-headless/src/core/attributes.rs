@@ -127,6 +127,19 @@ fn insert_or_merge_attr(by_namespace: &mut Vec<Attribute>, attr: Attribute) {
     }
 }
 
+/// Prepends an optional explicit `class` string to `attributes` using [`merge_attributes`].
+#[cfg(any(feature = "core", feature = "forms"))]
+pub(crate) fn merge_class_attributes(
+    class: Option<String>,
+    attributes: Vec<Attribute>,
+) -> Vec<Attribute> {
+    let mut base = Vec::new();
+    if let Some(cls) = class {
+        base.push(Attribute::new("class", cls, None, false));
+    }
+    merge_attributes(vec![base, attributes])
+}
+
 /// Returns the last non-empty text value assigned to the HTML `"id"` attribute in `attrs`.
 #[cfg(any(
     feature = "core",
