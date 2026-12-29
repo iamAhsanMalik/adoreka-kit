@@ -6,9 +6,21 @@ use std::rc::Rc;
 use adoreka_charts_core::{Paint, SceneIr, SceneOp, TextAlign, TextKind};
 use wasm_bindgen::JsCast;
 
+use crate::viewbox::ViewBoxTransform;
+
 use super::theme::{
     PaintState, Path2dCache, ResolvedTheme, color_with_alpha, resolve_canvas_paint,
 };
+
+#[inline]
+fn is_clipped_mark(op: &SceneOp) -> bool {
+    match op {
+        SceneOp::Path { fill, stroke, .. } => {
+            !(fill.is_grid() || (matches!(fill, Paint::None) && stroke.is_grid()))
+        }
+        other => other.is_clipped_mark(),
+    }
+}
 
 /// Typed options bundle for rendering a compiled [`SceneIr`] onto a `HtmlCanvasElement`.
 pub(super) struct CanvasDrawOptions<'a> {
@@ -117,18 +129,46 @@ impl DrawPass<'_> {
                 self.state.set_dashed(self.ctx, false);
                 self.ctx.begin_path();
                 let _ = self.ctx.arc(*cx, *cy, *r, 0.0, std::f64::consts::TAU);
-                if let Some((col, base_a)) = resolve_canvas_paint(fill, self.theme) {
-                    self.state
-                        .set_alpha(self.ctx, (base_a * *fill_opacity * op_dim).clamp(0.0, 1.0));
-                    self.state.set_fill(self.ctx, col.as_ref());
-                    self.ctx.fill();
+                match fill {
+                    Paint::Gradient(id) => {
+                        if let Some(cg) = self.gradients.get(id.as_ref()) {
+                            self.state
+                                .set_alpha(self.ctx, (*fill_opacity * op_dim).clamp(0.0, 1.0));
+                            self.ctx.set_fill_style_canvas_gradient(cg);
+                            self.state.fill.clear();
+                            self.ctx.fill();
+                        }
+                    }
+                    other => {
+                        if let Some((col, base_a)) = resolve_canvas_paint(other, self.theme) {
+                            self.state.set_alpha(
+                                self.ctx,
+                                (base_a * *fill_opacity * op_dim).clamp(0.0, 1.0),
+                            );
+                            self.state.set_fill(self.ctx, col.as_ref());
+                            self.ctx.fill();
+                        }
+                    }
                 }
-                if *stroke_width > 0.0
-                    && let Some((col, base_a)) = resolve_canvas_paint(stroke, self.theme)
-                {
-                    self.state.set_alpha(self.ctx, (base_a * op_dim).clamp(0.0, 1.0));
-                    self.state.set_stroke(self.ctx, col.as_ref(), *stroke_width);
-                    self.ctx.stroke();
+                if *stroke_width > 0.0 {
+                    match stroke {
+                        Paint::Gradient(id) => {
+                            if let Some(cg) = self.gradients.get(id.as_ref()) {
+                                self.state.set_alpha(self.ctx, op_dim.clamp(0.0, 1.0));
+                                self.ctx.set_stroke_style_canvas_gradient(cg);
+                                self.state.stroke.clear();
+                                self.ctx.set_line_width(*stroke_width);
+                                self.ctx.stroke();
+                            }
+                        }
+                        other => {
+                            if let Some((col, base_a)) = resolve_canvas_paint(other, self.theme) {
+                                self.state.set_alpha(self.ctx, (base_a * op_dim).clamp(0.0, 1.0));
+                                self.state.set_stroke(self.ctx, col.as_ref(), *stroke_width);
+                                self.ctx.stroke();
+                            }
+                        }
+                    }
                 }
             }
             SceneOp::Text { x, y, text, align, kind } => {
@@ -147,10 +187,9 @@ impl DrawPass<'_> {
                     self.state.font = font_id;
                 }
                 self.ctx.set_text_align(match align {
-                    TextAlign::Start => "left",
                     TextAlign::Middle => "center",
                     TextAlign::End => "right",
-                    _ => "left",
+                    TextAlign::Start | _ => "left",
                 });
                 let _ = self.ctx.fill_text(text, *x, *y);
             }
@@ -159,8 +198,8 @@ impl DrawPass<'_> {
     }
 }
 
-/// Shared pure-Rust `web-sys` Canvas2D renderer used by both live `chart::Canvas` and
-/// offscreen HiDPI PNG export. Tracks dirty context state to skip redundant JS setters.
+/// Shared pure-Rust `web-sys` `Canvas2D` renderer used by both live `chart::Canvas` and
+/// offscreen `HiDPI` PNG export. Tracks dirty context state to skip redundant JS setters.
 pub(super) fn draw_scene_to_canvas_el(opts: CanvasDrawOptions<'_>) {
     let CanvasDrawOptions {
         window,
@@ -174,27 +213,8 @@ pub(super) fn draw_scene_to_canvas_el(opts: CanvasDrawOptions<'_>) {
         client_size,
         path_cache,
     } = opts;
-    let dpr = if dpr.is_finite() { dpr.clamp(1.0, 4.0) } else { 1.0 };
-    let (css_w, css_h) = match client_size {
-        Some((w, h)) if w > 0 && h > 0 => (w as f64, h as f64),
-        _ => (0.0, 0.0),
-    };
-    let (backing_w, backing_h, sx, sy) =
-        if css_w > 1.0 && css_h > 1.0 && scene.width > 0.0 && scene.height > 0.0 {
-            (
-                (css_w * dpr).round().max(1.0) as u32,
-                (css_h * dpr).round().max(1.0) as u32,
-                (css_w / scene.width) * dpr,
-                (css_h / scene.height) * dpr,
-            )
-        } else {
-            (
-                (scene.width * dpr).round().max(1.0) as u32,
-                (scene.height * dpr).round().max(1.0) as u32,
-                dpr,
-                dpr,
-            )
-        };
+    let (backing_w, backing_h, scale, tx, ty) =
+        ViewBoxTransform::canvas_backing_transform(client_size, scene.width, scene.height, dpr);
     if canvas.width() != backing_w {
         canvas.set_width(backing_w);
     }
@@ -207,8 +227,9 @@ pub(super) fn draw_scene_to_canvas_el(opts: CanvasDrawOptions<'_>) {
     let Ok(ctx) = ctx_obj.dyn_into::<web_sys::CanvasRenderingContext2d>() else {
         return;
     };
-    let _ = ctx.set_transform(sx, 0.0, 0.0, sy, 0.0, 0.0);
-    ctx.clear_rect(0.0, 0.0, scene.width, scene.height);
+    // Clear in backing-store pixel space so letterbox margins are always cleared too.
+    let _ = ctx.set_transform(1.0, 0.0, 0.0, 1.0, 0.0, 0.0);
+    ctx.clear_rect(0.0, 0.0, f64::from(backing_w), f64::from(backing_h));
 
     let mut owned_theme: ResolvedTheme;
     let (theme, cached_paths): (&ResolvedTheme, Option<&HashMap<usize, web_sys::Path2d>>) =
@@ -235,14 +256,18 @@ pub(super) fn draw_scene_to_canvas_el(opts: CanvasDrawOptions<'_>) {
     if fill_background {
         ctx.set_global_alpha(1.0);
         ctx.set_fill_style_str(&theme.surface_color);
-        ctx.fill_rect(0.0, 0.0, scene.width, scene.height);
+        ctx.fill_rect(0.0, 0.0, f64::from(backing_w), f64::from(backing_h));
     }
+    let _ = ctx.set_transform(scale, 0.0, 0.0, scale, tx, ty);
 
     let mark_dim = if dim_marks { 0.52 } else { 1.0 };
     let mut gradients: HashMap<&str, web_sys::CanvasGradient> =
         HashMap::with_capacity(scene.gradients.len());
-    let grad_top = scene.plot_box.y;
-    let grad_bot = (scene.plot_box.y + scene.plot_box.h).max(grad_top + 1.0);
+    let (grad_top, grad_bot) = if scene.plot_box.w > 0.0 && scene.plot_box.h > 0.0 {
+        (scene.plot_box.y, (scene.plot_box.y + scene.plot_box.h).max(scene.plot_box.y + 1.0))
+    } else {
+        (0.0, scene.height.max(1.0))
+    };
     for g in &scene.gradients {
         let cg = ctx.create_linear_gradient(0.0, grad_top, 0.0, grad_bot);
         let _ = cg.add_color_stop(0.0, &color_with_alpha(&g.color, g.top_opacity, theme));
@@ -259,7 +284,7 @@ pub(super) fn draw_scene_to_canvas_el(opts: CanvasDrawOptions<'_>) {
         state: PaintState::new(),
     };
     for (op_idx, op) in scene.ops.iter().enumerate() {
-        let is_mark = op.is_clipped_mark();
+        let is_mark = is_clipped_mark(op);
         let need_clip = scene.clip_marks && is_mark;
         if need_clip && !clip_active {
             ctx.save();

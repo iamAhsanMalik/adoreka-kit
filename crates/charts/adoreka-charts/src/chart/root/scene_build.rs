@@ -59,7 +59,7 @@ pub(super) struct SceneInputs {
 }
 
 impl SceneInputs {
-    pub(super) fn build_scene(self) -> Rc<SceneIr> {
+    pub(super) fn build_scene(self, eff_brush: Memo<Option<(usize, usize)>>) -> Rc<SceneIr> {
         let pal = self.palette.read();
         let resolved_palette = if pal.is_empty() {
             DEFAULT_PALETTE.iter().map(|s| (*s).to_string()).collect::<Vec<_>>()
@@ -89,7 +89,7 @@ impl SceneInputs {
             .with_x_scale(*self.x_scale.read())
             .with_x_domain(*self.x_domain.read())
             .with_x_formatter(self.x_formatter.read().clone())
-            .with_brush_range(*self.brush_sig.read())
+            .with_brush_range(*eff_brush.read())
             .with_y_scale(*self.y_scale.read())
             .with_y_domain(*self.y_domain.read())
             .with_y_tick_count(*self.y_tick_count.read())

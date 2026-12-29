@@ -1,4 +1,4 @@
-//! Theme resolution, CSS custom-property caching, and sparse `Path2dCache` for Canvas2D.
+//! Theme resolution, CSS custom-property caching, and sparse `Path2dCache` for `Canvas2D`.
 
 use std::borrow::Cow;
 use std::collections::HashMap;
@@ -13,7 +13,7 @@ fn resolve_css_color(raw: &str, style: Option<&web_sys::CssStyleDeclaration>) ->
     if let Some(inner) = trimmed.strip_prefix("var(").and_then(|s| s.strip_suffix(')')) {
         let mut parts = inner.splitn(2, ',');
         let var_name = parts.next().unwrap_or("").trim();
-        let fallback = parts.next().map(str::trim).unwrap_or("");
+        let fallback = parts.next().map_or("", str::trim);
         if let Some(st) = style
             && let Ok(val) = st.get_property_value(var_name)
         {
@@ -32,7 +32,7 @@ fn resolve_css_color(raw: &str, style: Option<&web_sys::CssStyleDeclaration>) ->
 pub(super) fn color_with_alpha(color: &str, alpha: f64, theme: &ResolvedTheme) -> String {
     let trimmed = color.trim();
     let resolved = if trimmed.starts_with("var(") {
-        theme.var_cache.get(trimmed).map(String::as_str).unwrap_or(trimmed)
+        theme.var_cache.get(trimmed).map_or(trimmed, String::as_str)
     } else {
         trimmed
     };
@@ -43,6 +43,8 @@ pub(super) struct ResolvedTheme {
     pub(super) tick: u32,
     pub(super) fg_color: String,
     pub(super) surface_color: String,
+    pub(super) grid_color: String,
+    pub(super) grid_strong_color: String,
     pub(super) candle_up: String,
     pub(super) candle_down: String,
     pub(super) kpi_font: String,
@@ -70,10 +72,18 @@ impl ResolvedTheme {
             bg_color.as_deref(),
             &fg_color,
         );
+        let grid_color = read_opt("--dx-chart-grid")
+            .or_else(|| read_opt("--kit-chart-grid"))
+            .unwrap_or_else(|| "rgba(113, 113, 122, 0.14)".to_string());
+        let grid_strong_color = read_opt("--dx-chart-grid-strong")
+            .or_else(|| read_opt("--kit-chart-grid-strong"))
+            .unwrap_or_else(|| "rgba(113, 113, 122, 0.26)".to_string());
         Self {
             tick,
             fg_color,
             surface_color,
+            grid_color,
+            grid_strong_color,
             candle_up: read_or("--dx-chart-candle-up", "#22c55e"),
             candle_down: read_or("--dx-chart-candle-down", "#f43f5e"),
             kpi_font: format!("700 24px {font_family}"),
@@ -146,22 +156,21 @@ pub(super) fn resolve_canvas_paint<'a>(
     theme: &'a ResolvedTheme,
 ) -> Option<(Cow<'a, str>, f64)> {
     match paint {
-        Paint::None | Paint::Gradient(_) => None,
-        Paint::Grid => Some((Cow::Borrowed(&theme.fg_color), 0.14)),
-        Paint::GridStrong => Some((Cow::Borrowed(&theme.fg_color), 0.26)),
+        Paint::Grid => Some((Cow::Borrowed(&theme.grid_color), 1.0)),
+        Paint::GridStrong => Some((Cow::Borrowed(&theme.grid_strong_color), 1.0)),
         Paint::Surface => Some((Cow::Borrowed(&theme.surface_color), 1.0)),
         Paint::CandleUp => Some((Cow::Borrowed(&theme.candle_up), 1.0)),
         Paint::CandleDown => Some((Cow::Borrowed(&theme.candle_down), 1.0)),
         Paint::Color(c) => {
             let trimmed = c.trim();
             if trimmed.starts_with("var(") {
-                let resolved = theme.var_cache.get(trimmed).map(String::as_str).unwrap_or(trimmed);
+                let resolved = theme.var_cache.get(trimmed).map_or(trimmed, String::as_str);
                 Some((Cow::Borrowed(resolved), 1.0))
             } else {
                 Some((Cow::Borrowed(c.as_ref()), 1.0))
             }
         }
-        _ => None,
+        Paint::None | Paint::Gradient(_) | _ => None,
     }
 }
 
@@ -179,7 +188,7 @@ pub(crate) struct Path2dCache {
 impl Path2dCache {
     /// Lazily populates `Path2d` objects only on the 2nd draw of the same `Rc<SceneIr>`.
     /// Live-streaming ticks replace `SceneIr` every frame (`draw_hits == 0`), so skipping
-    /// eager HashMap construction eliminates 0%-hit-rate allocation churn during streaming.
+    /// eager `HashMap` construction eliminates 0%-hit-rate allocation churn during streaming.
     pub(super) fn sync_for_scene(&mut self, scene: &Rc<SceneIr>) {
         let weak = Rc::downgrade(scene);
         if self.scene_ref.as_ref().is_some_and(|prev| Weak::ptr_eq(prev, &weak)) {
@@ -209,14 +218,14 @@ thread_local! {
     };
 }
 
-/// Dirty-checked Canvas2D paint state to skip redundant JS setters across draw ops.
+/// Dirty-checked `Canvas2D` paint state to skip redundant JS setters across draw ops.
 pub(super) struct PaintState {
     alpha: f64,
     dashed: Option<bool>,
     line_w: f64,
     pub(super) font: u8, // 1=kpi, 2=val, 3=axis
     pub(super) fill: String,
-    stroke: String,
+    pub(super) stroke: String,
 }
 
 impl PaintState {

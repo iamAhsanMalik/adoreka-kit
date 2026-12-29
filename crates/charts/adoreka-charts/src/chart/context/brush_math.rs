@@ -7,7 +7,8 @@ use adoreka_charts_core::{CategoricalSeries, ChartSeries, NumericSeries};
 
 /// Computes the pre-downsampled raw dataset length across visible series, returning the
 /// unique-label count when `join_by_label` is active across multiple visible series.
-pub(super) fn raw_visible_len_numeric(
+/// Uses zero `String` allocations on the common all-finite-`x` and no-`x` fast paths.
+pub(crate) fn raw_visible_len_numeric(
     list: &[NumericSeries],
     hidden: &BTreeSet<String>,
     join_by_label: bool,
@@ -16,20 +17,34 @@ pub(super) fn raw_visible_len_numeric(
     if visible.is_empty() {
         return 0;
     }
-    if !join_by_label || visible.len() == 1 {
+    if !join_by_label || visible.len() == 1 || visible.iter().all(|s| s.x().is_none()) {
         return visible.iter().map(|s| s.len()).max().unwrap_or(0);
+    }
+    let all_finite_x = visible.iter().all(|s| {
+        s.x()
+            .is_some_and(|xs| xs.len() >= s.len() && xs.iter().take(s.len()).all(|v| v.is_finite()))
+    });
+    if all_finite_x {
+        let mut seen_bits = HashSet::<u64>::new();
+        for s in visible {
+            if let Some(xs) = s.x() {
+                for &raw_x in xs.iter().take(s.len()) {
+                    let x = if raw_x == 0.0 { 0.0 } else { raw_x };
+                    seen_bits.insert(x.to_bits());
+                }
+            }
+        }
+        return seen_bits.len();
     }
     let mut seen = HashSet::<Cow<'_, str>>::new();
     for s in visible {
         match s.x() {
             Some(xs) => {
-                for v in xs {
+                for &v in xs.iter().take(s.len()) {
                     seen.insert(Cow::Owned(v.to_string()));
                 }
-                if xs.len() < s.len() {
-                    for i in xs.len()..s.len() {
-                        seen.insert(Cow::Owned((i + 1).to_string()));
-                    }
+                for i in xs.len()..s.len() {
+                    seen.insert(Cow::Owned((i + 1).to_string()));
                 }
             }
             None => {
@@ -43,7 +58,7 @@ pub(super) fn raw_visible_len_numeric(
 }
 
 /// Computes the pre-downsampled raw dataset length across visible categorical series.
-pub(super) fn raw_visible_len_categorical(
+pub(crate) fn raw_visible_len_categorical(
     list: &[CategoricalSeries],
     hidden: &BTreeSet<String>,
     join_by_label: bool,
@@ -70,7 +85,7 @@ pub(super) fn raw_visible_len_categorical(
 }
 
 /// Computes the pre-downsampled raw dataset length across visible [`ChartSeries`].
-pub(super) fn raw_visible_len_series(
+pub(crate) fn raw_visible_len_series(
     list: &[ChartSeries],
     hidden: &BTreeSet<String>,
     join_by_label: bool,
@@ -92,21 +107,32 @@ pub(super) fn raw_visible_len_series(
 }
 
 /// Computes the next inclusive brush range when zooming in or out around `anchor_ratio`
-/// in `[0.0, 1.0]`. Returns `Ok(None)` when zooming out reaches the full dataset (`0..=total-1`).
+/// in `[0.0, 1.0]`. Returns `None` when zooming out reaches the full dataset (`0..=total-1`).
 pub(super) fn compute_zoom_range(
     current: Option<(usize, usize)>,
     total: usize,
     anchor_ratio: f64,
     zoom_in: bool,
 ) -> Option<(usize, usize)> {
-    if total < 4 {
+    compute_zoom_range_factor(current, total, anchor_ratio, if zoom_in { 0.8 } else { 1.25 })
+}
+
+/// Computes the next inclusive brush range using a continuous multiplicative `factor`
+/// (`< 1.0` zooms in, `> 1.0` zooms out). Returns `None` when reaching the full dataset.
+pub(super) fn compute_zoom_range_factor(
+    current: Option<(usize, usize)>,
+    total: usize,
+    anchor_ratio: f64,
+    factor: f64,
+) -> Option<(usize, usize)> {
+    if total < 4 || !factor.is_finite() || factor <= 0.0 {
         return current;
     }
+    let clamped_factor = factor.clamp(0.1, 10.0);
     let max_idx = total - 1;
     let (lo, hi) = current.map_or((0, max_idx), |(l, h)| (l.min(max_idx), h.min(max_idx)));
     let span = hi.saturating_sub(lo).max(2);
-    let factor = if zoom_in { 0.8 } else { 1.25 };
-    let next_span = ((span as f64) * factor).round() as usize;
+    let next_span = ((span as f64) * clamped_factor).round() as usize;
     let target_span = next_span.clamp(2, max_idx);
     if target_span >= max_idx {
         return None;
@@ -167,5 +193,33 @@ mod tests {
         assert_eq!(compute_pan_range((10, 30), 100, 5), (15, 35));
         assert_eq!(compute_pan_range((10, 30), 100, -50), (0, 20));
         assert_eq!(compute_pan_range((80, 99), 100, 25), (80, 99));
+    }
+
+    #[test]
+    fn raw_visible_len_numeric_dedups_finite_x_and_normalizes_neg_zero() {
+        let s1 = NumericSeries::try_with_x("A", vec![-0.0, 1.0, 2.0], vec![1.0, 2.0, 3.0])
+            .expect("valid s1");
+        let s2 = NumericSeries::try_with_x("B", vec![0.0, 2.0, 3.0], vec![4.0, 5.0, 6.0])
+            .expect("valid s2");
+        let hidden = BTreeSet::new();
+        assert_eq!(raw_visible_len_numeric(&[s1, s2], &hidden, true), 4);
+
+        let no_x1 = NumericSeries::new("A", vec![1.0, 2.0, 3.0]);
+        let no_x2 = NumericSeries::new("B", vec![1.0, 2.0, 3.0, 4.0, 5.0]);
+        assert_eq!(raw_visible_len_numeric(&[no_x1, no_x2], &hidden, true), 5);
+
+        let mixed1 =
+            NumericSeries::try_with_x("A", vec![0.0, 1.0], vec![1.0, 2.0]).expect("valid mixed1");
+        let mixed2 = NumericSeries::new("B", vec![3.0, 4.0, 5.0]);
+        assert_eq!(raw_visible_len_numeric(&[mixed1, mixed2], &hidden, true), 3);
+    }
+
+    #[test]
+    fn zoom_factor_scales_proportionally_and_guards_invalid_values() {
+        let gentle = compute_zoom_range_factor(None, 200, 0.5, 0.95).expect("gentle zoom");
+        let strong = compute_zoom_range_factor(None, 200, 0.5, 0.6).expect("strong zoom");
+        assert!(strong.1 - strong.0 < gentle.1 - gentle.0);
+        assert_eq!(compute_zoom_range_factor(Some((10, 50)), 200, 0.5, f64::NAN), Some((10, 50)));
+        assert_eq!(compute_zoom_range_factor(Some((10, 50)), 200, 0.5, -1.0), Some((10, 50)));
     }
 }

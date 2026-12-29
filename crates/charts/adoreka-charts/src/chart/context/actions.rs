@@ -12,11 +12,12 @@ use crate::chart::canvas2d::export_scene_rc_to_png_data_url;
 
 use super::ChartContext;
 use super::brush_math::{
-    compute_pan_range, compute_zoom_range, raw_visible_len_categorical, raw_visible_len_numeric,
-    raw_visible_len_series,
+    compute_pan_range, compute_zoom_range, compute_zoom_range_factor, raw_visible_len_categorical,
+    raw_visible_len_numeric, raw_visible_len_series,
 };
 use super::types::{
-    BrushAnchorState, ChartBrushEvent, ChartHoverEvent, HoverBucketState, HoverState,
+    BrushAnchorState, ChartBrushEvent, ChartCallbacks, ChartHoverEvent, HoverBucketState,
+    HoverState,
 };
 
 impl ChartContext {
@@ -94,9 +95,10 @@ impl ChartContext {
         self.brush_anchor.set(BrushAnchorState::PendingCapture);
         self.last_applied_brush.set(Some(clamped));
         self.brush_range.set(Some(clamped));
-        if let Some(cb) = self.on_brush {
-            cb.call(ChartBrushEvent { range: Some(clamped), start_label, end_label });
-        }
+        ChartCallbacks::call(
+            self.callbacks.brush,
+            ChartBrushEvent { range: Some(clamped), start_label, end_label },
+        );
     }
 
     /// Zooms the active brush window in or out around `anchor_ratio` (`0.0..=1.0`).
@@ -110,6 +112,23 @@ impl ChartContext {
         }
         let next = compute_zoom_range(*self.brush_range.peek(), total, anchor_ratio, zoom_in);
         self.set_brush_range_raw(next);
+    }
+
+    /// Zooms the active brush window around `anchor_ratio` using a continuous scale `factor`
+    /// (`< 1.0` zooms in, `> 1.0` zooms out).
+    pub(crate) fn zoom_brush_around_factor(&mut self, anchor_ratio: f64, factor: f64) {
+        if !*self.brush_enabled.peek() {
+            return;
+        }
+        let total = self.raw_dataset_len();
+        if total < 4 {
+            return;
+        }
+        let cur = *self.brush_range.peek();
+        let next = compute_zoom_range_factor(cur, total, anchor_ratio, factor);
+        if next != cur {
+            self.set_brush_range_raw(next);
+        }
     }
 
     /// Pans an active zoomed brush window horizontally by `delta_buckets`.
@@ -155,9 +174,10 @@ impl ChartContext {
         self.brush_anchor.set(BrushAnchorState::PendingCapture);
         self.last_applied_brush.set(next);
         self.brush_range.set(next);
-        if let Some(cb) = self.on_brush {
-            cb.call(ChartBrushEvent { range: next, start_label, end_label });
-        }
+        ChartCallbacks::call(
+            self.callbacks.brush,
+            ChartBrushEvent { range: next, start_label, end_label },
+        );
     }
 
     /// Resets any active brush/zoom window back to the full dataset.
@@ -170,9 +190,10 @@ impl ChartContext {
         self.brush_anchor.set(BrushAnchorState::Unset);
         self.brush_preview.set(None);
         self.clear_selection();
-        if let Some(cb) = self.on_brush {
-            cb.call(ChartBrushEvent { range: None, start_label: None, end_label: None });
-        }
+        ChartCallbacks::call(
+            self.callbacks.brush,
+            ChartBrushEvent { range: None, start_label: None, end_label: None },
+        );
     }
 
     /// Exports the current compiled chart scene as a standalone XML SVG string.
@@ -243,7 +264,7 @@ impl ChartContext {
                 }
             }
             self.hover_bucket.set(next_bucket);
-            if let Some(cb) = self.on_hover {
+            if self.callbacks.hover.try_peek().is_ok_and(|g| g.is_some()) {
                 let evt = next_bucket.and_then(|h| {
                     self.scene.peek().hit_buckets.get(h.bucket_idx).map(|b| ChartHoverEvent {
                         bucket_idx: h.bucket_idx,
@@ -251,7 +272,7 @@ impl ChartContext {
                         is_keyboard: h.is_keyboard,
                     })
                 });
-                cb.call(evt);
+                ChartCallbacks::call(self.callbacks.hover, evt);
             }
         }
 

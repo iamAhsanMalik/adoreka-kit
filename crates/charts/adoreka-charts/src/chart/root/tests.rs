@@ -2,8 +2,8 @@
 
 use adoreka_charts_core::HitBucket;
 
-use super::reconcile::{
-    BrushAction, SelectionAction, decide_brush_action, reconcile_selection_state,
+use super::reconcile_math::{
+    BrushAction, SelectionAction, clamp_brush_range, decide_brush_action, reconcile_selection_state,
 };
 use crate::chart::context::BrushAnchorState;
 
@@ -85,4 +85,14 @@ fn reconcile_selection_reanchors_by_label_and_clears_when_evicted() {
         reconcile_selection_state(&buckets, Some(1), Some(1), Some("C")),
         SelectionAction::NoOp
     );
+}
+
+#[test]
+fn clamp_brush_range_normalizes_and_bounds_controlled_ranges() {
+    assert_eq!(clamp_brush_range((5, 999), 10), Some((5, 9)));
+    assert_eq!(clamp_brush_range((8, 2), 10), Some((2, 8)));
+    assert_eq!(clamp_brush_range((15, 20), 10), None);
+    assert_eq!(clamp_brush_range((0, 999), 10), None);
+    assert_eq!(clamp_brush_range((0, 1), 1), None);
+    assert_eq!(clamp_brush_range((3, 3), 10), None);
 }

@@ -10,7 +10,7 @@ pub mod context;
 pub mod empty;
 pub mod legend;
 mod overlay;
-#[cfg(all(target_arch = "wasm32", feature = "canvas"))]
+#[cfg(all(target_arch = "wasm32", any(feature = "canvas", feature = "world-map")))]
 mod resize_observer;
 pub mod root;
 mod svg_layer;

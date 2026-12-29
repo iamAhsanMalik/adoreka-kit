@@ -10,9 +10,9 @@ pub(crate) type ResizeCallback = Closure<dyn FnMut(js_sys::Array, web_sys::Resiz
 
 pub(crate) struct ResizeObserverGuard {
     observer: Option<web_sys::ResizeObserver>,
-    _cb: Option<ResizeCallback>,
+    cb: Option<ResizeCallback>,
     raf_id: Rc<Cell<Option<i32>>>,
-    _raf_cb: RafClosureSlot,
+    raf_cb: RafClosureSlot,
 }
 
 impl ResizeObserverGuard {
@@ -22,7 +22,7 @@ impl ResizeObserverGuard {
         raf_id: Rc<Cell<Option<i32>>>,
         raf_cb: RafClosureSlot,
     ) -> Self {
-        Self { observer: Some(observer), _cb: Some(cb), raf_id, _raf_cb: raf_cb }
+        Self { observer: Some(observer), cb: Some(cb), raf_id, raf_cb }
     }
 }
 
@@ -36,7 +36,7 @@ impl Drop for ResizeObserverGuard {
         {
             let _ = win.cancel_animation_frame(id);
         }
-        *self._raf_cb.borrow_mut() = None;
-        self._cb = None;
+        *self.raf_cb.borrow_mut() = None;
+        self.cb = None;
     }
 }

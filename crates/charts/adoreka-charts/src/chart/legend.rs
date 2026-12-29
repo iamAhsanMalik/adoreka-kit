@@ -29,7 +29,8 @@ pub fn Title(
     let ctx = use_chart();
     let title_id = ctx.title_element_id();
     let mut has_title = ctx.has_title;
-    use_effect(move || {
+    // Set synchronously on initial mount so SSR emits `aria-labelledby` on the first pass.
+    use_hook(|| {
         if !*has_title.peek() {
             has_title.set(true);
         }
@@ -105,32 +106,45 @@ pub fn Legend(
     }
     let kind = *ctx.kind.read();
     let meta_memo = use_memo(move || collect_series_meta(&ctx));
+    let point_items = use_memo(move || {
+        let k = *ctx.kind.read();
+        let m = meta_memo.read();
+        if matches!(k, ChartKind::Pie | ChartKind::Donut | ChartKind::RadialBar) && m.len() == 1 {
+            collect_point_legend_items(&ctx)
+        } else {
+            Vec::new()
+        }
+    });
     let meta = meta_memo.read();
     if kind == ChartKind::Candlestick && meta.is_empty() {
         return rsx! {};
     }
     let is_point_legend =
         matches!(kind, ChartKind::Pie | ChartKind::Donut | ChartKind::RadialBar) && meta.len() == 1;
-    let point_items = use_memo(move || {
-        let k = *ctx.kind.read();
-        let m = meta_memo.read();
-        if matches!(k, ChartKind::Pie | ChartKind::Donut | ChartKind::RadialBar) && m.len() == 1 {
-            collect_point_legend_items(&ctx, k)
-        } else {
-            Vec::new()
-        }
-    });
     if is_point_legend {
         let items = point_items.read();
         if !items.is_empty() {
+            let selected_idx = *ctx.selected_bucket.read();
             return rsx! {
                 div {
                     "data-chart-legend": "", role: "group", "aria-label": "Chart slices legend",
                     class: "{class}", ..attributes,
                     for (idx, (label, color, formatted)) in items.iter().enumerate() {
-                        span { key: "pt-{idx}-{label}", "data-chart-legend-item": "{label}", "data-legend-static": "true",
-                            span { "data-chart-legend-swatch": "", "aria-hidden": "true", style: "background:{color}" }
-                            "{label} · {formatted}"
+                        {
+                            let is_selected = selected_idx == Some(idx);
+                            rsx! {
+                                button {
+                                    key: "pt-{idx}-{label}", r#type: "button",
+                                    "data-chart-legend-item": "{label}",
+                                    "data-legend-static": "true",
+                                    "data-legend-kind": "point",
+                                    "data-selected": if is_selected { "true" } else { "false" },
+                                    "aria-pressed": if is_selected { "true" } else { "false" },
+                                    onclick: move |_| ctx.toggle_select_bucket(idx),
+                                    span { "data-chart-legend-swatch": "", "aria-hidden": "true", style: "background:{color}" }
+                                    "{label} · {formatted}"
+                                }
+                            }
                         }
                     }
                 }
@@ -164,18 +178,12 @@ pub fn Legend(
     }
 }
 
-fn collect_point_legend_items(
-    ctx: &ChartContext,
-    kind: ChartKind,
-) -> Vec<(String, String, String)> {
+fn collect_point_legend_items(ctx: &ChartContext) -> Vec<(String, String, String)> {
     let scene = ctx.scene.read();
     let series = ctx.series.read();
     let cat = ctx.categorical_series.read();
     let num = ctx.numeric_series.read();
-    let fmt_val = |val: f64| {
-        let fv = scene.format_value(val);
-        if kind == ChartKind::RadialBar && !fv.ends_with('%') { format!("{fv}%") } else { fv }
-    };
+    let fmt_val = |val: f64| scene.format_value(val);
     if let Some(n0) = num.first().filter(|n| !n.is_empty()) {
         n0.y()
             .iter()

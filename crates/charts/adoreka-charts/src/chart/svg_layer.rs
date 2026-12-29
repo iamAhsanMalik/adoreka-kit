@@ -11,8 +11,21 @@ use dioxus::prelude::*;
 fn scoped_paint<'a>(paint: &'a Paint, sid: &str) -> std::borrow::Cow<'a, str> {
     match paint {
         Paint::Gradient(id) => std::borrow::Cow::Owned(format!("url(#dx-{sid}-{id})")),
+        // Embed default grid alpha inside the fallback color so CSS rgba tokens are never
+        // double-multiplied by a separate `stroke-opacity` attribute.
+        Paint::Grid => std::borrow::Cow::Borrowed(
+            "var(--dx-chart-grid, var(--kit-chart-grid, rgba(113, 113, 122, 0.14)))",
+        ),
+        Paint::GridStrong => std::borrow::Cow::Borrowed(
+            "var(--dx-chart-grid-strong, var(--kit-chart-grid-strong, rgba(113, 113, 122, 0.26)))",
+        ),
         other => other.as_svg(),
     }
+}
+
+#[inline]
+const fn scoped_stroke_opacity(paint: &Paint) -> &'static str {
+    if paint.is_grid() { "1" } else { paint.stroke_opacity() }
 }
 
 /// Pointer-equality wrapper around `Rc<SceneIr>` so Dioxus prop diffing runs in O(1)
@@ -40,6 +53,11 @@ pub(crate) fn SvgSceneLayer(scene: SceneProp, sid: String, has_selection: bool) 
     let clip_id = format!("dx-{sid}-plot-clip");
     let clip_url = format!("url(#{clip_id})");
     let mark_opacity = if has_selection { "0.52" } else { "1" };
+    let (grad_top, grad_bot) = if scene.plot_box.w > 0.0 && scene.plot_box.h > 0.0 {
+        (scene.plot_box.y, (scene.plot_box.y + scene.plot_box.h).max(scene.plot_box.y + 1.0))
+    } else {
+        (0.0, scene.height.max(1.0))
+    };
 
     rsx! {
         if !scene.gradients.is_empty() || scene.clip_marks {
@@ -59,10 +77,11 @@ pub(crate) fn SvgSceneLayer(scene: SceneProp, sid: String, has_selection: bool) 
                     linearGradient {
                         key: "{g.id}",
                         id: "dx-{sid}-{g.id}",
+                        gradient_units: "userSpaceOnUse",
                         x1: "0",
-                        y1: "0",
+                        y1: "{grad_top}",
                         x2: "0",
-                        y2: "1",
+                        y2: "{grad_bot}",
                         stop { offset: "0%", stop_color: "{g.color}", stop_opacity: "{g.top_opacity}" }
                         stop { offset: "100%", stop_color: "{g.color}", stop_opacity: "{g.bot_opacity}" }
                     }
@@ -85,7 +104,7 @@ pub(crate) fn SvgSceneLayer(scene: SceneProp, sid: String, has_selection: bool) 
                             x2: "{x2}",
                             y2: "{y2}",
                             stroke: "{scoped_paint(stroke, &sid)}",
-                            stroke_opacity: "{stroke.stroke_opacity()}",
+                            stroke_opacity: "{scoped_stroke_opacity(stroke)}",
                             stroke_width: "{stroke_width}",
                             stroke_dasharray: if *dashed { Some("3 3") } else { None },
                         }
@@ -102,7 +121,7 @@ pub(crate) fn SvgSceneLayer(scene: SceneProp, sid: String, has_selection: bool) 
                                 fill: "{scoped_paint(fill, &sid)}",
                                 fill_opacity: "{fill_opacity}",
                                 stroke: "{scoped_paint(stroke, &sid)}",
-                                stroke_opacity: "{stroke.stroke_opacity()}",
+                                stroke_opacity: "{scoped_stroke_opacity(stroke)}",
                                 stroke_width: "{stroke_width}",
                             }
                         }
@@ -119,6 +138,7 @@ pub(crate) fn SvgSceneLayer(scene: SceneProp, sid: String, has_selection: bool) 
                             fill: "{scoped_paint(fill, &sid)}",
                             fill_opacity: "{fill_opacity}",
                             stroke: "{scoped_paint(stroke, &sid)}",
+                            stroke_opacity: "{scoped_stroke_opacity(stroke)}",
                             stroke_width: "{stroke_width}",
                         }
                     },
