@@ -63,6 +63,37 @@ test.describe("Adoreka Kit interactive pillars E2E", () => {
     await expect(page.getByRole("button", { name: /Export CSV/i })).toBeVisible();
   });
 
+  test("UI component docs: styled-only DEMO and CODE Styled/Headless + RSX/CSS tabs", async ({ page }) => {
+    for (const route of ["/#/ui/checkbox", "/#/ui/calendar"]) {
+      await page.goto(route, { waitUntil: "domcontentloaded" });
+      await expect(page.locator('style[data-adoreka-layer="tokens"]')).toHaveCount(1);
+
+      const main = page.locator("main");
+      await expect(main.getByRole("button", { name: "Headless", exact: true })).toHaveCount(0);
+      await expect(main.getByRole("button", { name: "Styled", exact: true })).toHaveCount(0);
+
+      await main.getByRole("tab", { name: "CODE", exact: true }).first().click();
+      await expect(main.getByRole("button", { name: "Styled", exact: true })).toBeVisible();
+      await expect(main.getByRole("button", { name: "Headless", exact: true })).toBeVisible();
+      await expect(main.getByRole("button", { name: "RSX", exact: true })).toBeVisible();
+      await expect(main.getByRole("button", { name: "CSS", exact: true })).toBeVisible();
+
+      const codeBlock = main.locator("pre.kit-code-block code").first();
+      const rsxText = await codeBlock.innerText();
+      expect(rsxText).toContain("use adoreka_kit::ui::");
+
+      await main.getByRole("button", { name: "CSS", exact: true }).click();
+      const cssText = await codeBlock.innerText();
+      expect(cssText).toContain("@layer adoreka.tokens, adoreka.components;");
+      expect(cssText).toContain("--kit-");
+
+      await main.getByRole("button", { name: "Headless", exact: true }).click();
+      const headlessText = await codeBlock.innerText();
+      expect(headlessText).toContain("use adoreka_kit::ui::");
+      await expect(main.getByRole("button", { name: "CSS", exact: true })).toHaveCount(0);
+    }
+  });
+
   test("Reduced motion disables skeleton animation (WCAG 2.3.3)", async ({ page }) => {
     await page.emulateMedia({ reducedMotion: "reduce" });
     await page.goto("/#/ui", { waitUntil: "domcontentloaded" });

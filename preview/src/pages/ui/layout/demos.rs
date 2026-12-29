@@ -75,7 +75,11 @@ pub fn render_dock(_s: bool) -> Element {
                             dock::Tab { active: true, "Explorer" }
                             dock::Tab { "Outline" }
                         }
-                        dock::ZoomButton { "□" }
+                        dock::ZoomButton { aria_label: "Toggle zoom",
+                            svg { width: "12", height: "12", view_box: "0 0 24 24", fill: "none", stroke: "currentColor", stroke_width: "2", "aria-hidden": "true",
+                                rect { x: "4", y: "4", width: "16", height: "16", rx: "2" }
+                            }
+                        }
                         dock::CloseButton { "×" }
                     }
                     dock::Panel { style: "padding: 0.75rem; font-size: 0.8125rem;", "Left dock pane body." }
@@ -99,8 +103,21 @@ pub fn render_grid_layout(_s: bool) -> Element {
                 style: "padding: 0.75rem; border: 1px solid var(--kit-border); border-radius: 6px; display: flex; justify-content: space-between; align-items: center;",
                 span { "Span 8 cols" }
                 div { style: "display: flex; gap: 0.25rem;",
-                    grid_layout::Handle { "⋮⋮" }
-                    grid_layout::ResizeHandle { "⤢" }
+                    grid_layout::Handle { aria_label: "Drag widget",
+                        svg { width: "12", height: "12", view_box: "0 0 24 24", fill: "currentColor", "aria-hidden": "true",
+                            circle { cx: "9", cy: "6", r: "1.5" } circle { cx: "15", cy: "6", r: "1.5" }
+                            circle { cx: "9", cy: "12", r: "1.5" } circle { cx: "15", cy: "12", r: "1.5" }
+                            circle { cx: "9", cy: "18", r: "1.5" } circle { cx: "15", cy: "18", r: "1.5" }
+                        }
+                    }
+                    grid_layout::ResizeHandle { aria_label: "Resize widget",
+                        svg { width: "12", height: "12", view_box: "0 0 24 24", fill: "none", stroke: "currentColor", stroke_width: "2", stroke_linecap: "round", "aria-hidden": "true",
+                            polyline { points: "15 3 21 3 21 9" }
+                            polyline { points: "9 21 3 21 3 15" }
+                            line { x1: "21", y1: "3", x2: "14", y2: "10" }
+                            line { x1: "3", y1: "21", x2: "10", y2: "14" }
+                        }
+                    }
                 }
             }
             grid_layout::Item {

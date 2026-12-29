@@ -17,6 +17,7 @@ mod overview;
 pub mod registry;
 pub mod selection;
 pub mod styled;
+mod styled_css;
 
 use dioxus::prelude::*;
 

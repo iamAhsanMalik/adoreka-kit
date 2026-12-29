@@ -2,7 +2,9 @@
 
 mod demos;
 mod specs_a;
+mod specs_a2;
 mod specs_b;
+mod specs_b2;
 
 use super::doc_shell::UiComponentEntry;
 
@@ -45,7 +47,7 @@ pub const OVERLAYS_ENTRIES: &[UiComponentEntry] = &[
         group: "Overlays & Dialogs",
         badge: Some("Menu"),
         summary: "Viewport-clamped right-click menu with roving Arrow-key focus.",
-        spec: &specs_a::CONTEXT_MENU_SPEC,
+        spec: &specs_a2::CONTEXT_MENU_SPEC,
         render: demos::render_context_menu,
     },
     UiComponentEntry {
@@ -55,7 +57,7 @@ pub const OVERLAYS_ENTRIES: &[UiComponentEntry] = &[
         group: "Overlays & Dialogs",
         badge: Some("Focus Trap"),
         summary: "Modal or non-modal dialog with focus trap, scroll lock, and Escape stack.",
-        spec: &specs_a::DIALOG_SPEC,
+        spec: &specs_a2::DIALOG_SPEC,
         render: demos::render_dialog,
     },
     UiComponentEntry {
@@ -65,7 +67,7 @@ pub const OVERLAYS_ENTRIES: &[UiComponentEntry] = &[
         group: "Overlays & Dialogs",
         badge: Some("4 sides"),
         summary: "Slide-over sheet supporting Left, Right, Top, and Bottom edges plus Handle.",
-        spec: &specs_a::DRAWER_SPEC,
+        spec: &specs_a2::DRAWER_SPEC,
         render: demos::render_drawer,
     },
     UiComponentEntry {
@@ -95,7 +97,7 @@ pub const OVERLAYS_ENTRIES: &[UiComponentEntry] = &[
         group: "Overlays & Dialogs",
         badge: Some("Side/Align"),
         summary: "Floating dialog popover with configurable side/align and outside dismiss.",
-        spec: &specs_b::POPOVER_SPEC,
+        spec: &specs_b2::POPOVER_SPEC,
         render: demos::render_popover,
     },
     UiComponentEntry {
@@ -105,7 +107,7 @@ pub const OVERLAYS_ENTRIES: &[UiComponentEntry] = &[
         group: "Overlays & Dialogs",
         badge: Some("Hook"),
         summary: "Declarative PortalIn/PortalOut host relocation via use_portal().",
-        spec: &specs_b::PORTAL_SPEC,
+        spec: &specs_b2::PORTAL_SPEC,
         render: demos::render_portal,
     },
     UiComponentEntry {
@@ -115,7 +117,7 @@ pub const OVERLAYS_ENTRIES: &[UiComponentEntry] = &[
         group: "Overlays & Dialogs",
         badge: Some("ARIA"),
         summary: "Accessible hover/focus tooltip wired via aria-describedby and Escape.",
-        spec: &specs_b::TOOLTIP_SPEC,
+        spec: &specs_b2::TOOLTIP_SPEC,
         render: demos::render_tooltip,
     },
 ];

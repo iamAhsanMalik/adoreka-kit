@@ -62,7 +62,7 @@ fn PricingDemo() -> Element {
                     annual_label: "Annual".to_owned(),
                     annual_badge: Some("Save 17%".to_owned()),
                 }
-                span { style: "font-size: 0.75rem; color: var(--kit-muted-fg);", "Selected: {chosen}" }
+                span { style: "font-size: 0.75rem; color: var(--kit-fg-muted);", "Selected: {chosen}" }
             }
             div { style: "display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 0.75rem;",
                 for tier in tiers {
@@ -177,7 +177,7 @@ fn TreeViewDemo() -> Element {
                     tree_view::Trigger { "Cargo.toml" }
                 }
             }
-            span { style: "font-size: 0.75rem; color: var(--kit-muted-fg);", "Selected node: {selected}" }
+            span { style: "font-size: 0.75rem; color: var(--kit-fg-muted);", "Selected node: {selected}" }
         }
     }
 }
@@ -195,7 +195,7 @@ pub fn render_virtual_list(_s: bool) -> Element {
                     div {
                         style: "display: flex; justify-content: space-between; padding: 0.5rem 0.75rem; font-size: 0.8125rem; border-bottom: 1px solid var(--kit-border);",
                         span { "Row #{idx}" }
-                        span { style: "color: var(--kit-muted-fg);", "Windowed" }
+                        span { style: "color: var(--kit-fg-muted);", "Windowed" }
                     }
                 }
             }),

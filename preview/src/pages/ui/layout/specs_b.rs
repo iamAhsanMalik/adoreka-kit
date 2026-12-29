@@ -10,8 +10,32 @@ pub const RESIZABLE_SPEC: ComponentDocSpec = ComponentDocSpec {
     title: "Resizable",
     description: "Keyboard-accessible split-pane layout with horizontal/vertical orientation, min/max clamping, and role=\"separator\" drag handle.",
     badge: Some("H / V"),
-    styled_code: "use adoreka_kit::ui::resizable::{self, Orientation};\nrsx! { resizable::Group { orientation: Orientation::Horizontal, resizable::Panel { primary: true, \"Left\" } resizable::Handle {} resizable::Panel { \"Right\" } } }",
-    headless_code: "// Works with zero CSS.",
+    styled_code: r#"use adoreka_kit::ui::resizable::{self, Orientation};
+use dioxus::prelude::*;
+
+#[component]
+pub fn SplitPane() -> Element {
+    rsx! {
+        resizable::Group { orientation: Orientation::Horizontal,
+            resizable::Panel { primary: true, "Left pane" }
+            resizable::Handle {}
+            resizable::Panel { "Right pane" }
+        }
+    }
+}"#,
+    headless_code: r#"use adoreka_kit::ui::resizable::{self, Orientation};
+use dioxus::prelude::*;
+
+#[component]
+pub fn HeadlessResizable() -> Element {
+    rsx! {
+        resizable::Group { orientation: Orientation::Horizontal,
+            resizable::Panel { primary: true, "Left" }
+            resizable::Handle {}
+            resizable::Panel { "Right" }
+        }
+    }
+}"#,
     anatomy: "resizable::Group { Panel { primary } Handle {} Panel {} }",
     parts: &[
         PartRow {
@@ -56,8 +80,31 @@ pub const SCROLL_AREA_SPEC: ComponentDocSpec = ComponentDocSpec {
     title: "Scroll Area",
     description: "Scrollable overflow container supporting Vertical, Horizontal, and Both axes plus Auto/Always/Hidden scrollbar policies.",
     badge: Some("3 dirs"),
-    styled_code: "use adoreka_kit::ui::scroll_area::{self, ScrollDirection, ScrollType};\nrsx! { scroll_area::Root { direction: ScrollDirection::Vertical, scroll_type: ScrollType::Auto, /* content */ } }",
-    headless_code: "// Emits overflow style and data tokens directly.",
+    styled_code: r#"use adoreka_kit::ui::scroll_area::{self, ScrollDirection, ScrollType};
+use dioxus::prelude::*;
+
+#[component]
+pub fn VerticalScrollList() -> Element {
+    rsx! {
+        scroll_area::Root {
+            direction: ScrollDirection::Vertical,
+            scroll_type: ScrollType::Auto,
+            style: "max-height: 120px;",
+            for i in 1..=10 { div { key: "{i}", "Row {i}" } }
+        }
+    }
+}"#,
+    headless_code: r#"use adoreka_kit::ui::scroll_area::{self, ScrollDirection, ScrollType};
+use dioxus::prelude::*;
+
+#[component]
+pub fn HeadlessScrollArea() -> Element {
+    rsx! {
+        scroll_area::Root { direction: ScrollDirection::Vertical, scroll_type: ScrollType::Auto,
+            div { "Scrollable content" }
+        }
+    }
+}"#,
     anatomy: "scroll_area::Root { direction, scroll_type, always_show_scrollbars, children }",
     parts: &[PartRow {
         name: "scroll_area::Root",
@@ -94,8 +141,23 @@ pub const SEPARATOR_SPEC: ComponentDocSpec = ComponentDocSpec {
     title: "Separator",
     description: "Horizontal or vertical divider switching cleanly between semantic role=\"separator\" and decorative role=\"none\".",
     badge: Some("H / V"),
-    styled_code: "use adoreka_kit::ui::separator;\nrsx! { separator::Root { horizontal: true, decorative: false } }",
-    headless_code: "// Zero CSS required.",
+    styled_code: r"use adoreka_kit::ui::separator;
+use dioxus::prelude::*;
+
+#[component]
+pub fn SectionDividers() -> Element {
+    rsx! {
+        separator::Root { horizontal: true, decorative: false }
+        separator::Root { horizontal: false, decorative: true }
+    }
+}",
+    headless_code: r"use adoreka_kit::ui::separator;
+use dioxus::prelude::*;
+
+#[component]
+pub fn HeadlessSeparator() -> Element {
+    rsx! { separator::Root { horizontal: true, decorative: false } }
+}",
     anatomy: "separator::Root { horizontal, decorative }",
     parts: &[PartRow {
         name: "separator::Root",
@@ -117,110 +179,4 @@ pub const SEPARATOR_SPEC: ComponentDocSpec = ComponentDocSpec {
     }],
     keys: &[],
     a11y_notes: "Omits aria-orientation when decorative=true (role=\"none\").",
-};
-
-pub const SIDEBAR_FRAME_SPEC: ComponentDocSpec = ComponentDocSpec {
-    category: "Layout & Shell · adoreka-headless",
-    title: "Sidebar Frame",
-    description: "Grouped <nav> sidebar shell supporting brand, header, sections with badges/icons, collapsed rail state, and footer.",
-    badge: Some("Nav"),
-    styled_code: "use adoreka_kit::ui::sidebar_frame::*;\nrsx! { SidebarFrame { sections, on_navigate } }",
-    headless_code: "// Pure semantic <nav>/<ul>/<li> markup.",
-    anatomy: "SidebarFrame { brand?, header?, sections: Vec<SidebarNavSection>, footer?, collapsed, on_navigate }",
-    parts: &[PartRow {
-        name: "SidebarFrame",
-        role: "navigation",
-        desc: "Landmark wrapping grouped nav lists.",
-    }],
-    props: &[PropRow {
-        name: "collapsed",
-        ty: "bool",
-        default: "false",
-        desc: "Emits data-collapsed rail state.",
-    }],
-    variants_info: &[],
-    data_attrs: &[DataAttrRow {
-        attr: "data-collapsed / data-active",
-        values: "present",
-        target: "sidebar-frame/link",
-        desc: "Rail and active link flags.",
-    }],
-    keys: &[KeyRow {
-        key: "Enter / Space",
-        scope: "sidebar-frame-link",
-        behavior: "Triggers on_navigate with item id.",
-    }],
-    a11y_notes: "Marks active item via aria-current=\"page\" and hides decorative icons.",
-};
-
-pub const STATUS_BAR_SPEC: ComponentDocSpec = ComponentDocSpec {
-    category: "Layout & Shell · adoreka-headless",
-    title: "Status Bar",
-    description: "Application footer bar exposing role=\"status\" with Start, Center, and End alignment sections and vertical separators.",
-    badge: Some("Status"),
-    styled_code: "use adoreka_kit::ui::status_bar::{self, StatusSectionAlign};\nrsx! { status_bar::Root { status_bar::Section { align: StatusSectionAlign::Start, status_bar::Item { \"Ready\" } } } }",
-    headless_code: "// Works with zero CSS.",
-    anatomy: "status_bar::Root { Section { align, Item {} Separator {} } }",
-    parts: &[
-        PartRow { name: "status_bar::Root", role: "status", desc: "Footer status region." },
-        PartRow {
-            name: "status_bar::Section / Item / Separator",
-            role: "div/span",
-            desc: "Aligned readout groups.",
-        },
-    ],
-    props: &[PropRow {
-        name: "Section::align",
-        ty: "StatusSectionAlign",
-        default: "Start",
-        desc: "Start, Center, or End.",
-    }],
-    variants_info: &[PropRow {
-        name: "StatusSectionAlign",
-        ty: "enum",
-        default: "Start",
-        desc: "Start | Center | End",
-    }],
-    data_attrs: &[DataAttrRow {
-        attr: "data-align",
-        values: "start | center | end",
-        target: "status-bar-section",
-        desc: "Alignment token.",
-    }],
-    keys: &[],
-    a11y_notes: "Uses <footer> with role=\"status\" for non-intrusive status announcements.",
-};
-
-pub const TOPBAR_FRAME_SPEC: ComponentDocSpec = ComponentDocSpec {
-    category: "Layout & Shell · adoreka-headless",
-    title: "Topbar Frame",
-    description: "Application banner header (<header role=\"banner\">) hosting sidebar toggle, switcher, command search trigger, and mobile controls.",
-    badge: Some("Banner"),
-    styled_code: "use adoreka_kit::ui::topbar_frame::TopbarFrame;\nrsx! { TopbarFrame { on_toggle_sidebar, on_open_command_palette, right } }",
-    headless_code: "// Pure banner landmark with zero CSS.",
-    anatomy: "TopbarFrame { switcher?, left?, center?, right?, on_toggle_sidebar?, on_open_command_palette? }",
-    parts: &[PartRow {
-        name: "TopbarFrame",
-        role: "banner",
-        desc: "Header container with left/center/right slots.",
-    }],
-    props: &[PropRow {
-        name: "sidebar_collapsed / hide_mobile_search",
-        ty: "bool",
-        default: "false",
-        desc: "Responsive state flags.",
-    }],
-    variants_info: &[],
-    data_attrs: &[DataAttrRow {
-        attr: "data-sidebar-collapsed / data-hide-mobile-search",
-        values: "present",
-        target: "topbar-frame",
-        desc: "Header state flags.",
-    }],
-    keys: &[KeyRow {
-        key: "Enter / Space",
-        scope: "topbar-frame-search",
-        behavior: "Invokes command palette callback.",
-    }],
-    a11y_notes: "Sidebar toggle binds aria-pressed and switches accessible label dynamically.",
 };

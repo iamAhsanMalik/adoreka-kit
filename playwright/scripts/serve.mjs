@@ -40,6 +40,7 @@ function findIndexHtml(dir) {
 
 const publicDir =
   process.env.PREVIEW_PUBLIC_DIR ||
+  findIndexHtml(path.join(repoRoot, "target", "dx", "preview", "release")) ||
   findIndexHtml(path.join(repoRoot, "target", "dx")) ||
   findIndexHtml(path.join(repoRoot, "preview", "target", "dx"));
 

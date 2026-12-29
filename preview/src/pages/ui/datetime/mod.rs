@@ -2,6 +2,7 @@
 
 mod demos;
 mod specs;
+mod specs_b;
 
 use super::doc_shell::UiComponentEntry;
 
@@ -34,7 +35,7 @@ pub const DATETIME_ENTRIES: &[UiComponentEntry] = &[
         group: "Date, Time & Color",
         badge: Some("Popover"),
         summary: "Segmented Y-M-D spinbuttons paired with an Escape-dismissible calendar dialog.",
-        spec: &specs::DATE_PICKER_SPEC,
+        spec: &specs_b::DATE_PICKER_SPEC,
         render: demos::render_date_picker,
     },
     UiComponentEntry {
@@ -44,7 +45,7 @@ pub const DATETIME_ENTRIES: &[UiComponentEntry] = &[
         group: "Date, Time & Color",
         badge: Some("12h / 24h"),
         summary: "Segmented hour, minute, and second spinbuttons with 12-hour AM/PM toggle.",
-        spec: &specs::TIME_FIELD_SPEC,
+        spec: &specs_b::TIME_FIELD_SPEC,
         render: demos::render_time_field,
     },
 ];
