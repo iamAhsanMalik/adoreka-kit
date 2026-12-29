@@ -17,6 +17,7 @@ fn aggregates_for_indices_ignores_out_of_bounds_without_panicking() {
     let cols = [ColumnDef {
         key: "val".into(),
         value: Some(|r: &Row| CellValue::Number(r.val)),
+        keyed_value: None,
         sort_num: None,
         sort_key: None,
     }];

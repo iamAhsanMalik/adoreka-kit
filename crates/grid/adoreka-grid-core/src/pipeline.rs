@@ -15,7 +15,7 @@ pub trait QueryStage<T> {
     fn apply(&self, rows: Vec<T>, columns: &[ColumnDef<T>]) -> Vec<T>;
 }
 
-/// Resolves a column's projection closure by key (`value` → `sort_num` → `sort_key`).
+/// Resolves a column's projection closure by key (`value` → `keyed_value` → `sort_num` → `sort_key`).
 pub(crate) fn project_column<T: 'static>(
     columns: &[ColumnDef<T>],
     key: &str,
@@ -23,6 +23,9 @@ pub(crate) fn project_column<T: 'static>(
     let col = columns.iter().find(|c| c.key.as_ref() == key)?;
     if let Some(v) = col.value {
         Some(Box::new(move |r: &T| v(r)))
+    } else if let Some(kv) = col.keyed_value {
+        let col_key = col.key.clone();
+        Some(Box::new(move |r: &T| kv(r, col_key.as_ref())))
     } else if let Some(n) = col.sort_num {
         Some(Box::new(move |r: &T| CellValue::Number(n(r))))
     } else if let Some(s) = col.sort_key {

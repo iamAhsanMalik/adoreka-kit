@@ -5,13 +5,16 @@ use std::rc::Rc;
 use adoreka_grid_core::Key;
 use dioxus::prelude::*;
 
+use super::chrome::{
+    ColChrome, compute_pinned_offsets, render_empty_body, render_header_row, render_loading_body,
+    render_totals_footer,
+};
 use super::row::{RowRenderConfig, render_grid_row};
 use super::toolbar::{render_pagination, render_toolbar};
 use crate::column::GridColumn;
 use crate::context::{use_data_grid_context, use_data_grid_rows};
-use crate::parts::{
-    Body, Empty, Footer, Header, HeaderCell, Spinner, Table, TotalsRow, Viewport, VirtualBody,
-};
+use crate::dom::export_filtered_csv;
+use crate::parts::{Body, Table, Viewport, VirtualBody};
 
 const DEFAULT_PIN_COL_PX: f64 = 140.0;
 const SELECT_COL_PX: f64 = 40.0;
@@ -93,23 +96,8 @@ pub(super) fn DataGridInner<T: Clone + PartialEq + 'static>(
     let has_detail = props.render_detail.is_some();
     let leading_px = (if props.selectable { SELECT_COL_PX } else { 0.0 })
         + (if has_detail { EXPAND_COL_PX } else { 0.0 });
-    let pinned_offsets: Vec<Option<f64>> = {
-        let pinned = ctx.pinned_cols.read();
-        let widths = ctx.col_widths.read();
-        let mut offset = leading_px;
-        visible_keys
-            .iter()
-            .map(|k| {
-                if pinned.contains(k.as_ref()) {
-                    let cur = offset;
-                    offset += widths.get(k.as_ref()).copied().unwrap_or(DEFAULT_PIN_COL_PX);
-                    Some(cur)
-                } else {
-                    None
-                }
-            })
-            .collect()
-    };
+    let pinned_offsets =
+        compute_pinned_offsets(&ctx, &visible_keys, leading_px, DEFAULT_PIN_COL_PX);
     let has_aggregates = props.show_totals && visible_cols.iter().any(|c| c.aggregate.is_some());
     let selected_count = ctx.selected_count();
     let leading_cells = usize::from(props.selectable) + usize::from(has_detail);
@@ -159,74 +147,37 @@ pub(super) fn DataGridInner<T: Clone + PartialEq + 'static>(
             .map_or_else(|| rsx! {}, |r| render_grid_row(ctx, &cfg_virt, r, row_idx))
     };
 
+    let col_chrome: Vec<ColChrome> = visible_cols
+        .iter()
+        .map(|c| ColChrome {
+            key: c.key.clone(),
+            label: c.label.clone(),
+            sortable: c.is_sortable(),
+            align: c.align,
+        })
+        .collect();
+    let on_export = props.export_csv_filename.map(|fname| {
+        let rows_ctx_export = rows_ctx.clone();
+        Callback::new(move |()| export_filtered_csv(&ctx, &rows_ctx_export, fname))
+    });
+
     rsx! {
         if let Some(custom_toolbar) = props.toolbar {
             {custom_toolbar}
         } else if has_toolbar {
-            {render_toolbar(&ctx, rows_ctx.clone(), props.show_search, props.selectable, selected_count, props.loading, props.export_csv_filename, props.search_placeholder)}
+            {render_toolbar(props.show_search, props.selectable, selected_count, props.loading, on_export, props.search_placeholder)}
         }
         Viewport { max_height_px: props.virtualize.then_some(props.viewport_height),
             Table { extra_columns: usize::from(has_detail),
-                {render_grid_header(ctx, &visible_cols, &pinned_offsets, has_detail, props.selectable)}
+                {render_header_row(ctx, &col_chrome, &pinned_offsets, has_detail, props.selectable)}
                 {render_grid_body(&ctx, &rows_ctx, &cfg, page_row_count, props.loading, props.virtualize, props.row_height, props.viewport_height, total_col_span, props.loading_slot, props.empty, &props.empty_message, render_virtual)}
-                if has_aggregates { Footer { TotalsRow { column_keys: visible_keys, leading_cells } } }
+                if has_aggregates { {render_totals_footer(visible_keys, leading_cells)} }
             }
         }
         if let Some(custom_footer) = props.footer {
             {custom_footer}
         } else {
             {render_pagination(ctx, page_idx, page_count, page_size, total)}
-        }
-    }
-}
-
-fn render_grid_header<T: Clone + PartialEq + 'static>(
-    mut ctx: crate::context::DataGridContext,
-    visible_cols: &[GridColumn<T>],
-    pinned_offsets: &[Option<f64>],
-    has_detail: bool,
-    selectable: bool,
-) -> Element {
-    rsx! {
-        Header {
-            tr { role: "row",
-                if has_detail {
-                    th { role: "columnheader", scope: "col", "data-slot": "data-grid-expand-cell", aria_label: "Expand row" }
-                }
-                if selectable {
-                    th { role: "columnheader", scope: "col", "data-slot": "data-grid-select-cell",
-                        input {
-                            r#type: "checkbox",
-                            aria_label: "Select all visible rows",
-                            checked: ctx.all_visible_selected(),
-                            onchange: move |_| ctx.toggle_visible_page(),
-                        }
-                    }
-                }
-                for (ci, col) in visible_cols.iter().enumerate() {
-                    {
-                        let indicator = match ctx.sort_dir_for(col.key.as_ref()) {
-                            Some(true) => " ↑",
-                            Some(false) => " ↓",
-                            None => "",
-                        };
-                        let pinned_left_px = pinned_offsets.get(ci).copied().flatten();
-                        rsx! {
-                            HeaderCell {
-                                key: "{col.key}",
-                                column_key: col.key.clone(),
-                                sortable: col.is_sortable(),
-                                align: col.align,
-                                pinned_left_px,
-                                "{col.label}"
-                                if !indicator.is_empty() {
-                                    span { "aria-hidden": "true", "{indicator}" }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
         }
     }
 }
@@ -249,24 +200,9 @@ fn render_grid_body<T: Clone + PartialEq + 'static>(
     render_virtual: impl Fn(usize) -> Element + 'static,
 ) -> Element {
     if page_row_count == 0 && loading {
-        rsx! {
-            Body {
-                tr { role: "row", "data-slot": "data-grid-loading-row",
-                    td { role: "gridcell", colspan: "{total_col_span}",
-                        if let Some(slot) = loading_slot { {slot} } else {
-                            div { "data-slot": "data-grid-loading-content", Spinner {} span { "Loading..." } }
-                        }
-                    }
-                }
-            }
-        }
+        render_loading_body(total_col_span, loading_slot)
     } else if page_row_count == 0 {
-        rsx! {
-            Body {
-                if let Some(empty_el) = empty { Empty { col_span: total_col_span, {empty_el} } }
-                else { Empty { col_span: total_col_span, "{empty_message}" } }
-            }
-        }
+        render_empty_body(total_col_span, empty, empty_message)
     } else if virtualize {
         rsx! {
             VirtualBody {

@@ -171,6 +171,8 @@ pub fn export_filtered_csv<T: Clone + PartialEq + 'static>(
             .map(|c| {
                 if let Some(csv_fn) = c.csv {
                     csv_fn(row)
+                } else if let Some(kv) = c.keyed_value {
+                    format_cell_for_csv(&kv(row, c.key.as_ref()))
                 } else if let Some(sk) = c.sort_key {
                     sk(row)
                 } else if let Some(sn) = c.sort_num {
@@ -189,4 +191,14 @@ pub fn export_filtered_csv<T: Clone + PartialEq + 'static>(
         rows_ctx.page.read().rows.iter().map(project_row).collect()
     };
     download_csv(filename, &encode_csv(&headers, &body));
+}
+
+fn format_cell_for_csv(value: &adoreka_grid_core::CellValue) -> String {
+    match value {
+        adoreka_grid_core::CellValue::Empty => String::new(),
+        adoreka_grid_core::CellValue::Text(s) => s.clone(),
+        adoreka_grid_core::CellValue::Int(i) => i.to_string(),
+        adoreka_grid_core::CellValue::Number(n) => n.to_string(),
+        adoreka_grid_core::CellValue::Bool(b) => b.to_string(),
+    }
 }

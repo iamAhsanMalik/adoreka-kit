@@ -256,6 +256,9 @@ impl<'c, T: Clone + 'static> LocalProvider<'c, T> {
         let col = self.columns.iter().find(|c| c.key.as_ref() == key)?;
         if let Some(v) = col.value {
             Some(Box::new(move |r: &T| v(r)))
+        } else if let Some(kv) = col.keyed_value {
+            let col_key = col.key.as_ref();
+            Some(Box::new(move |r: &T| kv(r, col_key)))
         } else if let Some(n) = col.sort_num {
             Some(Box::new(move |r: &T| CellValue::Number(n(r))))
         } else if let Some(s) = col.sort_key {

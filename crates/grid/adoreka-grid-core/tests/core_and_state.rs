@@ -175,6 +175,7 @@ fn typed_value_sort_matches_legacy_and_wins_precedence() {
     let mixed_cols = vec![ColumnDef {
         key: "mixed".into(),
         value: Some(|r: &Member| CellValue::Number(r.score)),
+        keyed_value: None,
         sort_key: Some(|r: &Member| r.name.clone()),
         sort_num: None,
     }];
