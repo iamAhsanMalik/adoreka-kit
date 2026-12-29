@@ -7,7 +7,7 @@ use crate::world_map::geodesy::RouteMode;
 use crate::world_map::meta::Continent;
 use crate::world_map::projection::{MapProjection, ProjectedPoint};
 
-use super::{ChoroplethScale, MarkerStatus};
+use super::{ChoroplethScale, ChoroplethTone, MarkerStatus};
 
 /// Data-driven country callout pinned by user search/filter (e.g. Malaysia, Pakistan, India, US).
 #[derive(Debug, Clone, PartialEq)]
@@ -54,8 +54,29 @@ pub struct ProjectedCountry {
     pub centroid_visible: bool,
     /// Configured `value` value (value).
     pub value: Option<f64>,
-    /// Normalized choropleth intensity in `[0.0, 1.0]` when `value.is_some()`.
+    /// Normalized choropleth intensity in `[0.0, 1.0]` (magnitude relative to scale).
     pub intensity: f64,
+    /// Semantic sign classification preventing `<= 0.0` values from rendering as positive indigo.
+    pub tone: ChoroplethTone,
+}
+
+impl ProjectedCountry {
+    /// Default choropleth CSS fill color for this country, or `None` when unvalued.
+    #[must_use]
+    pub const fn choropleth_color(&self) -> Option<&'static str> {
+        self.tone.default_color()
+    }
+
+    /// Recommended fill opacity for this country's choropleth overlay (`1.0` when unvalued).
+    #[must_use]
+    pub fn choropleth_opacity(&self) -> f64 {
+        match self.tone {
+            ChoroplethTone::None => 1.0,
+            ChoroplethTone::Neutral => 0.28,
+            ChoroplethTone::Negative if self.intensity <= 0.0 => 0.28,
+            ChoroplethTone::Negative | ChoroplethTone::Positive => 0.36 + self.intensity * 0.60,
+        }
+    }
 }
 
 /// Compiled great-circle SVG arc and geodesic metrics for one [`crate::world_map::MapRoute`].
@@ -209,4 +230,6 @@ pub struct ProjectedWorldScene {
     pub choropleth_scale: ChoroplethScale,
     /// Representative scale band stops (up to 5 sorted values) for legend rendering.
     pub choropleth_breaks: Vec<f64>,
+    /// Whether the active choropleth scale spans diverging negative/neutral/positive values.
+    pub choropleth_diverging: bool,
 }

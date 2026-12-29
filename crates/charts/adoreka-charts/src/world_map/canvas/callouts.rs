@@ -4,6 +4,7 @@ use adoreka_charts_core::world_map::{PlacedCallout, iso2_to_flag};
 use dioxus::prelude::*;
 
 use super::super::context::{HoveredMapTarget, WorldMapContext};
+use super::super::style::{CALLOUT_BG_VAR, CALLOUT_FG_VAR};
 
 pub(super) fn render_callouts(
     callouts: &[PlacedCallout],
@@ -11,11 +12,12 @@ pub(super) fn render_callouts(
     mut active_overlay_key: Signal<Option<String>>,
 ) -> Element {
     rsx! {
-        g { "data-world-map-callouts": "",
+        g { "data-world-map-callouts": "", style: "pointer-events:none;",
             for item in callouts.iter() {
                 {
                     let flag = iso2_to_flag(&item.code);
                     let c_name = item.name.clone();
+                    let c_name_click = item.name.clone();
                     let c_code = item.code.clone();
                     let c_ov_enter = format!("pc-{}", item.code);
                     let c_ov_leave = c_ov_enter.clone();
@@ -28,7 +30,15 @@ pub(super) fn render_callouts(
                         g {
                             key: "pc-{item.code}",
                             "data-world-map-callout": "{item.code}",
-                            style: "pointer-events: auto;",
+                            style: "pointer-events:auto;cursor:pointer;",
+                            onpointerdown: move |evt| {
+                                evt.stop_propagation();
+                            },
+                            onclick: move |evt| {
+                                evt.stop_propagation();
+                                ctx.selected_marker.set(None);
+                                ctx.select_country(c_name_click.clone());
+                            },
                             onpointerenter: move |evt| {
                                 active_overlay_key.set(Some(c_ov_enter.clone()));
                                 if *ctx.show_country_on_hover.peek() {
@@ -60,13 +70,14 @@ pub(super) fn render_callouts(
                                 stroke: "{item.color}",
                                 stroke_width: "1.3",
                                 stroke_dasharray: "3 2",
+                                style: "pointer-events:none;",
                             }
                             circle {
                                 cx: "{item.px}",
                                 cy: "{item.py}",
                                 r: "4.2",
                                 fill: "{item.color}",
-                                stroke: "var(--dx-chart-surface, #111114)",
+                                stroke: "{CALLOUT_BG_VAR}",
                                 stroke_width: "1.4",
                             }
                             rect {
@@ -75,14 +86,14 @@ pub(super) fn render_callouts(
                                 width: "{item.box_w}",
                                 height: "{item.box_h}",
                                 rx: "7",
-                                fill: "var(--dx-chart-surface, #111114)",
+                                fill: "{CALLOUT_BG_VAR}",
                                 stroke: "{item.color}",
                                 stroke_width: "1.1",
                             }
                             text {
                                 x: "{item.tx + 8.0}",
                                 y: "{item.ty + 12.5}",
-                                fill: "currentColor",
+                                fill: "{CALLOUT_FG_VAR}",
                                 font_size: "10",
                                 font_weight: "600",
                                 "{flag} {item.name} ({item.code})"
@@ -90,7 +101,7 @@ pub(super) fn render_callouts(
                             text {
                                 x: "{item.tx + 8.0}",
                                 y: "{item.ty + 24.5}",
-                                fill: "currentColor",
+                                fill: "{CALLOUT_FG_VAR}",
                                 fill_opacity: "0.92",
                                 font_size: "9.5",
                                 font_weight: "600",
@@ -100,7 +111,7 @@ pub(super) fn render_callouts(
                                 text {
                                     x: "{item.tx + 8.0}",
                                     y: "{item.ty + 36.0}",
-                                    fill: "currentColor",
+                                    fill: "{CALLOUT_FG_VAR}",
                                     fill_opacity: "0.72",
                                     font_size: "8.8",
                                     font_weight: "500",

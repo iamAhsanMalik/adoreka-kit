@@ -7,6 +7,7 @@ mod components;
 mod context;
 mod overlay;
 mod root;
+mod style;
 
 pub use canvas::Canvas;
 pub use components::{Controls, CountryCard, Legend, Tooltip};

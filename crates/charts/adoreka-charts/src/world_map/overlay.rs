@@ -8,6 +8,7 @@ use adoreka_charts_core::world_map::project_point;
 use dioxus::prelude::*;
 
 use super::context::use_world_map;
+use super::style::{CALLOUT_BG_VAR, CALLOUT_FG_VAR, CHOROPLETH_FILL_VAR};
 
 #[component]
 pub(crate) fn WorldMapSelectionOverlay(show_callout: bool) -> Element {
@@ -64,7 +65,7 @@ pub(crate) fn WorldMapSelectionOverlay(show_callout: bool) -> Element {
                 "data-country": "{country.name}",
                 "data-selected": "true",
                 d: "{country.d}",
-                fill: "var(--dx-accent, #6366f1)",
+                fill: "{CHOROPLETH_FILL_VAR}",
                 fill_opacity: "0.92",
                 stroke: "#ffffff",
                 stroke_width: "1.4",
@@ -78,7 +79,7 @@ pub(crate) fn WorldMapSelectionOverlay(show_callout: bool) -> Element {
                         y1: "{py}",
                         x2: "{bx}",
                         y2: "{by}",
-                        stroke: "var(--dx-accent, #6366f1)",
+                        stroke: "{CHOROPLETH_FILL_VAR}",
                         stroke_width: "1.4",
                         stroke_dasharray: "3 2",
                     }
@@ -86,7 +87,7 @@ pub(crate) fn WorldMapSelectionOverlay(show_callout: bool) -> Element {
                         cx: "{px}",
                         cy: "{py}",
                         r: "4.2",
-                        fill: "var(--dx-accent, #6366f1)",
+                        fill: "{CHOROPLETH_FILL_VAR}",
                         stroke: "#ffffff",
                         stroke_width: "1.4",
                     }
@@ -96,14 +97,14 @@ pub(crate) fn WorldMapSelectionOverlay(show_callout: bool) -> Element {
                         width: "{box_w}",
                         height: "{box_h}",
                         rx: "7",
-                        fill: "var(--dx-chart-surface, #111114)",
-                        stroke: "var(--dx-accent, #6366f1)",
+                        fill: "{CALLOUT_BG_VAR}",
+                        stroke: "{CHOROPLETH_FILL_VAR}",
                         stroke_width: "1.2",
                     }
                     text {
                         x: "{tx + 8.0}",
                         y: "{ty + 13.5}",
-                        fill: "currentColor",
+                        fill: "{CALLOUT_FG_VAR}",
                         font_size: "10",
                         font_weight: "600",
                         "{title}"
@@ -111,7 +112,7 @@ pub(crate) fn WorldMapSelectionOverlay(show_callout: bool) -> Element {
                     text {
                         x: "{tx + 8.0}",
                         y: "{ty + 26.0}",
-                        fill: "currentColor",
+                        fill: "{CALLOUT_FG_VAR}",
                         fill_opacity: "0.78",
                         font_size: "9",
                         font_weight: "500",

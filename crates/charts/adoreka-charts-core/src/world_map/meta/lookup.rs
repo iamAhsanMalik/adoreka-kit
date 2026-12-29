@@ -52,11 +52,38 @@ static COUNTRY_ALIASES: &[(&str, &str)] = &[
     ("West Bank", "Palestine"),
 ];
 
-/// Lazy O(1) index mapping lowercased canonical names and alias keys to `COUNTRY_META_TABLE`.
+/// Non-sovereign / disputed ISO3 entries whose ISO2 code collides with a sovereign country
+/// in `COUNTRY_META_TABLE` (`"CY"` -> Cyprus `CYP`, `"SO"` -> Somalia `SOM`).
+const CONTESTED_ISO2_SECONDARY_ISO3: &[&str] = &["CYN", "SOL"];
+
+/// Approximate `(lon, lat)` centroid for metadata-only countries absent from the
+/// 1:110m Natural Earth polygon dataset (`data.rs`).
+fn meta_only_center(iso3: &str) -> Option<(f64, f64)> {
+    match iso3 {
+        "SGP" => Some((103.8198, 1.3521)),
+        _ => None,
+    }
+}
+
+/// Inserts deterministic ISO2 (excluding contested duplicates) and ISO3 aliases into `map`.
+fn insert_iso_codes(map: &mut HashMap<String, usize>, iso2: &str, iso3: &str, value: usize) {
+    if iso2.len() == 2 && iso2.is_ascii() && !CONTESTED_ISO2_SECONDARY_ISO3.contains(&iso3) {
+        map.entry(iso2.to_ascii_lowercase()).or_insert(value);
+        if iso2.eq_ignore_ascii_case("GB") {
+            map.entry("uk".to_owned()).or_insert(value);
+        }
+    }
+    if iso3.len() == 3 && iso3.is_ascii() {
+        map.entry(iso3.to_ascii_lowercase()).or_insert(value);
+    }
+}
+
+/// Lazy O(1) index mapping lowercased canonical names, alias keys, ISO2 (deterministic),
+/// and ISO3 codes to `COUNTRY_META_TABLE`.
 fn meta_index() -> &'static HashMap<String, usize> {
     static META_INDEX: OnceLock<HashMap<String, usize>> = OnceLock::new();
     META_INDEX.get_or_init(|| {
-        let mut map = HashMap::with_capacity(COUNTRY_META_TABLE.len() + COUNTRY_ALIASES.len());
+        let mut map = HashMap::with_capacity(COUNTRY_META_TABLE.len() * 3 + COUNTRY_ALIASES.len());
         for (idx, meta) in COUNTRY_META_TABLE.iter().enumerate() {
             map.insert(meta.name.to_lowercase(), idx);
         }
@@ -65,17 +92,22 @@ fn meta_index() -> &'static HashMap<String, usize> {
                 map.insert(alias.to_lowercase(), idx);
             }
         }
+        // Iterate `COUNTRY_META_TABLE` in fixed order so contested ISO2 codes are deterministic.
+        for (idx, meta) in COUNTRY_META_TABLE.iter().enumerate() {
+            insert_iso_codes(&mut map, meta.iso2, meta.iso3, idx);
+        }
         map
     })
 }
 
-/// Lazy O(1) index mapping lowercased Natural Earth names, canonical names, and aliases to
-/// indices inside [`COUNTRIES`]. Exact dataset names always take precedence.
+/// Lazy O(1) index mapping lowercased Natural Earth names, canonical names, aliases,
+/// deterministic ISO2 codes, and ISO3 codes to indices inside [`COUNTRIES`].
+/// Exact dataset names always take precedence.
 fn geom_index() -> &'static HashMap<String, usize> {
     static GEOM_INDEX: OnceLock<HashMap<String, usize>> = OnceLock::new();
     GEOM_INDEX.get_or_init(|| {
         let m_index = meta_index();
-        let mut map = HashMap::with_capacity(COUNTRIES.len() + COUNTRY_ALIASES.len());
+        let mut map = HashMap::with_capacity(COUNTRIES.len() * 3 + COUNTRY_ALIASES.len());
         let mut meta_to_geom: HashMap<usize, usize> = HashMap::with_capacity(COUNTRIES.len());
 
         // Pass 1: exact Natural Earth names always win.
@@ -86,10 +118,11 @@ fn geom_index() -> &'static HashMap<String, usize> {
                 meta_to_geom.entry(m_idx).or_insert(idx);
             }
         }
-        // Pass 2: canonical metadata names.
-        for (&m_idx, &g_idx) in &meta_to_geom {
-            let canon_key = COUNTRY_META_TABLE[m_idx].name.to_lowercase();
-            map.entry(canon_key).or_insert(g_idx);
+        // Pass 2: canonical metadata names in deterministic table order.
+        for (m_idx, meta) in COUNTRY_META_TABLE.iter().enumerate() {
+            if let Some(&g_idx) = meta_to_geom.get(&m_idx) {
+                map.entry(meta.name.to_lowercase()).or_insert(g_idx);
+            }
         }
         // Pass 3: aliases.
         for &(alias, canonical) in COUNTRY_ALIASES {
@@ -99,14 +132,10 @@ fn geom_index() -> &'static HashMap<String, usize> {
                 map.entry(alias.to_lowercase()).or_insert(g_idx);
             }
         }
-        // Pass 4: ISO2 codes (plus common "UK" alias for "GB") without overriding names/aliases.
-        for (&m_idx, &g_idx) in &meta_to_geom {
-            let iso2 = COUNTRY_META_TABLE[m_idx].iso2;
-            if iso2.len() == 2 && iso2.is_ascii() {
-                map.entry(iso2.to_ascii_lowercase()).or_insert(g_idx);
-                if iso2.eq_ignore_ascii_case("GB") {
-                    map.entry("uk".to_owned()).or_insert(g_idx);
-                }
+        // Pass 4: ISO2/ISO3 codes (plus "uk" for "GB") in deterministic `COUNTRY_META_TABLE` order.
+        for (m_idx, meta) in COUNTRY_META_TABLE.iter().enumerate() {
+            if let Some(&g_idx) = meta_to_geom.get(&m_idx) {
+                insert_iso_codes(&mut map, meta.iso2, meta.iso3, g_idx);
             }
         }
         map
@@ -168,12 +197,17 @@ pub(crate) fn country_meta_by_geom_index(index: usize) -> Option<&'static Countr
     geom_meta_table().get(index).and_then(|opt| opt.map(|m_idx| &COUNTRY_META_TABLE[m_idx]))
 }
 
-/// Returns the approximate centroid [`GeoLocation`] of a bundled Natural Earth country by name
-/// or alias (case-insensitive, O(1) lookup).
+/// Returns the approximate centroid [`GeoLocation`] of a country by name, alias, ISO2,
+/// or ISO3 code (case-insensitive, O(1) lookup). Falls back to built-in coordinates for
+/// metadata-only microstates such as Singapore (`"SG"` / `"SGP"`).
 pub fn country_center(name: &str) -> Option<GeoLocation> {
-    let idx = country_geom_index(name)?;
-    let c = &COUNTRIES[idx];
-    Some(GeoLocation::new(c.name, c.centroid_lon, c.centroid_lat))
+    if let Some(idx) = country_geom_index(name) {
+        let c = &COUNTRIES[idx];
+        return Some(GeoLocation::new(c.name, c.centroid_lon, c.centroid_lat));
+    }
+    let meta = country_meta(name)?;
+    let (lon, lat) = meta_only_center(meta.iso3)?;
+    Some(GeoLocation::new(meta.name, lon, lat))
 }
 
 /// Returns all 177 bundled Natural Earth country names in dataset order.
@@ -198,53 +232,76 @@ pub fn port_presets() -> Vec<GeoLocation> {
 }
 
 /// Resolves complete static + extensible [`CountryInfo`] for any of the 177 Natural Earth
-/// countries (case-insensitive, with automatic alias resolution such as `"United States"`).
+/// countries or metadata-only microstates (such as Singapore), accepting names, aliases, ISO2,
+/// or ISO3 codes (case-insensitive).
 #[must_use]
 pub fn resolve_country_info(
     name: &str,
     metric_value: Option<f64>,
     custom_fields: Vec<(String, String)>,
 ) -> Option<CountryInfo> {
-    let idx = country_geom_index(name)?;
-    let geom = &COUNTRIES[idx];
-    if let Some(m) = country_meta_by_geom_index(idx) {
-        Some(CountryInfo {
-            name: geom.name.to_string(),
-            iso2: m.iso2.to_string(),
-            iso3: m.iso3.to_string(),
-            flag: iso2_to_flag(m.iso2),
-            capital: m.capital.to_string(),
-            continent: m.continent,
-            subregion: m.subregion.to_string(),
-            currency_code: m.currency_code.to_string(),
-            currency_symbol: m.currency_symbol.to_string(),
-            dial_code: m.dial_code.to_string(),
-            utc_offset: m.utc_offset.to_string(),
-            area_km2: Some(m.area_km2),
-            centroid_lon: geom.centroid_lon,
-            centroid_lat: geom.centroid_lat,
-            metric_value,
-            custom_fields,
-        })
-    } else {
-        let continent = infer_continent(geom.centroid_lon, geom.centroid_lat);
-        Some(CountryInfo {
-            name: geom.name.to_string(),
-            iso2: "—".to_string(),
-            iso3: "—".to_string(),
-            flag: "🌐".to_string(),
-            capital: "—".to_string(),
-            continent,
-            subregion: continent.as_str().to_string(),
-            currency_code: "—".to_string(),
-            currency_symbol: "—".to_string(),
-            dial_code: "—".to_string(),
-            utc_offset: format!("UTC{:+03}:00", (geom.centroid_lon / 15.0).round() as i32),
-            area_km2: None,
-            centroid_lon: geom.centroid_lon,
-            centroid_lat: geom.centroid_lat,
-            metric_value,
-            custom_fields,
-        })
+    if let Some(idx) = country_geom_index(name) {
+        let geom = &COUNTRIES[idx];
+        return Some(if let Some(m) = country_meta_by_geom_index(idx) {
+            country_info_from_meta(
+                geom.name,
+                m,
+                geom.centroid_lon,
+                geom.centroid_lat,
+                metric_value,
+                custom_fields,
+            )
+        } else {
+            let continent = infer_continent(geom.centroid_lon, geom.centroid_lat);
+            CountryInfo {
+                name: geom.name.to_string(),
+                iso2: "—".to_string(),
+                iso3: "—".to_string(),
+                flag: "🌐".to_string(),
+                capital: "—".to_string(),
+                continent,
+                subregion: continent.as_str().to_string(),
+                currency_code: "—".to_string(),
+                currency_symbol: "—".to_string(),
+                dial_code: "—".to_string(),
+                utc_offset: format!("UTC{:+03}:00", (geom.centroid_lon / 15.0).round() as i32),
+                area_km2: None,
+                centroid_lon: geom.centroid_lon,
+                centroid_lat: geom.centroid_lat,
+                metric_value,
+                custom_fields,
+            }
+        });
+    }
+    let meta = country_meta(name)?;
+    let (lon, lat) = meta_only_center(meta.iso3)?;
+    Some(country_info_from_meta(meta.name, meta, lon, lat, metric_value, custom_fields))
+}
+
+fn country_info_from_meta(
+    name: &str,
+    m: &CountryMeta,
+    centroid_lon: f64,
+    centroid_lat: f64,
+    metric_value: Option<f64>,
+    custom_fields: Vec<(String, String)>,
+) -> CountryInfo {
+    CountryInfo {
+        name: name.to_string(),
+        iso2: m.iso2.to_string(),
+        iso3: m.iso3.to_string(),
+        flag: iso2_to_flag(m.iso2),
+        capital: m.capital.to_string(),
+        continent: m.continent,
+        subregion: m.subregion.to_string(),
+        currency_code: m.currency_code.to_string(),
+        currency_symbol: m.currency_symbol.to_string(),
+        dial_code: m.dial_code.to_string(),
+        utc_offset: m.utc_offset.to_string(),
+        area_km2: Some(m.area_km2),
+        centroid_lon,
+        centroid_lat,
+        metric_value,
+        custom_fields,
     }
 }

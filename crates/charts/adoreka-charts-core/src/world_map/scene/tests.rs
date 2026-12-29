@@ -471,8 +471,8 @@ fn progressive_country_labels_gate_by_zoom_and_avoid_overlap() {
         low_scene.country_labels,
         [] as [crate::world_map::scene::types::PlacedCountryLabel; 0]
     );
-    assert!(low_scene.country_labels.iter().all(|l| l.tier == 1));
-    assert!(high_scene.country_labels.iter().any(|l| l.tier >= 2));
+    assert!(low_scene.country_labels.iter().all(|l| l.tier == 0));
+    assert!(high_scene.country_labels.iter().any(|l| l.tier >= 1));
 
     // Verify zero label overlap in high_scene.
     for (i, a) in high_scene.country_labels.iter().enumerate() {

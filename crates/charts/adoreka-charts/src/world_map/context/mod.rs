@@ -15,11 +15,11 @@ use adoreka_charts_core::world_map::{
 };
 use dioxus::prelude::*;
 
-pub(crate) use types::FlyToState;
 pub use types::{
     CountryClickEvent, HoveredMapTarget, InspectorPlacement, MapClickEvent, MapContextMenuEvent,
     MapContextTarget, MarkerClickEvent,
 };
+pub(crate) use types::{FlyToState, clamp_lat, clamp_zoom, wrap_lon};
 
 /// Reactive state shared across `world_map::Root`, `Canvas`, `CountryCard`, `Controls`,
 /// `Legend`, `Tooltip`, and custom user components via [`use_world_map`].
@@ -86,6 +86,8 @@ pub struct WorldMapContext {
     pub on_marker_click: Option<EventHandler<MarkerClickEvent>>,
     /// Optional callback fired when a user right-clicks the map surface.
     pub on_context_menu: Option<EventHandler<MapContextMenuEvent>>,
+    /// Internal flag preventing document theme syncing from overwriting a manual theme choice.
+    pub(crate) theme_user_overridden: Signal<bool>,
     /// Internal active camera fly-to transition state.
     pub(crate) fly_to_state: Signal<Option<FlyToState>>,
     /// Memoized, reference-counted projected world scene (`O(1)` clone on hot paths).
@@ -136,13 +138,9 @@ impl WorldMapContext {
     /// updates the camera immediately.
     pub fn fly_to(&mut self, target: MapCamera) {
         let sanitized = MapCamera {
-            lon: if target.lon.is_finite() {
-                ((target.lon + 180.0).rem_euclid(360.0)) - 180.0
-            } else {
-                0.0
-            },
-            lat: if target.lat.is_finite() { target.lat.clamp(-75.0, 75.0) } else { 0.0 },
-            zoom: if target.zoom.is_finite() { target.zoom.clamp(0.6, 5.0) } else { 1.0 },
+            lon: if target.lon.is_finite() { wrap_lon(target.lon) } else { 0.0 },
+            lat: if target.lat.is_finite() { clamp_lat(target.lat) } else { 0.0 },
+            zoom: if target.zoom.is_finite() { clamp_zoom(target.zoom) } else { 1.0 },
         };
         self.auto_rotate.set(false);
         #[cfg(target_arch = "wasm32")]
@@ -257,9 +255,10 @@ impl WorldMapContext {
         self.last_map_click.set(None);
     }
 
-    /// Cycles through the built-in [`MapTheme`] presets.
+    /// Cycles through the built-in [`MapTheme`] presets and locks against `auto_follow` overrides.
     pub fn cycle_theme(&mut self) {
         let next = self.theme.peek().next();
+        self.theme_user_overridden.set(true);
         self.theme.set(next);
     }
 
@@ -272,8 +271,8 @@ impl WorldMapContext {
         self.cancel_fly_to();
         self.auto_rotate.set(false);
         let mut cam = *self.camera.peek();
-        cam.lon = ((lon + 180.0).rem_euclid(360.0)) - 180.0;
-        cam.lat = lat.clamp(-55.0, 55.0);
+        cam.lon = wrap_lon(lon);
+        cam.lat = clamp_lat(lat);
         self.set_camera(cam);
     }
 
@@ -285,7 +284,7 @@ impl WorldMapContext {
         self.cancel_fly_to();
         let mut cam = *self.camera.peek();
         let cur = if cam.zoom.is_finite() { cam.zoom } else { 1.0 };
-        cam.zoom = (cur * factor).clamp(0.6, 5.0);
+        cam.zoom = clamp_zoom(cur * factor);
         self.set_camera(cam);
     }
 

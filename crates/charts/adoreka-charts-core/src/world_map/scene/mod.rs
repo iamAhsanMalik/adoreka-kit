@@ -15,15 +15,15 @@ use crate::world_map::geodesy::MapRoute;
 use crate::world_map::projection::{MapCamera, MapProjection, ProjectionFrame};
 
 use choropleth::compute_choropleth_scale;
-pub use layout::layout_callouts;
 use layout::layout_country_labels;
+pub use layout::{layout_callouts, short_country_label};
 use project::{
     build_graticule, project_countries, project_markers, project_routes, resolve_country_values,
 };
 pub use types::{
-    ChoroplethScale, CountryLabelConfig, MapMarker, MarkerStatus, PinnedCountryCallout,
-    PlacedCallout, PlacedCountryLabel, ProjectedCountry, ProjectedMarker, ProjectedRoute,
-    ProjectedWorldScene, WorldMapConfig,
+    ChoroplethScale, ChoroplethTone, CountryLabelConfig, MapMarker, MarkerStatus,
+    PinnedCountryCallout, PlacedCallout, PlacedCountryLabel, ProjectedCountry, ProjectedMarker,
+    ProjectedRoute, ProjectedWorldScene, WorldMapConfig,
 };
 
 /// Compiles the full 177-country Natural Earth scene, graticule, SLERP routes, choropleth
@@ -117,10 +117,10 @@ pub fn build_world_map_scene_full(
 
     let graticule = build_graticule(&frame);
     let country_val_by_idx = resolve_country_values(country_values);
-    let (intensities, choropleth_breaks) =
+    let (intensities, tones, choropleth_breaks, choropleth_diverging) =
         compute_choropleth_scale(&country_val_by_idx, config.choropleth_scale);
 
-    let countries = project_countries(&frame, &country_val_by_idx, &intensities);
+    let countries = project_countries(&frame, &country_val_by_idx, &intensities, &tones);
     let projected_routes = project_routes(&frame, routes, config.route_steps);
     let projected_markers = project_markers(&frame, markers);
     let callouts = layout_callouts(pinned_callouts, projection, cam, w, h);
@@ -143,5 +143,6 @@ pub fn build_world_map_scene_full(
         country_labels,
         choropleth_scale: config.choropleth_scale,
         choropleth_breaks,
+        choropleth_diverging,
     }
 }

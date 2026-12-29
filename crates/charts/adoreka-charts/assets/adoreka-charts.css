@@ -461,6 +461,25 @@
     display: block;
     width: 100%;
     height: auto;
+    touch-action: none;
+  }
+
+  .adoreka-styled [data-world-map-overlay-svg] {
+    pointer-events: none;
+    z-index: 1;
+  }
+
+  .adoreka-styled [data-world-map-callout] {
+    pointer-events: auto;
+    cursor: pointer;
+  }
+
+  .adoreka-styled [data-world-map-callout] rect {
+    fill: var(--dx-chart-callout-bg, var(--chart-surface-elevated, #ffffff));
+  }
+
+  .adoreka-styled [data-world-map-callout] text {
+    fill: var(--dx-chart-callout-fg, var(--chart-text, #09090b));
   }
 
   .adoreka-styled [data-world-map-card] {
@@ -488,11 +507,28 @@
     }
   }
 
+  .adoreka-styled [data-world-map-card][data-placement="bottom-left"] {
+    top: auto;
+    inset-inline-end: auto;
+    bottom: 16px;
+    inset-inline-start: 16px;
+  }
+
   .adoreka-styled [data-world-map-card][data-placement="inline"] {
     position: relative;
     top: auto;
     inset-inline-end: auto;
+    bottom: auto;
+    inset-inline-start: auto;
     max-width: 100%;
+  }
+
+  .adoreka-styled [data-world-map-card][data-placement="unstyled"] {
+    position: static;
+    top: auto;
+    inset-inline-end: auto;
+    bottom: auto;
+    inset-inline-start: auto;
   }
 
   .adoreka-styled [data-card-header] {

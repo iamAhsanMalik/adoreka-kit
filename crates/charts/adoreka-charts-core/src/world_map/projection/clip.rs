@@ -1,11 +1,11 @@
 //! Polygon ring clipping and SVG path emission for orthographic 3D Globe
-//! (via `globe_clip`) and equirectangular Flat maps (Sutherland–Hodgman antimeridian ring
-//! splitting).
+//! (via `globe_clip`) and planar projections (`Flat`, `NaturalEarth`, `Mercator` via
+//! Sutherland–Hodgman antimeridian ring splitting).
 
 use crate::math::push_f64_1;
 use crate::world_map::geodesy::wrap_dlon;
 
-use super::globe_clip::{GlobeVert, append_globe_ring};
+use super::globe_clip::append_globe_ring;
 use super::{MapCamera, MapProjection, ProjectionFrame, camera_valid};
 
 /// Reusable scratch buffers for zero-churn ring clipping across all 177 countries per frame.
@@ -13,7 +13,7 @@ pub(crate) struct RingScratch {
     flat_raw: Vec<(f64, f64)>,
     flat_a: Vec<(f64, f64)>,
     flat_b: Vec<(f64, f64)>,
-    pub(super) globe_verts: Vec<GlobeVert>,
+    pub(super) globe_xyz: Vec<(f64, f64, f64)>,
 }
 
 impl RingScratch {
@@ -22,7 +22,7 @@ impl RingScratch {
             flat_raw: Vec::with_capacity(cap),
             flat_a: Vec::with_capacity(cap),
             flat_b: Vec::with_capacity(cap),
-            globe_verts: Vec::with_capacity(cap),
+            globe_xyz: Vec::with_capacity(cap),
         }
     }
 }
@@ -64,16 +64,49 @@ fn clip_poly_u(input: &[(f64, f64)], bound: f64, keep_ge: bool, output: &mut Vec
     }
 }
 
-// Internal geometry/rendering helper taking explicit coordinate and layout parameters.
-#[allow(clippy::too_many_arguments)]
-pub(super) fn append_flat_ring(
+/// Emits a planar clipped ring vertex, subdividing long curved `±180°` meridian edges on
+/// `MapProjection::NaturalEarth` so seam borders hug the projection outline.
+fn push_planar_vertex(
+    d: &mut String,
+    frame: &ProjectionFrame,
+    prev: Option<(f64, f64)>,
+    dlon: f64,
+    lat: f64,
+    is_first: bool,
+) {
+    if !is_first
+        && frame.projection == MapProjection::NaturalEarth
+        && let Some((p_dlon, p_lat)) = prev
+        && p_dlon.abs() >= 179.99
+        && dlon.abs() >= 179.99
+        && (p_dlon - dlon).abs() < 0.1
+        && (lat - p_lat).abs() > 5.0
+    {
+        let steps = ((lat - p_lat).abs() / 5.0).ceil() as usize;
+        for s in 1..steps {
+            let t = s as f64 / steps as f64;
+            let (ix, iy) = frame.project_unwrapped(dlon, p_lat + t * (lat - p_lat));
+            push_cmd_1(d, b'L', ix, iy);
+        }
+    }
+    let (x, y) = frame.project_unwrapped(dlon, lat);
+    push_cmd_1(d, if is_first { b'M' } else { b'L' }, x, y);
+}
+
+fn emit_clipped_subpath(d: &mut String, pts: &[(f64, f64)], shift: f64, frame: &ProjectionFrame) {
+    let mut prev: Option<(f64, f64)> = None;
+    for (i, &(ux, lat)) in pts.iter().enumerate() {
+        let dlon = (ux - shift).clamp(-180.0, 180.0);
+        push_planar_vertex(d, frame, prev, dlon, lat, i == 0);
+        prev = Some((dlon, lat));
+    }
+    d.push_str("Z ");
+}
+
+pub(super) fn append_planar_ring(
     d: &mut String,
     ring: &[(f32, f32)],
-    cam: MapCamera,
-    cam_lat: f64,
-    zoom: f64,
-    width: f64,
-    height: f64,
+    frame: &ProjectionFrame,
     scratch: &mut RingScratch,
 ) {
     let slice = if ring.len() > 1 && ring[0] == ring[ring.len() - 1] {
@@ -85,11 +118,7 @@ pub(super) fn append_flat_ring(
         return;
     }
 
-    let cam_lon = wrap_dlon(cam.lon);
-    let scale = (width / 360.0).min(height / 180.0) * zoom;
-    let cx = width * 0.5;
-    let cy = height * 0.5;
-
+    let cam_lon = frame.cam_lon;
     // Fast path: check whether any edge crosses the ±180° seam relative to `cam_lon`.
     let mut crosses_seam = false;
     let mut prev_d = wrap_dlon(f64::from(slice[slice.len() - 1].0) - cam_lon);
@@ -103,11 +132,12 @@ pub(super) fn append_flat_ring(
     }
 
     if !crosses_seam {
+        let mut prev: Option<(f64, f64)> = None;
         for (i, &(lon, lat)) in slice.iter().enumerate() {
             let dlon = wrap_dlon(f64::from(lon) - cam_lon);
-            let x = cx + dlon * scale;
-            let y = cy - (f64::from(lat) - cam_lat) * scale;
-            push_cmd_1(d, if i == 0 { b'M' } else { b'L' }, x, y);
+            let lat_f = f64::from(lat);
+            push_planar_vertex(d, frame, prev, dlon, lat_f, i == 0);
+            prev = Some((dlon, lat_f));
         }
         d.push_str("Z ");
         return;
@@ -139,12 +169,8 @@ pub(super) fn append_flat_ring(
     let mut u_min = f64::INFINITY;
     let mut u_max = f64::NEG_INFINITY;
     for &(ux, _) in &scratch.flat_raw {
-        if ux < u_min {
-            u_min = ux;
-        }
-        if ux > u_max {
-            u_max = ux;
-        }
+        u_min = u_min.min(ux);
+        u_max = u_max.max(ux);
     }
     if !u_min.is_finite() || !u_max.is_finite() {
         return;
@@ -156,33 +182,21 @@ pub(super) fn append_flat_ring(
 
     for k in k_min..=k_max {
         let shift = 360.0 * f64::from(k);
-        let left = -180.0 + shift;
-        let right = 180.0 + shift;
-        clip_poly_u(&scratch.flat_raw, left, true, &mut scratch.flat_a);
-        clip_poly_u(&scratch.flat_a, right, false, &mut scratch.flat_b);
+        clip_poly_u(&scratch.flat_raw, -180.0 + shift, true, &mut scratch.flat_a);
+        clip_poly_u(&scratch.flat_a, 180.0 + shift, false, &mut scratch.flat_b);
         if scratch.flat_b.len() < 3 {
             continue;
         }
         let mut s_min = f64::INFINITY;
         let mut s_max = f64::NEG_INFINITY;
         for &(ux, _) in &scratch.flat_b {
-            if ux < s_min {
-                s_min = ux;
-            }
-            if ux > s_max {
-                s_max = ux;
-            }
+            s_min = s_min.min(ux);
+            s_max = s_max.max(ux);
         }
         if s_max - s_min < 1e-9 {
             continue;
         }
-        for (i, &(ux, lat)) in scratch.flat_b.iter().enumerate() {
-            let dlon = (ux - shift).clamp(-180.0, 180.0);
-            let x = cx + dlon * scale;
-            let y = cy - (lat - cam_lat) * scale;
-            push_cmd_1(d, if i == 0 { b'M' } else { b'L' }, x, y);
-        }
-        d.push_str("Z ");
+        emit_clipped_subpath(d, &scratch.flat_b, shift, frame);
     }
 }
 
@@ -198,16 +212,11 @@ pub(crate) fn append_projected_ring_with_scratch(
     if ring.len() < 3 || !camera_valid(cam, width, height) {
         return;
     }
-    let zoom = cam.zoom.clamp(0.5, 12.0);
-    let cam_lat = cam.lat.clamp(-85.0, 85.0);
-
+    let frame = ProjectionFrame::new(projection, cam, width, height);
     match projection {
-        MapProjection::Flat => {
-            append_flat_ring(d, ring, cam, cam_lat, zoom, width, height, scratch);
-        }
-        MapProjection::Globe => {
-            let frame = ProjectionFrame::new(projection, cam, width, height);
-            append_globe_ring(d, ring, &frame, scratch);
+        MapProjection::Globe => append_globe_ring(d, ring, &frame, scratch),
+        MapProjection::Flat | MapProjection::NaturalEarth | MapProjection::Mercator => {
+            append_planar_ring(d, ring, &frame, scratch);
         }
     }
 }
