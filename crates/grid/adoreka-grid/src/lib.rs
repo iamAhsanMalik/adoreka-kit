@@ -16,6 +16,7 @@ pub mod column;
 pub mod context;
 pub mod controller;
 pub mod dom;
+pub mod dynamic;
 pub mod parts;
 pub mod root;
 pub mod styled;
@@ -23,16 +24,21 @@ pub mod virtualize;
 
 pub use adoreka_grid_core;
 pub use adoreka_grid_core::{
-    AggValue, Aggregate, CellValue, ColumnDef, Combine, DataProvider, DataSource, ExportData,
-    ExportFormat, Filter, FilterModel, FilterOp, GridDate, GridLayout, GridPage, GridQuery,
-    GridState, Key, LocalProvider, MultiSort, QueryModel, ResultSet, Sort, ViewMode,
+    AggValue, Aggregate, CellValue, ColumnDef, Combine, DataProvider, DataSource, DynamicRow,
+    ExportData, ExportFormat, Filter, FilterModel, FilterOp, GridDate, GridLayout, GridPage,
+    GridQuery, GridState, Key, LocalProvider, MultiSort, QueryModel, ResultSet, Sort, ViewMode,
+    dynamic_cell_value, dynamic_column_def, dynamic_search_text,
 };
-pub use column::{CellRenderFn, GridAlign, GridColumn, GridDensity, SortKeyFn, SortNumFn};
+pub use column::{
+    CellRenderFn, GridAlign, GridColumn, GridDensity, KeyedCellRenderFn, KeyedTextFn, KeyedValueFn,
+    SortKeyFn, SortNumFn,
+};
 pub use context::{
     DataGridContext, DataGridRowsContext, use_data_grid_context, use_data_grid_rows,
 };
 pub use controller::{DataGridController, HeadlessGridConfig, use_data_grid};
 pub use dom::{data_flag, download_bytes, download_csv, encode_csv, load_layout, save_layout};
+pub use dynamic::{dynamic_cell_render, dynamic_cell_text, dynamic_row_id};
 pub use parts::{
     Body, BodyProps, Cell, CellProps, ColumnChooser, ColumnChooserProps, ColumnFilter,
     ColumnFilterProps, DetailRow, DetailRowProps, EditableCell, EditableCellProps, Empty,
@@ -51,9 +57,10 @@ pub use virtualize::virtual_window;
 /// across pillars; import compound parts via `adoreka_grid::*` or `adoreka_kit::data_grid::*`.
 pub mod prelude {
     pub use adoreka_grid_core::{
-        AggValue, Aggregate, CellValue, ColumnDef, Combine, DataProvider, DataSource, ExportData,
-        ExportFormat, Filter, FilterModel, FilterOp, GridDate, GridLayout, GridPage, GridQuery,
-        GridState, Key, LocalProvider, MultiSort, QueryModel, ResultSet, Sort, ViewMode,
+        AggValue, Aggregate, CellValue, ColumnDef, Combine, DataProvider, DataSource, DynamicRow,
+        ExportData, ExportFormat, Filter, FilterModel, FilterOp, GridDate, GridLayout, GridPage,
+        GridQuery, GridState, Key, LocalProvider, MultiSort, QueryModel, ResultSet, Sort, ViewMode,
+        dynamic_cell_value, dynamic_column_def, dynamic_search_text,
     };
 
     pub use crate::column::{GridAlign, GridColumn, GridDensity};
@@ -62,6 +69,7 @@ pub mod prelude {
     };
     pub use crate::controller::{DataGridController, HeadlessGridConfig, use_data_grid};
     pub use crate::dom::{download_csv, encode_csv, load_layout, save_layout};
+    pub use crate::dynamic::{dynamic_cell_render, dynamic_cell_text, dynamic_row_id};
     pub use crate::parts::Spinner;
     pub use crate::styled::{DataGrid, DataGridProps};
     pub use crate::virtualize::virtual_window;

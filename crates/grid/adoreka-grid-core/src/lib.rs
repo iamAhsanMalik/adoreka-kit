@@ -31,6 +31,7 @@
 #![forbid(unsafe_code)]
 
 pub mod date;
+pub mod dynamic;
 pub mod export;
 pub mod filter;
 pub mod layout;
@@ -41,6 +42,7 @@ pub mod state;
 pub mod value;
 
 pub use date::{GridDate, days_in_month, is_leap, step_month};
+pub use dynamic::{DynamicRow, dynamic_cell_value, dynamic_column_def, dynamic_search_text};
 pub use export::{ExportData, ExportFormat, csv_field, project_export_data, to_csv, to_csv_bytes};
 pub use filter::{Combine, CompiledFilter, Filter, FilterModel, FilterOp};
 pub use layout::GridLayout;
@@ -58,6 +60,9 @@ pub use value::{CellValue, cmp_ignore_case, contains_ignore_case, starts_with_ig
 /// Convenient re-export of all core data grid types, traits, and helpers.
 pub mod prelude {
     pub use crate::date::{GridDate, days_in_month, is_leap, step_month};
+    pub use crate::dynamic::{
+        DynamicRow, dynamic_cell_value, dynamic_column_def, dynamic_search_text,
+    };
     pub use crate::export::{
         ExportData, ExportFormat, csv_field, project_export_data, to_csv, to_csv_bytes,
     };

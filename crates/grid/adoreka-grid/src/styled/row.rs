@@ -99,20 +99,22 @@ pub(super) fn render_grid_row<T: Clone + PartialEq + 'static>(
                 {
                     let pinned_left_px = cfg.pinned_offsets.get(col_idx).copied().flatten();
                     let is_pinned = pinned_left_px.is_some();
-                    if let (Some(seed_fn), Some(commit)) = (col.edit_seed, cfg.on_cell_edit) {
+                    if let (Some(seed_val), Some(commit)) =
+                        (col.initial_edit_value(row), cfg.on_cell_edit)
+                    {
                         rsx! {
                             EditableCell {
                                 key: "{col.key}",
                                 row_id: id.clone(),
                                 column_key: col.key.clone(),
-                                value: seed_fn(row),
+                                value: seed_val,
                                 row_index: row_idx,
                                 col_index: col_idx,
                                 align: col.align,
                                 pinned: is_pinned,
                                 pinned_left_px,
                                 on_commit: commit,
-                                {(col.render)(row)}
+                                {col.render_cell(row)}
                             }
                         }
                     } else {
@@ -124,7 +126,7 @@ pub(super) fn render_grid_row<T: Clone + PartialEq + 'static>(
                                 align: col.align,
                                 pinned: is_pinned,
                                 pinned_left_px,
-                                {(col.render)(row)}
+                                {col.render_cell(row)}
                             }
                         }
                     }

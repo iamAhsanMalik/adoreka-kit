@@ -85,12 +85,14 @@ impl QueryModel {
 
 /// Data-relevant projection metadata for one column (independent of UI rendering).
 ///
-/// Projection precedence is `value` (typed [`CellValue`]) → `sort_num` → `sort_key`.
+/// Projection precedence is `value` (typed [`CellValue`]) → `keyed_value` → `sort_num` → `sort_key`.
 pub struct ColumnDef<T> {
     /// Stable column identifier matching [`Sort::key`] and filter keys.
     pub key: Key,
     /// Preferred typed [`CellValue`] projection (allocation-light comparisons).
     pub value: Option<fn(&T) -> CellValue>,
+    /// Keyed typed [`CellValue`] projection enabling monomorphic row types such as [`crate::DynamicRow`].
+    pub keyed_value: Option<fn(&T, &str) -> CellValue>,
     /// Legacy case-insensitive string projection.
     pub sort_key: Option<fn(&T) -> String>,
     /// Legacy numeric projection (wins over `sort_key`).
@@ -100,13 +102,20 @@ pub struct ColumnDef<T> {
 impl<T> ColumnDef<T> {
     /// Creates a column definition with no projections attached.
     pub fn new(key: impl Into<Key>) -> Self {
-        Self { key: key.into(), value: None, sort_key: None, sort_num: None }
+        Self { key: key.into(), value: None, keyed_value: None, sort_key: None, sort_num: None }
     }
 
     /// Attaches a typed [`CellValue`] projection (takes precedence over legacy keys).
     #[must_use]
     pub fn typed(mut self, f: fn(&T) -> CellValue) -> Self {
         self.value = Some(f);
+        self
+    }
+
+    /// Attaches a keyed typed [`CellValue`] projection receiving `(row, self.key)`.
+    #[must_use]
+    pub const fn keyed(mut self, f: fn(&T, &str) -> CellValue) -> Self {
+        self.keyed_value = Some(f);
         self
     }
 
@@ -126,13 +135,18 @@ impl<T> ColumnDef<T> {
 
     /// Returns `true` when at least one projection function is attached.
     pub const fn has_projection(&self) -> bool {
-        self.value.is_some() || self.sort_num.is_some() || self.sort_key.is_some()
+        self.value.is_some()
+            || self.keyed_value.is_some()
+            || self.sort_num.is_some()
+            || self.sort_key.is_some()
     }
 
     /// Projects a single row into a [`CellValue`] using standard precedence.
     pub fn project(&self, row: &T) -> CellValue {
         if let Some(v) = self.value {
             v(row)
+        } else if let Some(kv) = self.keyed_value {
+            kv(row, self.key.as_ref())
         } else if let Some(n) = self.sort_num {
             CellValue::Number(n(row))
         } else if let Some(s) = self.sort_key {
@@ -148,6 +162,7 @@ impl<T> Clone for ColumnDef<T> {
         Self {
             key: self.key.clone(),
             value: self.value,
+            keyed_value: self.keyed_value,
             sort_key: self.sort_key,
             sort_num: self.sort_num,
         }
@@ -159,6 +174,7 @@ impl<T> fmt::Debug for ColumnDef<T> {
         f.debug_struct("ColumnDef")
             .field("key", &self.key)
             .field("value", &self.value.map(|_| "<fn>"))
+            .field("keyed_value", &self.keyed_value.map(|_| "<fn>"))
             .field("sort_key", &self.sort_key.map(|_| "<fn>"))
             .field("sort_num", &self.sort_num.map(|_| "<fn>"))
             .finish()

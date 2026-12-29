@@ -2,22 +2,20 @@
 
 use dioxus::prelude::*;
 
-use crate::context::{DataGridContext, DataGridRowsContext};
-use crate::dom::export_filtered_csv;
+use crate::context::DataGridContext;
 use crate::parts::{FilterChips, Pagination, Search, Spinner, Toolbar};
 
 /// Renders the optional toolbar containing search, filter chips, spinner, selection count, and CSV export.
-pub(super) fn render_toolbar<T: Clone + PartialEq + 'static>(
-    ctx: &DataGridContext,
-    rows_ctx: DataGridRowsContext<T>,
+///
+/// Kept non-generic so every `DataGrid<T>` instantiation shares one compiled toolbar body.
+pub(super) fn render_toolbar(
     show_search: bool,
     selectable: bool,
     selected_count: usize,
     loading: bool,
-    export_csv_filename: Option<&'static str>,
+    on_export: Option<Callback<()>>,
     search_placeholder: String,
 ) -> Element {
-    let ctx_export = *ctx;
     rsx! {
         Toolbar {
             if show_search {
@@ -31,11 +29,11 @@ pub(super) fn render_toolbar<T: Clone + PartialEq + 'static>(
                 if selectable && selected_count > 0 {
                     span { "data-slot": "data-grid-selection-badge", "{selected_count} selected" }
                 }
-                if let Some(fname) = export_csv_filename {
+                if let Some(export) = on_export {
                     button {
                         r#type: "button",
                         "data-slot": "data-grid-export-btn",
-                        onclick: move |_| export_filtered_csv(&ctx_export, &rows_ctx, fname),
+                        onclick: move |_| export.call(()),
                         "Export CSV"
                     }
                 }

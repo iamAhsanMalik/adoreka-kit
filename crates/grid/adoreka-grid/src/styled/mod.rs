@@ -1,5 +1,6 @@
 //! Batteries-included [`DataGrid`] component built on the compound RSX parts.
 
+mod chrome;
 mod inner;
 mod row;
 mod toolbar;
