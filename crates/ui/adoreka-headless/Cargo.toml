@@ -87,6 +87,10 @@ web-sys = { version = "0.3", features = [
 dioxus-ssr.workspace = true
 
 [[test]]
+name = "base_primitives_and_studio_header"
+required-features = ["full"]
+
+[[test]]
 name = "pr1_security_and_panics"
 required-features = ["full"]
 

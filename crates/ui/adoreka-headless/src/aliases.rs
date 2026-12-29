@@ -17,11 +17,17 @@ pub use crate::primitives::audio_player as AudioPlayer;
 #[cfg(feature = "core")]
 pub use crate::primitives::avatar as Avatar;
 #[cfg(feature = "core")]
+pub use crate::primitives::badge as Badge;
+#[cfg(feature = "core")]
 pub use crate::primitives::breadcrumb as Breadcrumb;
 #[cfg(feature = "enterprise")]
 pub use crate::primitives::bubble as Bubble;
 #[cfg(feature = "core")]
+pub use crate::primitives::button as Button;
+#[cfg(feature = "core")]
 pub use crate::primitives::calendar as Calendar;
+#[cfg(feature = "core")]
+pub use crate::primitives::card as Card;
 #[cfg(feature = "media")]
 pub use crate::primitives::carousel as Carousel;
 #[cfg(feature = "core")]
@@ -84,6 +90,8 @@ pub use crate::primitives::grid_layout as GridLayout;
 pub use crate::primitives::hover_card as HoverCard;
 #[cfg(feature = "media")]
 pub use crate::primitives::image as Image;
+#[cfg(feature = "forms")]
+pub use crate::primitives::input as Input;
 #[cfg(feature = "core")]
 pub use crate::primitives::kbd as Kbd;
 #[cfg(feature = "core")]

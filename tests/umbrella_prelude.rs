@@ -27,6 +27,17 @@ fn umbrella_prelude_includes_ui_headless() {
     assert_eq!(roving_next_index(0, 3, 1, true), 1);
 }
 
+#[cfg(all(feature = "ui-core", feature = "ui-forms", feature = "ui-enterprise"))]
+#[test]
+fn umbrella_prelude_includes_promoted_base_and_studio_types() {
+    assert_eq!(ButtonVariant::Primary.as_str(), "primary");
+    assert_eq!(BadgeVariant::Success.as_str(), "success");
+    assert_eq!(CardVariant::Elevated.as_str(), "elevated");
+    assert_eq!(InputSize::Sm.as_str(), "sm");
+    let opt = StudioOption::new("editorial", "Editorial");
+    assert_eq!(opt.id, "editorial");
+}
+
 #[cfg(feature = "data-grid")]
 #[test]
 fn umbrella_prelude_includes_data_grid() {

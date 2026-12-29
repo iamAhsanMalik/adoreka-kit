@@ -26,7 +26,7 @@ Instead of wiring disconnected UI, charting, mapping, and table crates by hand, 
 | Pillar | Feature Flags (`default = []`) | Backing Crate | Status |
 | --- | --- | --- | --- |
 | **Charts & 3D WorldMap** | `charts-cartesian`, `charts-polar`, `charts-candlestick`, `charts-canvas`, `charts-world-map`, `charts-serde`, `charts`, `charts-full` | `adoreka-charts-core`, [`adoreka-charts`](https://crates.io/crates/adoreka-charts) | Live |
-| **UI Primitives (106)** | `ui-core`, `ui-forms`, `ui-data`, `ui-media`, `ui-sound`, `ui-enterprise`, `ui`, `ui-full` | `adoreka-attributes`, `adoreka-headless` | Live |
+| **UI Primitives (110)** | `ui-core`, `ui-forms`, `ui-data`, `ui-media`, `ui-sound`, `ui-enterprise`, `ui`, `ui-full` | `adoreka-attributes`, `adoreka-headless` | Live |
 | **Data Grid** | `data-grid`, `data-grid-serde`, `data-grid-full` | `adoreka-grid-core`, `adoreka-grid` | Live |
 | **All Headless Pillars** | `full` *(0 bytes CSS)* | All publishable library crates | Live |
 

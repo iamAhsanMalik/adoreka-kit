@@ -64,7 +64,7 @@ mod tests {
     use super::*;
     use crate::routing::{hash_for_page, route_from_hash};
 
-    const STYLED_WRAPPERS: &[&str] = &["button", "badge", "card", "input", "theme-styled"];
+    const STYLED_WRAPPERS: &[&str] = &["theme-styled"];
 
     #[test]
     fn all_headless_primitives_and_styled_wrappers_have_complete_docs() {
@@ -79,7 +79,7 @@ mod tests {
             .filter_map(|rest| rest.strip_suffix(';'))
             .map(|module| module.replace('_', "-"))
             .collect();
-        assert_eq!(expected.len(), 106, "expected 106 headless primitive modules");
+        assert_eq!(expected.len(), 110, "expected 110 headless primitive modules");
 
         for wrapper in STYLED_WRAPPERS {
             expected.insert((*wrapper).to_owned());
