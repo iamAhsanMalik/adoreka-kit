@@ -1,0 +1,33 @@
+# Adoreka Kit (`adoreka-kit`)
+
+> All-in-one, headless-first, feature-gated UI, Charts, 3D WorldMap, and Data Grid toolkit for Dioxus 0.8 in pure Rust.
+
+## Quick Links
+- Repository: https://github.com/iamAhsanMalik/adoreka-kit
+- Live Docs Hub: https://iamahsanmalik.github.io/adoreka-kit/
+- Full AI Reference: https://iamahsanmalik.github.io/adoreka-kit/llms-full.txt
+- Charts Docs (Direct): https://iamahsanmalik.github.io/adoreka-kit/#/charts
+- 3D WorldMap Docs (Direct): https://iamahsanmalik.github.io/adoreka-kit/#/charts/world-map
+- UI Pillar Docs (Direct): https://iamahsanmalik.github.io/adoreka-kit/#/ui
+- Data Grid Docs (Direct): https://iamahsanmalik.github.io/adoreka-kit/#/data-grid
+- Engineering & AI Guardrails: https://github.com/iamAhsanMalik/adoreka-kit/blob/main/AGENTS.md
+- Sponsor: https://github.com/sponsors/iamAhsanMalik
+
+## Cargo Features
+- `charts` (default): Headless bundle (`charts-cartesian`, `charts-polar`, `charts-candlestick`, `charts-canvas`).
+- `charts-cartesian` / `charts-polar` / `charts-candlestick` / `charts-canvas` / `charts-world-map` / `charts-serde`: Fine-grained opt-in chart modules.
+- `charts-full`: Enables `charts` + `charts-world-map` (177-country 3D Globe / 2D Flat) + `charts-serde`.
+- `ui`: Headless Dioxus 0.8 UI primitives (opt-in styling via `ui-styled`).
+- `data-grid`: Virtualized 100K-row Data Grid (opt-in styling via `data-grid-styled`).
+- `styled`: Opt-in Adoreka Design System CSS layers (`@layer adoreka.tokens, adoreka.components`).
+- `full`: Enables all currently available pillars and opt-in styled layers.
+
+## Imports
+- `use adoreka_kit::prelude::*;`
+- `adoreka_kit::charts::*`
+- `adoreka_kit::pillars()` / `adoreka_kit::VERSION`
+
+## Hard Rules for Code Generation
+- Target Dioxus `0.8` (`edition = "2024"`, MSRV `1.96.1`).
+- Never emit `unsafe`, `.unwrap()`, `.expect()`, `panic!()`, `.leak()`, or `document::eval`.
+- Keep every `.rs` file <= 350 lines and docs pages <= 3 live charts/maps per page.
