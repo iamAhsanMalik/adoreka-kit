@@ -10,6 +10,7 @@ mod guardrails;
 mod headless_scan;
 mod lexer;
 mod manifest;
+mod manifest_headless;
 mod pre_pr;
 mod rust_scan;
 mod toml_lite;

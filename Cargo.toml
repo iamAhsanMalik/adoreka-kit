@@ -68,7 +68,7 @@ repository.workspace = true
 homepage.workspace = true
 readme.workspace = true
 authors.workspace = true
-description = "All-in-one, headless-first, feature-gated UI, Charts, WorldMap, and Data Grid toolkit for Dioxus 0.8."
+description = "All-in-one, 100% pure headless, feature-gated UI, Charts, WorldMap, and Data Grid toolkit for Dioxus 0.8."
 keywords = ["dioxus", "ui", "charts", "data-grid", "wasm"]
 categories = ["gui", "visualization", "wasm", "web-programming"]
 include = [
@@ -83,7 +83,7 @@ include = [
 workspace = true
 
 [features]
-default = ["charts"]
+default = []
 # Fine-grained headless chart modules (enable only what your app renders):
 charts-cartesian = ["dep:adoreka-charts", "adoreka-charts/cartesian"]
 charts-polar = ["dep:adoreka-charts", "adoreka-charts/polar"]
@@ -91,28 +91,32 @@ charts-candlestick = ["dep:adoreka-charts", "adoreka-charts/candlestick"]
 charts-canvas = ["dep:adoreka-charts", "adoreka-charts/canvas"]
 charts-world-map = ["dep:adoreka-charts", "adoreka-charts/world-map"]
 charts-serde = ["dep:adoreka-charts", "adoreka-charts/serde"]
-# Headless-first pillar bundles (zero CSS/theme overhead by default):
 # Core charting primitives (cartesian, polar, candlestick, canvas2d).
 charts = ["charts-cartesian", "charts-polar", "charts-candlestick", "charts-canvas"]
 # Charts + 177-country 3D Globe / 2D Flat WorldMap + serde support.
 charts-full = ["charts", "charts-world-map", "charts-serde"]
-# Headless UI primitives (backed by adoreka-headless).
-ui = ["dep:adoreka-headless"]
+# Fine-grained headless UI primitive groups (zero CSS, zero theme assets):
+ui-core = ["dep:adoreka-headless", "adoreka-headless/core"]
+ui-forms = ["dep:adoreka-headless", "adoreka-headless/forms"]
+ui-data = ["dep:adoreka-headless", "adoreka-headless/data"]
+ui-media = ["dep:adoreka-headless", "adoreka-headless/media"]
+ui-sound = ["dep:adoreka-headless", "adoreka-headless/sound"]
+ui-enterprise = ["dep:adoreka-headless", "adoreka-headless/enterprise"]
+# Default lightweight UI bundle (core WAI-ARIA primitives + forms).
+ui = ["ui-core", "ui-forms"]
+# Complete 106-primitive headless UI toolkit.
+ui-full = ["ui-core", "ui-forms", "ui-data", "ui-media", "ui-sound", "ui-enterprise"]
 # Headless virtualized Data Grid (backed by adoreka-grid).
 data-grid = ["dep:adoreka-grid"]
-# Opt-in Adoreka Design System styling (CSS tokens + @layer adoreka.components):
-styled = []
-ui-styled = ["ui", "styled", "dep:adoreka-components"]
-charts-styled = ["charts", "styled", "adoreka-charts/styled"]
-data-grid-styled = ["data-grid", "styled", "adoreka-grid/styled"]
-# Enable all currently available Adoreka Kit pillars (headless + opt-in styled).
-full = ["charts-full", "ui-styled", "charts-styled", "data-grid-styled"]
+data-grid-serde = ["data-grid", "adoreka-grid/serde"]
+data-grid-full = ["data-grid", "data-grid-serde"]
+# Enable all pure-headless Adoreka Kit pillars (0 bytes CSS).
+full = ["charts-full", "ui-full", "data-grid-full"]
 
 [dependencies]
 adoreka-charts = { workspace = true, optional = true }
 adoreka-grid = { workspace = true, optional = true }
 adoreka-headless = { workspace = true, optional = true }
-adoreka-components = { workspace = true, optional = true }
 
 [profile.release]
 opt-level = "z"

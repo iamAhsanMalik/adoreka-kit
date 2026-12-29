@@ -1,6 +1,6 @@
 //! UI Pillar Page 2: Interactive forms, choice cards, tags, filters, and pagination.
 
-use adoreka_kit::styled::{AdorekaStyles, AdorekaTheme, Input, Textarea, UiDensity};
+use adoreka_components::{AdorekaStyles, AdorekaTheme, Input, Textarea, UiDensity};
 use adoreka_kit::ui::{
     ThemeMode, choice_cards, filter_toolbar, form_field, language_switcher, password_input,
     table_pagination, tag_input,

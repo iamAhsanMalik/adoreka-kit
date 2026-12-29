@@ -5,27 +5,16 @@ version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
-repository.workspace = true
-homepage.workspace = true
-documentation = "https://docs.rs/adoreka-components"
-readme = "../../../README.md"
-authors.workspace = true
-keywords = ["dioxus", "ui", "components", "design-system", "wasm"]
-categories = ["gui", "wasm", "web-programming"]
-include = ["src/**", "assets/**", "tests/**", "Cargo.toml"]
+publish = false
 
 [lints]
 workspace = true
 
 [features]
 default = []
-charts = ["dep:adoreka-charts"]
-data-grid = ["dep:adoreka-grid"]
 
 [dependencies]
-adoreka-charts = { workspace = true, optional = true }
-adoreka-grid = { workspace = true, optional = true }
-adoreka-headless = { workspace = true }
+adoreka-headless = { workspace = true, features = ["full"] }
 dioxus = { workspace = true, features = ["html", "hooks", "signals", "macro"] }
 
 [dev-dependencies]

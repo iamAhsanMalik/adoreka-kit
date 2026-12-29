@@ -1,6 +1,6 @@
 //! UI Pillar Page 1: Core controls with live `[Headless | Styled]` toggle.
 
-use adoreka_kit::styled::{
+use adoreka_components::{
     AdorekaStyles, AdorekaTheme, Badge, BadgeSize, BadgeVariant, Button, ButtonSize, ButtonVariant,
     Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle, IconButton, UiDensity,
 };
@@ -68,7 +68,7 @@ pub fn UiOverviewPage() -> Element {
             Callout {
                 kind: CalloutKind::Tip,
                 title: "Headless-First Feature Contract",
-                "Apps using `adoreka-kit --no-default-features --features ui` compile with zero CSS, zero theme assets, and typed wasm32 web_sys DOM guards (no document::eval). Enable `ui-styled` only when you want the opt-in @layer adoreka.* theme."
+                "Apps using `adoreka-kit --no-default-features --features ui` compile with zero CSS, zero theme assets, and typed wasm32 web_sys DOM guards (no document::eval). Styled wrappers live in the preview docs app only."
             }
         }
     }
@@ -134,7 +134,7 @@ fn render_core_samples(mut clicks: Signal<u32>, mut last_action: Signal<String>)
         }
         div { style: "display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: center;",
             copy_button::CopyButton {
-                text: "cargo add adoreka-kit --features ui-styled",
+                text: "cargo add adoreka-kit --no-default-features --features ui-full",
                 label: "Copy install cmd",
                 on_copied: move |_| last_action.set("Copied command".to_owned()),
             }

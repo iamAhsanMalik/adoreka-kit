@@ -172,13 +172,3 @@ fn use_data_grid_hook_ssr_smoke_and_export_csv() {
     assert!(html.contains(r#"data-visible="2""#));
     assert!(html.contains("Name\nAlpha\nBeta\nGamma\n"));
 }
-
-#[cfg(feature = "styled")]
-#[test]
-fn styled_css_is_layered_and_non_empty() {
-    let css = adoreka_grid::STYLED_CSS;
-    assert!(css.contains("@layer adoreka.tokens, adoreka.components;"));
-    assert!(css.contains("@supports (position: sticky)"));
-    assert!(css.contains("prefers-reduced-motion: reduce"));
-    assert!(!css.contains("!important"));
-}

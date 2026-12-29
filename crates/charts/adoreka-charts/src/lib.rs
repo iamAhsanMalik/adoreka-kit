@@ -73,13 +73,6 @@ pub mod world_map;
 
 pub use adoreka_charts_core as core;
 
-/// Compile-time flag indicating whether opt-in styled chart CSS is bundled.
-pub const IS_STYLED: bool = cfg!(feature = "styled");
-
-/// Opt-in layered stylesheet (`@layer adoreka.tokens, adoreka.components;`) for charts & `WorldMap`.
-#[cfg(feature = "styled")]
-pub const STYLED_CSS: &str = include_str!("../assets/adoreka-charts.css");
-
 /// Re-exported module items.
 pub mod prelude {
     pub use crate::chart::{

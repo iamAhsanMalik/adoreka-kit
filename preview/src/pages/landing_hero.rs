@@ -4,7 +4,7 @@ use adoreka_kit::prelude::*;
 use dioxus::prelude::*;
 use dx_docs_kit::prelude::*;
 
-const HERO_STYLED_CODE: &str = r#"// Styled: wrap with `.adoreka-styled` (opt-in `charts-styled` feature)
+const HERO_STYLED_CODE: &str = r#"// Styled: wrap with `.adoreka-styled` (add your own CSS or preview theme)
 div { class: "adoreka-styled",
     chart::Root {
         kind: ChartKind::StackedArea,

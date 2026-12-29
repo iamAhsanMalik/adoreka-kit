@@ -41,8 +41,6 @@ dependencies = [
 name = "adoreka-components"
 version = "0.1.0"
 dependencies = [
- "adoreka-charts",
- "adoreka-grid",
  "adoreka-headless",
  "dioxus",
  "dioxus-ssr",
@@ -86,7 +84,6 @@ name = "adoreka-kit"
 version = "0.1.0"
 dependencies = [
  "adoreka-charts",
- "adoreka-components",
  "adoreka-grid",
  "adoreka-headless",
 ]
@@ -2367,6 +2364,7 @@ dependencies = [
 name = "preview"
 version = "0.1.0"
 dependencies = [
+ "adoreka-components",
  "adoreka-kit",
  "dioxus",
  "dioxus-ssr",

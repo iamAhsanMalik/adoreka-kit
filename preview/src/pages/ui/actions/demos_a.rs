@@ -67,7 +67,7 @@ fn CopyButtonDemo() -> Element {
     rsx! {
         div { style: "display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: center;",
             copy_button::CopyButton {
-                text: "cargo add adoreka-kit --features ui-styled",
+                text: "cargo add adoreka-kit --no-default-features --features ui-full",
                 label: "Copy install cmd",
                 copied_label: "Copied!",
                 on_copied: move |_| status.set("Copied install command".to_owned()),

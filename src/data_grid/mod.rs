@@ -1,9 +1,6 @@
-//! Headless virtualized Data Grid for Dioxus `0.8` (opt-in styling via `data-grid-styled`).
+//! Headless virtualized Data Grid for Dioxus `0.8` (100% pure headless, zero bundled CSS).
 //!
 //! Backed by the standalone `adoreka-grid` crate (`adoreka-grid-core` engine + 21 compound RSX
-//! parts + `use_data_grid` hook + optional layered CSS).
+//! parts + `use_data_grid` hook).
 
 pub use adoreka_grid::*;
-
-/// `true` when the opt-in `data-grid-styled` design-system layer is compiled in.
-pub const IS_STYLED: bool = cfg!(feature = "data-grid-styled");

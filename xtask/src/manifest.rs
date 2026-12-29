@@ -5,12 +5,13 @@
 //! - `[lints] workspace = true` on every workspace member.
 //! - Zero `git` dependencies and zero `dx-docs-kit`/`preview` coupling in publishable crates.
 //! - Explicit `include` or `exclude` packaging filter on publishable crates.
-//! - Headless-first feature isolation in root `adoreka-kit` (base features never pull `styled`).
+//! - Pure-headless publishable crates (no `styled` features and no `.css` assets under publishable crate directories).
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::fs;
 use std::path::{Path, PathBuf};
 
+use crate::manifest_headless::{STYLED_TOKENS, check_publishable_pure_headless};
 use crate::toml_lite::{
     contains_git_field, contains_workspace_true, extract_array_for_key, extract_quoted_items,
     parse_sections, split_kv,
@@ -18,6 +19,13 @@ use crate::toml_lite::{
 
 const HEADLESS_FEATURES: &[&str] = &[
     "ui",
+    "ui-core",
+    "ui-forms",
+    "ui-data",
+    "ui-media",
+    "ui-sound",
+    "ui-enterprise",
+    "ui-full",
     "charts",
     "charts-cartesian",
     "charts-polar",
@@ -27,10 +35,12 @@ const HEADLESS_FEATURES: &[&str] = &[
     "charts-serde",
     "charts-full",
     "data-grid",
+    "data-grid-serde",
+    "data-grid-full",
+    "full",
 ];
 
-const STYLED_TOKENS: &[&str] = &["styled", "ui-styled", "charts-styled", "data-grid-styled"];
-const FORBIDDEN_LIB_DEPS: &[&str] = &["dx-docs-kit", "preview"];
+const FORBIDDEN_LIB_DEPS: &[&str] = &["dx-docs-kit", "preview", "adoreka-components"];
 
 /// Validates root and all workspace member `Cargo.toml` manifests against architecture rules.
 pub fn check_workspace_manifests(root: &Path, errors: &mut Vec<String>) {
@@ -61,6 +71,7 @@ pub fn check_workspace_manifests(root: &Path, errors: &mut Vec<String>) {
         if is_publishable_crate(&sections) {
             check_publishable_dependencies(&member_label, &sections, &ws_git_deps, errors);
             check_package_metadata(&member_label, &sections, errors);
+            check_publishable_pure_headless(root, &member_label, &sections, errors);
         }
     }
 }
@@ -300,6 +311,15 @@ mod tests {
         let mut errors = Vec::new();
         check_headless_feature_isolation(&sections, &mut errors);
         assert!(errors.iter().any(|e| e.contains("Headless feature 'ui'")));
+    }
+
+    #[test]
+    fn flags_styled_feature_on_publishable_crate() {
+        let mut sections = BTreeMap::new();
+        sections.insert("features".to_string(), vec!["styled = []".to_string()]);
+        let mut errors = Vec::new();
+        check_publishable_pure_headless(Path::new("."), ".", &sections, &mut errors);
+        assert!(errors.iter().any(|e| e.contains("must remain pure headless")));
     }
 
     #[test]

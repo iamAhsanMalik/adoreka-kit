@@ -1,6 +1,6 @@
 //! Shared per-component documentation page shell with `[Styled | Headless]` live toggle.
 
-use adoreka_kit::styled::{AdorekaStyles, AdorekaTheme, UiDensity};
+use adoreka_components::{AdorekaStyles, AdorekaTheme, UiDensity};
 use adoreka_kit::ui::ThemeMode;
 use dioxus::prelude::*;
 use dx_docs_kit::prelude::*;
@@ -132,7 +132,7 @@ pub fn ComponentDocPage(entry: &'static UiComponentEntry) -> Element {
         section { id: "styling", class: "dx-doc-section",
             h2 { class: "dx-h2", "Styling & Data Attributes" }
             p { class: "dx-p",
-                "Target stable data-slot and state attributes below with your own CSS/Tailwind, or enable feature \"ui-styled\" to load layered @layer adoreka.tokens, adoreka.components; rules."
+                "Target stable data-slot and state attributes below with your own CSS, Tailwind, or a separate design-system layer."
             }
             DataAttrsTable { rows: spec.data_attrs }
         }

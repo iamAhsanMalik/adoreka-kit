@@ -12,6 +12,7 @@ workspace = true
 [dependencies]
 dioxus = { workspace = true, default-features = true, features = ["web"] }
 adoreka-kit = { version = "0.1.0", path = "..", features = ["full"] }
+adoreka-components = { workspace = true }
 dx-docs-kit = { workspace = true }
 
 [dev-dependencies]

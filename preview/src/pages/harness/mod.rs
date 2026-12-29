@@ -3,7 +3,7 @@
 mod controls;
 mod overlays;
 
-use adoreka_kit::styled::{AdorekaStyles, AdorekaTheme, Button, ButtonSize, ButtonVariant};
+use adoreka_components::{AdorekaStyles, AdorekaTheme, Button, ButtonSize, ButtonVariant};
 use adoreka_kit::ui::ThemeMode;
 use dioxus::prelude::*;
 

@@ -1,7 +1,7 @@
 //! Headless and styled Rust code snippets for the UI pillar docs hub.
 
 /// Styled core controls snippet.
-pub const UI_CORE_STYLED_SNIPPET: &str = r#"use adoreka_kit::styled::{
+pub const UI_CORE_STYLED_SNIPPET: &str = r#"use adoreka_components::{
     AdorekaStyles, AdorekaTheme, Badge, BadgeVariant, Button, ButtonVariant,
     Card, CardContent, CardDescription, CardHeader, CardTitle, UiDensity,
 };
@@ -21,7 +21,7 @@ fn CoreControls() -> Element {
                 CardContent {
                     Badge { variant: BadgeVariant::Success, dot: true, "WCAG 2.2 AA" }
                     Button { variant: ButtonVariant::Primary, "Deploy" }
-                    copy_button::CopyButton { text: "cargo add adoreka-kit --features ui-styled" }
+                    copy_button::CopyButton { text: "cargo add adoreka-kit --no-default-features --features ui-full" }
                 }
             }
             empty_state::EmptyState { title: "No pending alerts" }
@@ -47,7 +47,7 @@ fn HeadlessControls() -> Element {
 }"#;
 
 /// Styled forms & filter toolbar snippet.
-pub const UI_FORMS_STYLED_SNIPPET: &str = r#"use adoreka_kit::styled::{AdorekaStyles, AdorekaTheme, Input};
+pub const UI_FORMS_STYLED_SNIPPET: &str = r#"use adoreka_components::{AdorekaStyles, AdorekaTheme, Input};
 use adoreka_kit::ui::{choice_cards, form_field, password_input, tag_input};
 use dioxus::prelude::*;
 
@@ -94,7 +94,7 @@ fn HeadlessForms() -> Element {
 }"#;
 
 /// Styled enterprise & app-shell snippet.
-pub const UI_ENTERPRISE_STYLED_SNIPPET: &str = r#"use adoreka_kit::styled::{AdorekaStyles, AdorekaTheme};
+pub const UI_ENTERPRISE_STYLED_SNIPPET: &str = r#"use adoreka_components::{AdorekaStyles, AdorekaTheme};
 use adoreka_kit::ui::{code_block, pricing, stat_card, timeline};
 use dioxus::prelude::*;
 

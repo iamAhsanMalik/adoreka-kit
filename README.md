@@ -23,12 +23,12 @@
 
 Instead of wiring disconnected UI, charting, mapping, and table crates by hand, **Adoreka Kit** gives you a single, feature-gated umbrella crate (`adoreka-kit`) backed by focused, independently publishable standalone crates:
 
-| Pillar | Feature Flag | Backing Crate | Status |
+| Pillar | Feature Flags (`default = []`) | Backing Crate | Status |
 | --- | --- | --- | --- |
-| **Charts & 3D WorldMap** | `charts` *(default)*, `charts-full`, `charts-styled` | `adoreka-charts-core`, [`adoreka-charts`](https://crates.io/crates/adoreka-charts) | Live |
-| **UI Components** | `ui`, `ui-styled` | `adoreka-attributes`, `adoreka-headless`, `adoreka-components` | Live |
-| **Data Grid** | `data-grid`, `data-grid-styled` | `adoreka-grid-core`, `adoreka-grid` | Live |
-| **Everything** | `full`, `styled` | All pillars | Live |
+| **Charts & 3D WorldMap** | `charts-cartesian`, `charts-polar`, `charts-candlestick`, `charts-canvas`, `charts-world-map`, `charts-serde`, `charts`, `charts-full` | `adoreka-charts-core`, [`adoreka-charts`](https://crates.io/crates/adoreka-charts) | Live |
+| **UI Primitives (106)** | `ui-core`, `ui-forms`, `ui-data`, `ui-media`, `ui-sound`, `ui-enterprise`, `ui`, `ui-full` | `adoreka-attributes`, `adoreka-headless` | Live |
+| **Data Grid** | `data-grid`, `data-grid-serde`, `data-grid-full` | `adoreka-grid-core`, `adoreka-grid` | Live |
+| **All Headless Pillars** | `full` *(0 bytes CSS)* | All publishable library crates | Live |
 
 ## Installation
 
@@ -37,8 +37,10 @@ Instead of wiring disconnected UI, charting, mapping, and table crates by hand, 
 ```toml
 [dependencies]
 dioxus = { version = "=0.8.0-alpha.4", features = ["web"] }
-adoreka-kit = { git = "https://github.com/iamAhsanMalik/adoreka-kit", features = ["charts-full"] }
+adoreka-kit = { git = "https://github.com/iamAhsanMalik/adoreka-kit", default-features = false, features = ["ui-core", "data-grid", "charts-cartesian"] }
 ```
+
+Every publishable crate is **100% pure headless** (zero CSS, zero theme assets) so it composes cleanly with Tailwind CSS, custom CSS, or any separate design system. Demo stylesheets live strictly under `preview/` (`publish = false`).
 
 ## Quick Start
 

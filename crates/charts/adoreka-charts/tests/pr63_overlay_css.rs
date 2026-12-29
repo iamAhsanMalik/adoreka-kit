@@ -17,33 +17,6 @@ fn render_with_effects(root: fn() -> Element) -> String {
 }
 
 #[test]
-fn css_enforces_canvas_svg_max_height_parity_and_focus_visible_rules() {
-    let css = include_str!("../assets/adoreka-charts.css");
-    assert!(css.contains("@layer adoreka.tokens, adoreka.components;"));
-    assert!(!css.to_ascii_lowercase().contains("!important"));
-    assert!(css.contains("@media (prefers-reduced-motion: reduce)"));
-    assert!(css.contains(".adoreka-styled [data-chart-canvas-wrap] svg,"));
-    assert!(css.contains(".adoreka-styled [data-chart-canvas-wrap] canvas,"));
-    assert!(css.contains("max-height: 22rem;"));
-    assert!(css.contains(".adoreka-styled [data-chart-canvas]:focus-visible"));
-    assert!(css.contains(".adoreka-styled [data-chart-legend-item]:focus-visible"));
-    assert!(css.contains(".adoreka-styled [data-chart-brush-reset]:focus-visible"));
-    assert!(css.contains(r#"[data-tooltip-delta][data-direction="up"]"#));
-    assert!(css.contains(r#"[data-tooltip-delta][data-direction="down"]"#));
-    assert!(css.contains(".adoreka-styled [data-chart-brush-track]"));
-    assert!(css.contains(".adoreka-styled [data-chart-brush-window]"));
-    let wrap_rule = css
-        .split(".adoreka-styled [data-chart-canvas-wrap] {")
-        .nth(1)
-        .and_then(|s| s.split('}').next())
-        .unwrap_or_default();
-    assert!(
-        !wrap_rule.contains("overflow: hidden"),
-        "canvas wrapper must not clip :focus-visible outline: {wrap_rule}"
-    );
-}
-
-#[test]
 fn tooltip_emits_data_direction_omits_display_block_and_uses_viewport_clamp() {
     #[component]
     fn SeedHover() -> Element {

@@ -111,3 +111,52 @@ fn every_css_data_slot_matches_emitted_rust_and_covers_all_modules() {
         .collect();
     assert!(unstyled_modules.is_empty(), "modules with unstyled data-slots: {unstyled_modules:?}");
 }
+
+#[test]
+fn preview_charts_and_world_map_css_contracts_hold() {
+    let css = include_str!("../../../../preview/assets/adoreka-charts.css");
+    assert!(css.contains("@layer adoreka.tokens, adoreka.components;"));
+    assert!(!css.to_ascii_lowercase().contains("!important"));
+    assert!(css.contains("@media (prefers-reduced-motion: reduce)"));
+    assert!(css.contains(".adoreka-styled [data-chart-canvas-wrap] svg,"));
+    assert!(css.contains(".adoreka-styled [data-chart-canvas-wrap] canvas,"));
+    assert!(css.contains("max-height: 22rem;"));
+    assert!(css.contains(".adoreka-styled [data-chart-canvas]:focus-visible"));
+    assert!(css.contains(".adoreka-styled [data-chart-legend-item]:focus-visible"));
+    assert!(css.contains(".adoreka-styled [data-chart-brush-reset]:focus-visible"));
+    assert!(css.contains(r#"[data-tooltip-delta][data-direction="up"]"#));
+    assert!(css.contains(r#"[data-tooltip-delta][data-direction="down"]"#));
+    assert!(css.contains(".adoreka-styled [data-chart-brush-track]"));
+    assert!(css.contains(".adoreka-styled [data-chart-brush-window]"));
+    let wrap_rule = css
+        .split(".adoreka-styled [data-chart-canvas-wrap] {")
+        .nth(1)
+        .and_then(|s| s.split('}').next())
+        .unwrap_or_default();
+    assert!(!wrap_rule.contains("overflow: hidden"));
+    let canvas_rule = css
+        .split(".adoreka-styled [data-world-map-canvas] {")
+        .nth(1)
+        .and_then(|s| s.split('}').next())
+        .unwrap_or_default();
+    assert!(canvas_rule.contains("touch-action: none;"));
+    let bl_rule = css
+        .split(r#".adoreka-styled [data-world-map-card][data-placement="bottom-left"] {"#)
+        .nth(1)
+        .and_then(|s| s.split('}').next())
+        .unwrap_or_default();
+    assert!(bl_rule.contains("top: auto;") && bl_rule.contains("inset-inline-end: auto;"));
+    assert!(bl_rule.contains("bottom: 16px;") && bl_rule.contains("inset-inline-start: 16px;"));
+    assert!(css.contains(".adoreka-styled [data-world-map-overlay-svg]"));
+    assert!(css.contains(".adoreka-styled [data-world-map-callout] rect"));
+    assert!(css.contains(".adoreka-styled [data-world-map-callout] text"));
+}
+
+#[test]
+fn preview_grid_css_is_layered_and_non_empty() {
+    let css = include_str!("../../../../preview/assets/adoreka-grid.css");
+    assert!(css.contains("@layer adoreka.tokens, adoreka.components;"));
+    assert!(css.contains("@supports (position: sticky)"));
+    assert!(css.contains("prefers-reduced-motion: reduce"));
+    assert!(!css.contains("!important"));
+}

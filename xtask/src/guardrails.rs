@@ -34,14 +34,8 @@ const REQUIRED_FILES: &[&str] = &[
     "xtask/Cargo.toml",
 ];
 
-const REQUIRED_PILLARS: &[&str] = &[
-    "src/lib.rs",
-    "src/prelude.rs",
-    "src/charts/mod.rs",
-    "src/ui/mod.rs",
-    "src/data_grid/mod.rs",
-    "src/styled/mod.rs",
-];
+const REQUIRED_PILLARS: &[&str] =
+    &["src/lib.rs", "src/prelude.rs", "src/charts/mod.rs", "src/ui/mod.rs", "src/data_grid/mod.rs"];
 
 const EXECUTABLE_SCRIPTS: &[&str] =
     &[".githooks/pre-push", "scripts/check_architecture.sh", "scripts/pre-pr.sh"];

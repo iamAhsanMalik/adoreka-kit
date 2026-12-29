@@ -10,7 +10,7 @@ pub const BUTTON_SPEC: ComponentDocSpec = ComponentDocSpec {
     title: "Button & IconButton",
     description: "Accessible styled button wrappers with 5 semantic variants, 4 sizes, aria-busy loading, and square IconButton.",
     badge: Some("5×4"),
-    styled_code: "use adoreka_kit::styled::*;\n\nrsx! { Button { variant: ButtonVariant::Primary, size: ButtonSize::Md, \"Save\" } }",
+    styled_code: "use adoreka_components::*;\n\nrsx! { Button { variant: ButtonVariant::Primary, size: ButtonSize::Md, \"Save\" } }",
     headless_code: "rsx! { button { r#type: \"button\", \"Save\" } }",
     anatomy: "Button { variant, size, loading, disabled, \"Label\" }\nIconButton { aria_label, variant, size, \"↺\" }",
     parts: &[
@@ -79,7 +79,7 @@ pub const BADGE_SPEC: ComponentDocSpec = ComponentDocSpec {
     title: "Badge",
     description: "Compact status and tag badge with 8 WCAG AA tone variants, 2 sizes, optional dot indicator, and remove button.",
     badge: Some("8 variants"),
-    styled_code: "use adoreka_kit::styled::*;\n\nrsx! { Badge { variant: BadgeVariant::Success, dot: true, \"Live\" } }",
+    styled_code: "use adoreka_components::*;\n\nrsx! { Badge { variant: BadgeVariant::Success, dot: true, \"Live\" } }",
     headless_code: "rsx! { span { \"Live\" } }",
     anatomy: "Badge { variant, size, dot, on_remove, \"Live\" }",
     parts: &[PartRow {
@@ -126,7 +126,7 @@ pub const CARD_SPEC: ComponentDocSpec = ComponentDocSpec {
     title: "Card",
     description: "Composable 6-part surface container with 4 elevation/border variants.",
     badge: Some("4 variants"),
-    styled_code: "use adoreka_kit::styled::*;\n\nrsx! { Card { variant: CardVariant::Elevated, CardHeader { CardTitle { \"KPI\" } } CardContent { \"42\" } } }",
+    styled_code: "use adoreka_components::*;\n\nrsx! { Card { variant: CardVariant::Elevated, CardHeader { CardTitle { \"KPI\" } } CardContent { \"42\" } } }",
     headless_code: "rsx! { div { h3 { \"KPI\" } p { \"42\" } } }",
     anatomy: "Card { CardHeader { CardTitle {} CardDescription {} } CardContent {} CardFooter {} }",
     parts: &[
@@ -165,7 +165,7 @@ pub const INPUT_SPEC: ComponentDocSpec = ComponentDocSpec {
     title: "Input & Textarea",
     description: "Styled text input (3 control height presets) and resizable multi-line Textarea with invalid/disabled states.",
     badge: Some("3 sizes"),
-    styled_code: "use adoreka_kit::styled::*;\n\nrsx! { Input { size: InputSize::Md, invalid: false, placeholder: \"Email\" } }",
+    styled_code: "use adoreka_components::*;\n\nrsx! { Input { size: InputSize::Md, invalid: false, placeholder: \"Email\" } }",
     headless_code: "rsx! { input { r#type: \"text\", placeholder: \"Email\" } }",
     anatomy: "Input { size, invalid, required, disabled }\nTextarea { invalid, required, disabled }",
     parts: &[
@@ -203,7 +203,7 @@ pub const THEME_SPEC: ComponentDocSpec = ComponentDocSpec {
     title: "AdorekaTheme & AdorekaStyles",
     description: "Injects all 5 layered CSS sheets (@layer adoreka.tokens, adoreka.components;) and scopes Light/Dark + Density tokens.",
     badge: Some("Tokens"),
-    styled_code: "use adoreka_kit::styled::*;\n\nrsx! { AdorekaStyles {} AdorekaTheme { theme: ThemeMode::Dark, density: UiDensity::Compact, /* app */ } }",
+    styled_code: "use adoreka_components::*;\n\nrsx! { AdorekaStyles {} AdorekaTheme { theme: ThemeMode::Dark, density: UiDensity::Compact, /* app */ } }",
     headless_code: "// Omit AdorekaStyles when building with --features ui only.",
     anatomy: "AdorekaStyles { include_enterprise: true }\nAdorekaTheme { theme, density, children }",
     parts: &[

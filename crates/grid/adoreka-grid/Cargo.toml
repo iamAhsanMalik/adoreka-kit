@@ -1,6 +1,6 @@
 [package]
 name = "adoreka-grid"
-description = "Headless-first virtualized Data Grid for Dioxus 0.8 with 19 compound RSX parts, roving-tabindex ARIA, use_data_grid hook, CSV export, and opt-in layered CSS."
+description = "Headless-first virtualized Data Grid for Dioxus 0.8 with 19 compound RSX parts, roving-tabindex ARIA, use_data_grid hook, CSV export, and zero bundled CSS."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true
@@ -12,7 +12,7 @@ readme = "../../../README.md"
 authors.workspace = true
 keywords = ["dioxus", "data-grid", "table", "headless", "wasm"]
 categories = ["gui", "wasm", "web-programming"]
-include = ["src/**", "assets/**", "tests/**", "Cargo.toml"]
+include = ["src/**", "tests/**", "Cargo.toml"]
 
 [lints]
 workspace = true
@@ -20,7 +20,6 @@ workspace = true
 [features]
 default = []
 serde = ["adoreka-grid-core/serde"]
-styled = []
 
 [dependencies]
 adoreka-grid-core = { workspace = true, default-features = false }
