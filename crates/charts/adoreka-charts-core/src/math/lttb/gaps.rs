@@ -141,11 +141,14 @@ pub(super) fn lttb_by_with_gaps<F: Fn(usize) -> f64>(
         let mut first_nan = None;
         let mut best_finite = None;
         let mut best_dist = -1.0_f64;
-        let ay = if y_at(a).is_finite() { y_at(a) } else { 0.0 };
+        let a_raw = y_at(a);
+        let ay = if a_raw.is_finite() { a_raw } else { 0.0 };
+        let half_ay = ay * 0.5;
         for idx in range_start..range_end {
             let v = y_at(idx);
             if v.is_finite() {
-                let d = (v - ay).abs();
+                // Half-scale operands before subtracting so `±1e308` cannot overflow to `Inf`.
+                let d = (v * 0.5 - half_ay).abs();
                 if d > best_dist {
                     best_dist = d;
                     best_finite = Some(idx);

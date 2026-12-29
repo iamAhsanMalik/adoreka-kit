@@ -148,16 +148,28 @@ pub(crate) fn build_x_scale_and_slot(
         );
     };
 
-    let (min_span, fallback_hi) =
-        if kind == XScaleKind::Time { (1.0, 86_400_000.0) } else { (1e-9, 1.0) };
+    let fallback_hi = if kind == XScaleKind::Time { 86_400_000.0 } else { 1.0 };
     let mut auto_xmin = xs.first().copied().unwrap_or(0.0);
     let mut auto_xmax = xs.last().copied().unwrap_or(fallback_hi);
     if !x_domain.is_constrained() && auto_xmax <= auto_xmin {
-        auto_xmin -= fallback_hi;
-        auto_xmax += fallback_hi;
+        let lo_c = auto_xmin - fallback_hi;
+        let hi_c = auto_xmax + fallback_hi;
+        auto_xmin = if lo_c.is_finite() { lo_c } else { -f64::MAX };
+        auto_xmax = if hi_c.is_finite() { hi_c } else { f64::MAX };
     }
     let d_min = x_domain.min.unwrap_or(auto_xmin);
-    let d_max = x_domain.max.unwrap_or(auto_xmax).max(d_min + min_span);
+    let raw_d_max = x_domain.max.unwrap_or(auto_xmax);
+    let d_max = if raw_d_max <= d_min {
+        let min_span = if kind == XScaleKind::Time {
+            1.0
+        } else {
+            (d_min.abs() * 1e-6).max(f64::MIN_POSITIVE * 1e6)
+        };
+        let cand = d_min + min_span;
+        if cand.is_finite() { cand } else { f64::MAX }
+    } else {
+        raw_d_max
+    };
 
     let make_scale = |rs: f64, re: f64| match kind {
         XScaleKind::Time => Scale::Time {
@@ -245,7 +257,7 @@ pub(crate) fn emit_x_axis_ticks<XAt, LblAt>(
     x_scale: &Scale,
     n: usize,
     plot_w: f64,
-    h: f64,
+    tick_y: f64,
     edge_align_category: bool,
     x_formatter: Option<&ValueFormatter>,
     x_at: XAt,
@@ -273,7 +285,7 @@ pub(crate) fn emit_x_axis_ticks<XAt, LblAt>(
                 };
                 ops.push(SceneOp::Text {
                     x: x_at(i),
-                    y: h - 8.0,
+                    y: tick_y,
                     text: label_at(i),
                     align,
                     kind: TextKind::Axis,
@@ -297,7 +309,7 @@ pub(crate) fn emit_x_axis_ticks<XAt, LblAt>(
                 };
                 ops.push(SceneOp::Text {
                     x: x_scale.map(t),
-                    y: h - 8.0,
+                    y: tick_y,
                     text,
                     align,
                     kind: TextKind::Axis,
@@ -321,7 +333,7 @@ pub(crate) fn emit_x_axis_ticks<XAt, LblAt>(
                 };
                 ops.push(SceneOp::Text {
                     x: x_scale.map(t),
-                    y: h - 8.0,
+                    y: tick_y,
                     text,
                     align,
                     kind: TextKind::Axis,

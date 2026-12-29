@@ -203,7 +203,7 @@ pub(super) fn render_diverging(
             });
         }
         let txt = format_signed_label(format_opt(ctx.cfg.y_formatter.as_ref(), v), v);
-        if ctx.cfg.show_labels {
+        if ctx.cfg.show_labels && ctx.n <= 24 {
             ops.push(SceneOp::Text {
                 x: ctx.x_at(i),
                 y: if v >= 0.0 {

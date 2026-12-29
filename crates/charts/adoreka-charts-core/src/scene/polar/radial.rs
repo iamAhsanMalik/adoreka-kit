@@ -7,9 +7,9 @@ use crate::math::donut_arc_path;
 
 use super::super::{
     HitBucket, HitMode, Paint, PlotBox, SceneConfig, SceneIr, SceneOp, SceneStats, TextAlign,
-    TextKind, TooltipRow, VisibleSeries, empty_scene, palette_color,
+    TextKind, TooltipRow, VisibleSeries, empty_scene, format_opt, palette_color,
 };
-use super::sanitize_non_neg;
+use super::{polar_ratio, resolve_polar_domain, sanitize_non_neg};
 
 // Cohesive rendering/layout routine migrated from adoreka-charts v0.1.0.
 #[allow(clippy::too_many_lines)]
@@ -31,7 +31,8 @@ pub(crate) fn build_radial_bar_scene(
         (w.min(h) * 0.42).max(24.0)
     };
     let max_pos = (0..n).map(|i| sanitize_non_neg(s.source.value_at(i))).fold(0.0_f64, f64::max);
-    let max_v = if max_pos > 0.0 { max_pos } else { 1.0 };
+    let (d_min, d_max) = resolve_polar_domain(cfg.y_domain, max_pos);
+    let show_ring_labels = cfg.show_labels && n <= 12;
 
     let ring_band = (outer_max * 0.68) / (n as f64);
     let gap = (ring_band * 0.22).min(6.0);
@@ -61,8 +62,14 @@ pub(crate) fn build_radial_bar_scene(
             });
         }
 
-        let v = sanitize_non_neg(s.source.value_at(i));
-        let sweep = if v > 0.0 { ((v / max_v) * full_sweep).clamp(0.5, full_sweep) } else { 0.0 };
+        let raw_v = s.source.value_at(i);
+        let v = sanitize_non_neg(raw_v);
+        let ratio = polar_ratio(v, d_min, d_max);
+        let sweep = if v > d_min && ratio > 0.0 {
+            (ratio * full_sweep).clamp(0.5, full_sweep)
+        } else {
+            0.0
+        };
         if sweep > 0.0 {
             let val_d = donut_arc_path(cx, cy, in_r, out_r, start_base, start_base + sweep);
             if !val_d.is_empty() {
@@ -80,6 +87,15 @@ pub(crate) fn build_radial_bar_scene(
         let (ms, mc) = (start_base + sweep - 90.0).to_radians().sin_cos();
         let px = cx + mid_r * mc;
         let py = cy + mid_r * ms;
+        if show_ring_labels && raw_v.is_finite() {
+            ops.push(SceneOp::Text {
+                x: px,
+                y: py + 4.0,
+                text: format_opt(cfg.y_formatter.as_ref(), v),
+                align: TextAlign::Middle,
+                kind: TextKind::Value,
+            });
+        }
         hit_buckets.push(HitBucket {
             index: i,
             label,

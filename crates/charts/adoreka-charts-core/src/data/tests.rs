@@ -6,7 +6,7 @@ use super::*;
 fn test_format_number_edges() {
     assert_eq!(format_number(0.0), "0");
     assert_eq!(format_number(-0.0), "0");
-    assert_eq!(format_number(-0.000_000_1), "0");
+    assert_eq!(format_number(-0.000_000_1), "-1.00e-7");
     assert_eq!(format_number(-0.01), "-0.010");
     assert_eq!(format_number(999_950.0), "1.0M");
     assert_eq!(format_number(9_999.99), "10.0k");

@@ -4,6 +4,7 @@ use super::{BollingerBands, window_mean_safe, window_std_dev_safe};
 
 const RESYNC_INTERVAL: usize = 256;
 const SAFE_SQ_LIMIT: f64 = 1e150;
+const CANCELLATION_RATIO: f64 = 1e-4;
 
 /// Simple Moving Average (SMA) aligned 1:1 with `values` in `O(N)` time.
 ///
@@ -59,10 +60,31 @@ pub fn sma(values: &[f64], period: usize) -> Vec<f64> {
     out
 }
 
+/// Resyncs the shifted-baseline sliding variance state to the exact window mean and std dev.
+#[inline]
+fn resync_window(window: &[f64]) -> Option<(f64, f64, f64, f64, f64, f64, bool)> {
+    let m = window_mean_safe(window)?;
+    let sd_exact = window_std_dev_safe(window, m);
+    if m.abs() <= SAFE_SQ_LIMIT && sd_exact <= SAFE_SQ_LIMIT {
+        let mut s1 = 0.0_f64;
+        let mut s2 = 0.0_f64;
+        for &x in window {
+            let d = x - m;
+            s1 += d;
+            s2 += d * d;
+        }
+        let bad = !s1.is_finite() || !s2.is_finite();
+        Some((m, sd_exact, m, s1, s2, s2.max(0.0), bad))
+    } else {
+        Some((m, sd_exact, 0.0, 0.0, 0.0, 0.0, true))
+    }
+}
+
 /// Bollinger Bands (middle SMA ± `std_dev_mult` × population standard deviation) in `O(N)` time.
 ///
 /// Uses a shifted-baseline (`anchor`) sliding variance accumulator with periodic resync and
-/// falls back to overflow-safe scaled standard deviation for extreme magnitudes or cancellation.
+/// falls back to overflow-safe scaled standard deviation whenever the accumulator drifts,
+/// encounters extreme magnitudes, or loses precision to catastrophic cancellation.
 #[must_use]
 pub fn bollinger_bands(values: &[f64], period: usize, std_dev_mult: f64) -> BollingerBands {
     let n = values.len();
@@ -80,6 +102,7 @@ pub fn bollinger_bands(values: &[f64], period: usize, std_dev_mult: f64) -> Boll
     let mut has_anchor = false;
     let mut sum_d = 0.0_f64;
     let mut sum_d2 = 0.0_f64;
+    let mut peak_sum_d2 = 0.0_f64;
     let mut steps_since_sync = 0usize;
     let mut need_resync = true;
 
@@ -90,8 +113,12 @@ pub fn bollinger_bands(values: &[f64], period: usize, std_dev_mult: f64) -> Boll
                 has_anchor = true;
             }
             let d = v - anchor;
+            let d2 = d * d;
             sum_d += d;
-            sum_d2 += d * d;
+            sum_d2 += d2;
+            if d2.is_finite() && sum_d2.is_finite() {
+                peak_sum_d2 = peak_sum_d2.max(sum_d2);
+            }
         } else {
             non_finite += 1;
             need_resync = true;
@@ -114,45 +141,40 @@ pub fn bollinger_bands(values: &[f64], period: usize, std_dev_mult: f64) -> Boll
         let start = i + 1 - period;
         let window = &values[start..=i];
         steps_since_sync += 1;
-        let bad_acc = !sum_d.is_finite() || !sum_d2.is_finite() || anchor.abs() > SAFE_SQ_LIMIT;
+        let mean_d = sum_d * inv_n;
+        let mean_val = anchor + mean_d;
+        let s2_mean = sum_d2 * inv_n;
+        let var_raw = s2_mean - mean_d * mean_d;
+        let peak_s2_mean = peak_sum_d2 * inv_n;
+        let cancelled = (peak_s2_mean > 0.0 && var_raw <= peak_s2_mean * CANCELLATION_RATIO)
+            || (anchor != 0.0 && mean_val.abs() <= anchor.abs() * CANCELLATION_RATIO);
+        let bad_acc = !sum_d.is_finite()
+            || !sum_d2.is_finite()
+            || !mean_val.is_finite()
+            || !var_raw.is_finite()
+            || sum_d2 < 0.0
+            || anchor.abs() > SAFE_SQ_LIMIT
+            || cancelled;
+
         let (mean, sd) = if need_resync || steps_since_sync >= RESYNC_INTERVAL || bad_acc {
             steps_since_sync = 0;
-            let Some(m) = window_mean_safe(window) else {
+            let Some((m, sd_exact, new_anchor, s1, s2, peak, bad)) = resync_window(window) else {
                 need_resync = true;
                 continue;
             };
-            let sd_exact = window_std_dev_safe(window, m);
-            if m.abs() <= SAFE_SQ_LIMIT && sd_exact <= SAFE_SQ_LIMIT {
-                anchor = m;
+            if bad {
+                need_resync = true;
+            } else {
+                anchor = new_anchor;
                 has_anchor = true;
-                let mut s1 = 0.0_f64;
-                let mut s2 = 0.0_f64;
-                for &x in window {
-                    let d = x - anchor;
-                    s1 += d;
-                    s2 += d * d;
-                }
                 sum_d = s1;
                 sum_d2 = s2;
-                need_resync = !s1.is_finite() || !s2.is_finite();
-            } else {
-                need_resync = true;
+                peak_sum_d2 = peak;
+                need_resync = false;
             }
             (m, sd_exact)
         } else {
-            let mean_d = sum_d * inv_n;
-            let mean_val = anchor + mean_d;
-            let var = (sum_d2 * inv_n - mean_d * mean_d).max(0.0);
-            if !mean_val.is_finite() || !var.is_finite() {
-                let Some(m) = window_mean_safe(window) else {
-                    need_resync = true;
-                    continue;
-                };
-                need_resync = true;
-                (m, window_std_dev_safe(window, m))
-            } else {
-                (mean_val, var.sqrt())
-            }
+            (mean_val, var_raw.max(0.0).sqrt())
         };
 
         let offset = sd * std_dev_mult;

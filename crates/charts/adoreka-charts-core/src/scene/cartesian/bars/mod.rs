@@ -47,6 +47,7 @@ pub(super) fn render_bars(
     }
 
     if ctx.is_stacked_bar {
+        let show_stacked_labels = ctx.cfg.show_labels && ctx.n <= 24;
         let bar_w = (slot_w * 0.58).clamp(3.0, 40.0);
         for (i, bucket) in hit_buckets.iter_mut().enumerate().take(ctx.n) {
             let x = ctx.x_at(i) - bar_w * 0.5;
@@ -80,13 +81,15 @@ pub(super) fn render_bars(
                 }
                 let v = if ctx.is_log_y { raw_v.max(0.0) } else { raw_v };
                 let (d, py_anchor) = if v >= 0.0 {
-                    let y_top = ctx.y_at(pos_acc + v);
+                    let next_pos = pos_acc + v;
+                    let next_pos = if next_pos.is_finite() { next_pos } else { f64::MAX };
+                    let y_top = ctx.y_at(next_pos);
                     let y_bot = if ctx.is_log_y && pos_acc <= 0.0 {
                         ctx.pad_t + ctx.plot_h
                     } else {
                         ctx.y_at(pos_acc)
                     };
-                    pos_acc += v;
+                    pos_acc = next_pos;
                     let path_d = if Some(si) == top_pos_si {
                         rounded_bar_path(x, y_top, bar_w, y_bot - y_top, 5.0)
                     } else {
@@ -94,9 +97,11 @@ pub(super) fn render_bars(
                     };
                     (path_d, y_top)
                 } else {
+                    let next_neg = neg_acc + v;
+                    let next_neg = if next_neg.is_finite() { next_neg } else { -f64::MAX };
                     let y_top = ctx.y_at(neg_acc);
-                    let y_bot = ctx.y_at(neg_acc + v);
-                    neg_acc += v;
+                    let y_bot = ctx.y_at(next_neg);
+                    neg_acc = next_neg;
                     let path_d = if Some(si) == bot_neg_si {
                         rounded_bar_path(x, y_top, bar_w, y_top - y_bot, 5.0)
                     } else {
@@ -104,7 +109,7 @@ pub(super) fn render_bars(
                     };
                     (path_d, y_bot)
                 };
-                if v.abs() > 1e-12 && !d.is_empty() {
+                if v != 0.0 && !d.is_empty() {
                     ops.push(SceneOp::Path {
                         d,
                         fill: Paint::Color(Arc::clone(&s.color)),
@@ -123,7 +128,7 @@ pub(super) fn render_bars(
                     y_axis: s.y_axis,
                 });
             }
-            if ctx.cfg.show_labels && pos_acc > 0.0 {
+            if show_stacked_labels && pos_acc > 0.0 {
                 ops.push(SceneOp::Text {
                     x: ctx.x_at(i),
                     y: (ctx.y_at(pos_acc) - 6.0).max(ctx.pad_t + 10.0),
@@ -132,7 +137,7 @@ pub(super) fn render_bars(
                     kind: TextKind::Value,
                 });
             }
-            if ctx.cfg.show_labels && neg_acc < 0.0 {
+            if show_stacked_labels && neg_acc < 0.0 {
                 ops.push(SceneOp::Text {
                     x: ctx.x_at(i),
                     y: (ctx.y_at(neg_acc) + 13.0).min(ctx.pad_t + ctx.plot_h - 4.0),
@@ -146,6 +151,8 @@ pub(super) fn render_bars(
         let max_group_w = if slot_w.is_finite() { slot_w.clamp(0.0, 54.0) } else { 0.0 };
         let group_w = (slot_w * 0.72).clamp(max_group_w.min(3.0), max_group_w);
         let sc = ctx.visible.len().max(1);
+        let show_grouped_labels =
+            ctx.cfg.show_labels && ctx.n <= 24 && ctx.n.saturating_mul(sc) <= 48;
         let raw_per = group_w / (sc as f64);
         let gap = if raw_per > 8.0 {
             3.0
@@ -189,7 +196,7 @@ pub(super) fn render_bars(
                         stroke_width: 0.0,
                     });
                 }
-                if ctx.cfg.show_labels {
+                if show_grouped_labels {
                     let ly = if v >= 0.0 || log_s {
                         (y - 6.0).max(ctx.pad_t + 10.0)
                     } else {

@@ -1,10 +1,11 @@
-//! Axis [`Scale`] mapping, inversion, and tick generation (including `log_ticks`).
+//! Axis [`Scale`] mapping, inversion, and tick generation.
 
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
 
 use crate::math::nice_ticks;
 
+use super::log_ticks::log_ticks_for_count;
 use super::time_ticks;
 
 /// Pure-Rust continuous or categorical axis scale mapping domain values to pixel coordinates.
@@ -87,7 +88,13 @@ impl Scale {
     fn sanitize_log_params(base: f64, domain_min: f64, domain_max: f64) -> (f64, f64, f64) {
         let b = if base.is_finite() && base > 1.0 { base } else { 10.0 };
         let lo = if domain_min.is_finite() && domain_min > 0.0 { domain_min } else { 1e-9 };
-        let hi = if domain_max.is_finite() && domain_max > lo { domain_max } else { lo * b };
+        let hi = if domain_max.is_finite() && domain_max > lo {
+            domain_max
+        } else if (lo * b).is_finite() {
+            lo * b
+        } else {
+            f64::MAX
+        };
         (b, lo, hi)
     }
 
@@ -114,14 +121,19 @@ impl Scale {
                 if d_span == 0.0 {
                     return range_start;
                 }
-                let t = if d_span.is_finite() {
-                    (value - domain_min) / d_span
+                let num = value - domain_min;
+                let t = if d_span.is_finite() && num.is_finite() {
+                    num / d_span
                 } else {
                     let hd = domain_max * 0.5 - domain_min * 0.5;
                     if hd == 0.0 || !hd.is_finite() {
                         return range_start;
                     }
-                    (value * 0.5 - domain_min * 0.5) / hd
+                    let hn = value * 0.5 - domain_min * 0.5;
+                    if !hn.is_finite() {
+                        return f64::NAN;
+                    }
+                    hn / hd
                 };
                 range_start + t * (range_end - range_start)
             }
@@ -145,14 +157,19 @@ impl Scale {
                 if d_span == 0.0 {
                     return range_start;
                 }
-                let t = if d_span.is_finite() {
-                    (value - domain_min_ms) / d_span
+                let num = value - domain_min_ms;
+                let t = if d_span.is_finite() && num.is_finite() {
+                    num / d_span
                 } else {
                     let hd = domain_max_ms * 0.5 - domain_min_ms * 0.5;
                     if hd == 0.0 || !hd.is_finite() {
                         return range_start;
                     }
-                    (value * 0.5 - domain_min_ms * 0.5) / hd
+                    let hn = value * 0.5 - domain_min_ms * 0.5;
+                    if !hn.is_finite() {
+                        return f64::NAN;
+                    }
+                    hn / hd
                 };
                 range_start + t * (range_end - range_start)
             }
@@ -186,12 +203,24 @@ impl Scale {
                     return domain_min;
                 }
                 let t = (px - range_start) / r_span;
+                if t == 0.0 {
+                    return domain_min;
+                }
+                if (t - 1.0).abs() == 0.0 {
+                    return domain_max;
+                }
                 let span = domain_max - domain_min;
                 if span.is_finite() {
-                    domain_min + t * span
+                    let out = domain_min + t * span;
+                    if out.is_finite() {
+                        out
+                    } else {
+                        let half_t = t * (domain_max * 0.5 - domain_min * 0.5);
+                        domain_min + half_t + half_t
+                    }
                 } else {
-                    let half = domain_max * 0.5 - domain_min * 0.5;
-                    domain_min + (t * 2.0) * half
+                    let half_t = t * (domain_max * 0.5 - domain_min * 0.5);
+                    domain_min + half_t + half_t
                 }
             }
             Self::Log { base, domain_min, domain_max, range_start, range_end } => {
@@ -217,12 +246,24 @@ impl Scale {
                     return domain_min_ms;
                 }
                 let t = (px - range_start) / r_span;
+                if t == 0.0 {
+                    return domain_min_ms;
+                }
+                if (t - 1.0).abs() == 0.0 {
+                    return domain_max_ms;
+                }
                 let span = domain_max_ms - domain_min_ms;
                 if span.is_finite() {
-                    domain_min_ms + t * span
+                    let out = domain_min_ms + t * span;
+                    if out.is_finite() {
+                        out
+                    } else {
+                        let half_t = t * (domain_max_ms * 0.5 - domain_min_ms * 0.5);
+                        domain_min_ms + half_t + half_t
+                    }
                 } else {
-                    let half = domain_max_ms * 0.5 - domain_min_ms * 0.5;
-                    domain_min_ms + (t * 2.0) * half
+                    let half_t = t * (domain_max_ms * 0.5 - domain_min_ms * 0.5);
+                    domain_min_ms + half_t + half_t
                 }
             }
         }
@@ -244,7 +285,7 @@ impl Scale {
                 nice_ticks(domain_min, domain_max, count)
             }
             Self::Log { base, domain_min, domain_max, .. } => {
-                log_ticks(domain_min, domain_max, base)
+                log_ticks_for_count(domain_min, domain_max, base, count)
             }
             Self::Time { domain_min_ms, domain_max_ms, .. } => {
                 time_ticks(domain_min_ms, domain_max_ms, count)
@@ -281,44 +322,4 @@ impl Scale {
             Self::Category { .. } => raw,
         }
     }
-}
-
-/// Computes clean logarithmic ticks (`base^k`) spanning `[min, max]` using overflow-safe `i64`
-/// exponent arithmetic clamped to `i32` before `powi`.
-pub fn log_ticks(min: f64, max: f64, base: f64) -> Vec<f64> {
-    let b = if base.is_finite() && base > 1.0 { base } else { 10.0 };
-    let lo = if min.is_finite() && min > 0.0 { min } else { 1.0 };
-    let hi = if max.is_finite() && max > lo { max } else { lo * b };
-    let raw_lo = lo.log(b).floor();
-    let raw_hi = hi.log(b).ceil();
-    let exp_lo = (if raw_lo.is_finite() { raw_lo } else { 0.0 })
-        .clamp(f64::from(i32::MIN), f64::from(i32::MAX)) as i64;
-    let exp_hi = (if raw_hi.is_finite() { raw_hi } else { (exp_lo.saturating_add(1)) as f64 })
-        .clamp(f64::from(i32::MIN), f64::from(i32::MAX)) as i64;
-
-    let mut out = Vec::new();
-    let max_steps: i64 = 24;
-    let span = exp_hi.saturating_sub(exp_lo).max(1);
-    let step = if span > max_steps { span.saturating_add(max_steps - 1) / max_steps } else { 1 };
-    let mut e = exp_lo;
-    while e <= exp_hi && out.len() <= max_steps as usize + 2 {
-        let clamped_e = e.clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32;
-        let v = b.powi(clamped_e);
-        if v.is_finite() {
-            out.push(v);
-        }
-        match e.checked_add(step) {
-            Some(next) if next > e => e = next,
-            _ => break,
-        }
-    }
-    if out.len() < 2 {
-        let next_e =
-            exp_lo.saturating_add(1).clamp(i64::from(i32::MIN), i64::from(i32::MAX)) as i32;
-        let v = b.powi(next_e);
-        if v.is_finite() {
-            out.push(v);
-        }
-    }
-    out
 }

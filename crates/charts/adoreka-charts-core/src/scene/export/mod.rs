@@ -7,9 +7,12 @@ mod tests;
 
 use crate::math::push_f64_2;
 
-use super::ir::{Paint, SceneIr, SceneOp, TextKind};
+use super::ir::{Paint, SceneIr, SceneOp, TextKind, resolve_standalone_color};
 
 pub use csv::to_csv_string;
+
+const DEFAULT_SVG_FONT_FAMILY: &str = "ui-sans-serif, system-ui, -apple-system, sans-serif";
+const DEFAULT_SVG_TEXT_COLOR: &str = "#18181b";
 
 #[inline]
 fn push_xml_escaped(out: &mut String, input: &str) {
@@ -37,17 +40,33 @@ fn push_xml_escaped(out: &mut String, input: &str) {
 }
 
 #[inline]
+fn normalize_gradient_id<'a>(id: &'a str, id_prefix: &str) -> &'a str {
+    let stripped = if id_prefix.is_empty() {
+        None
+    } else {
+        id.strip_prefix(id_prefix)
+            .and_then(|rest| rest.strip_prefix('-'))
+            .filter(|rest| !rest.is_empty())
+    };
+    stripped.or_else(|| id.strip_prefix("dx-").filter(|rest| !rest.is_empty())).unwrap_or(id)
+}
+
+#[inline]
+fn push_scoped_id(out: &mut String, id_prefix: &str, raw_id: &str) {
+    push_xml_escaped(out, id_prefix);
+    out.push('-');
+    push_xml_escaped(out, normalize_gradient_id(raw_id, id_prefix));
+}
+
+#[inline]
 fn push_prefixed_paint(out: &mut String, paint: &Paint, id_prefix: &str) {
     match paint {
         Paint::Gradient(id) => {
             out.push_str("url(#");
-            push_xml_escaped(out, id_prefix);
-            out.push('-');
-            push_xml_escaped(out, id);
+            push_scoped_id(out, id_prefix, id);
             out.push(')');
         }
-        Paint::Color(c) => push_xml_escaped(out, c),
-        other => push_xml_escaped(out, other.as_svg().as_ref()),
+        other => push_xml_escaped(out, other.as_standalone_svg().as_ref()),
     }
 }
 
@@ -77,6 +96,8 @@ pub fn to_svg_string_with_prefix(scene: &SceneIr, id_prefix: &str) -> String {
     push_f64_2(&mut out, width);
     out.push_str("\" height=\"");
     push_f64_2(&mut out, height);
+    out.push_str("\" font-family=\"");
+    out.push_str(DEFAULT_SVG_FONT_FAMILY);
     out.push_str("\">");
 
     let plot_box_valid = scene.plot_box.x.is_finite()
@@ -103,18 +124,17 @@ pub fn to_svg_string_with_prefix(scene: &SceneIr, id_prefix: &str) -> String {
         for g in &scene.gradients {
             let top_op = if g.top_opacity.is_finite() { g.top_opacity } else { 0.0 };
             let bot_op = if g.bot_opacity.is_finite() { g.bot_opacity } else { 0.0 };
+            let stop_color = resolve_standalone_color(&g.color);
             out.push_str("<linearGradient id=\"");
-            push_xml_escaped(&mut out, id_prefix);
-            out.push('-');
-            push_xml_escaped(&mut out, &g.id);
+            push_scoped_id(&mut out, id_prefix, &g.id);
             out.push_str(
                 "\" x1=\"0\" y1=\"0\" x2=\"0\" y2=\"1\"><stop offset=\"0%\" stop-color=\"",
             );
-            push_xml_escaped(&mut out, &g.color);
+            push_xml_escaped(&mut out, stop_color);
             out.push_str("\" stop-opacity=\"");
             push_f64_2(&mut out, top_op);
             out.push_str("\"/><stop offset=\"100%\" stop-color=\"");
-            push_xml_escaped(&mut out, &g.color);
+            push_xml_escaped(&mut out, stop_color);
             out.push_str("\" stop-opacity=\"");
             push_f64_2(&mut out, bot_op);
             out.push_str("\"/></linearGradient>");
@@ -237,7 +257,9 @@ pub fn to_svg_string_with_prefix(scene: &SceneIr, id_prefix: &str) -> String {
                 push_f64_2(&mut out, *y);
                 out.push_str("\" text-anchor=\"");
                 out.push_str(align.svg_anchor());
-                out.push_str("\" fill=\"currentColor\" fill-opacity=\"");
+                out.push_str("\" fill=\"");
+                out.push_str(DEFAULT_SVG_TEXT_COLOR);
+                out.push_str("\" fill-opacity=\"");
                 out.push_str(opacity);
                 out.push_str("\" font-size=\"");
                 out.push_str(size);

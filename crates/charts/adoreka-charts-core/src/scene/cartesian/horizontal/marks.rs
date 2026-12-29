@@ -85,7 +85,7 @@ pub(super) fn emit_horizontal_marks(
             });
         }
 
-        if m.cfg.show_labels && raw_v.is_finite() {
+        if m.cfg.show_labels && m.n <= 24 && raw_v.is_finite() {
             let formatted = format_opt(m.cfg.y_formatter.as_ref(), raw_v);
             if val >= 0.0 || m.is_log {
                 let lx = (tip_x + 7.0).min(m.w - 8.0);

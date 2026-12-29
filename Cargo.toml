@@ -17,7 +17,7 @@ license = "MIT OR Apache-2.0"
 repository = "https://github.com/iamAhsanMalik/adoreka-kit"
 homepage = "https://iamahsanmalik.github.io/adoreka-kit"
 readme = "README.md"
-authors = ["Muhammad Ahsan <iamAhsanMalik@users.noreply.github.com>"]
+authors = ["Ahsan Malik <iamAhsanMalik@users.noreply.github.com>"]
 
 [workspace.lints.rust]
 unsafe_code = "forbid"

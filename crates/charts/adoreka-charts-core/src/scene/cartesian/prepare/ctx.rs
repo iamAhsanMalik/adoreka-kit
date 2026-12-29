@@ -38,6 +38,7 @@ pub(in super::super) struct CartesianCtx<'a> {
     /// Flat row-major matrix of length `visible.len() * joined_labels.len()` (`si * raw_n + col`).
     pub joined_matrix: Vec<f64>,
     pub joined_stride: usize,
+    pub label_series_idx: usize,
 }
 
 impl CartesianCtx<'_> {
@@ -66,7 +67,8 @@ impl CartesianCtx<'_> {
             self.joined_labels[raw_i].clone()
         } else {
             self.visible
-                .first()
+                .get(self.label_series_idx)
+                .or_else(|| self.visible.first())
                 .map_or_else(|| (raw_i + 1).to_string(), |s| s.source.label_str(raw_i).into_owned())
         }
     }

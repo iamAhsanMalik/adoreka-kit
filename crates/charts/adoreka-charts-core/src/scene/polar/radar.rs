@@ -7,9 +7,9 @@ use crate::math::push_f64_2;
 
 use super::super::{
     HitBucket, HitMode, Paint, PlotBox, SceneConfig, SceneIr, SceneOp, SceneStats, TextAlign,
-    TextKind, TooltipRow, VisibleSeries, empty_scene,
+    TextKind, TooltipRow, VisibleSeries, empty_scene, format_opt,
 };
-use super::sanitize_non_neg;
+use super::{polar_ratio, resolve_polar_domain, sanitize_non_neg};
 
 // Cohesive rendering/layout routine migrated from adoreka-charts v0.1.0.
 #[allow(clippy::too_many_lines)]
@@ -34,7 +34,7 @@ pub(crate) fn build_radar_scene(
         .iter()
         .flat_map(|s| (0..s.source.len()).map(|i| sanitize_non_neg(s.source.value_at(i))))
         .fold(0.0_f64, f64::max);
-    let max_v = if max_pos > 0.0 { max_pos } else { 1.0 };
+    let (d_min, d_max) = resolve_polar_domain(cfg.y_domain, max_pos);
 
     let angles: Vec<(f64, f64)> = (0..n)
         .map(|i| {
@@ -118,15 +118,27 @@ pub(crate) fn build_radar_scene(
         });
     }
 
+    let show_radar_labels = cfg.show_labels && cfg.show_axes && n <= 12 && visible.len() <= 3;
     for s in visible {
         let mut poly = String::with_capacity(n * 18 + 2);
         for (i, &(sa, ca)) in angles.iter().enumerate() {
-            let val = sanitize_non_neg(s.source.value_at(i));
-            let pr = (val / max_v).clamp(0.0, 1.0) * r;
+            let raw_v = s.source.value_at(i);
+            let val = sanitize_non_neg(raw_v);
+            let pr = polar_ratio(val, d_min, d_max) * r;
             poly.push_str(if i == 0 { "M" } else { " L" });
             push_f64_2(&mut poly, cx + pr * ca);
             poly.push(' ');
             push_f64_2(&mut poly, cy + pr * sa);
+            if show_radar_labels && raw_v.is_finite() {
+                let lr = (pr + 8.0).min(r + 4.0);
+                ops.push(SceneOp::Text {
+                    x: cx + lr * ca,
+                    y: cy + lr * sa + 3.0,
+                    text: format_opt(cfg.y_formatter.as_ref(), val),
+                    align: TextAlign::Middle,
+                    kind: TextKind::Value,
+                });
+            }
         }
         poly.push_str(" Z");
         if !poly.is_empty() {

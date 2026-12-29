@@ -95,12 +95,14 @@ pub(crate) fn build_cartesian_scene<'a>(
             }
         }
         if cfg.show_axes {
+            let has_x_title = cfg.x_axis_title.as_deref().is_some_and(|t| !t.is_empty());
+            let tick_y = if has_x_title { h - 24.0 } else { h - 8.0 };
             emit_x_axis_ticks(
                 &mut ops,
                 &ctx.x_scale,
                 ctx.n,
                 plot_w,
-                h,
+                tick_y,
                 true,
                 cfg.x_formatter.as_ref(),
                 |i| ctx.x_at(i),

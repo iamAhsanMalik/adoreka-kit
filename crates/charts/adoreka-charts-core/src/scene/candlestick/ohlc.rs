@@ -166,3 +166,50 @@ pub(super) fn candle_y_bounds(
         (auto_min, auto_max)
     }
 }
+
+/// Clips a polyline vertically to `[y_min, y_max]` (inserting `NaN` breaks across exits) so
+/// zoomed indicator overlays never bleed into the lower Volume pane.
+pub(super) fn clip_polyline_to_y(pts: &[(f64, f64)], y_min: f64, y_max: f64) -> Vec<(f64, f64)> {
+    let mut out = Vec::with_capacity(pts.len());
+    let mut prev: Option<(f64, f64)> = None;
+    for &(x, y) in pts {
+        if !x.is_finite() || !y.is_finite() {
+            out.push((x, f64::NAN));
+            prev = None;
+            continue;
+        }
+        let inside = y >= y_min && y <= y_max;
+        if let Some((px, py)) = prev {
+            let p_in = py >= y_min && py <= y_max;
+            if p_in && inside {
+                out.push((x, y));
+            } else {
+                let dy = y - py;
+                if dy.abs() > 0.0 && dy.is_finite() {
+                    let (lo_t, hi_t) = if dy > 0.0 {
+                        ((y_min - py) / dy, (y_max - py) / dy)
+                    } else {
+                        ((y_max - py) / dy, (y_min - py) / dy)
+                    };
+                    let t0 = lo_t.max(0.0);
+                    let t1 = hi_t.min(1.0);
+                    if t0 <= t1 {
+                        if !p_in {
+                            out.push((px + (x - px) * t0, py + dy * t0));
+                        }
+                        out.push((px + (x - px) * t1, py + dy * t1));
+                        if !inside {
+                            out.push((x, f64::NAN));
+                        }
+                    } else if p_in {
+                        out.push((x, f64::NAN));
+                    }
+                }
+            }
+        } else if inside {
+            out.push((x, y));
+        }
+        prev = Some((x, y));
+    }
+    out
+}
