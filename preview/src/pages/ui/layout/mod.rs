@@ -3,7 +3,9 @@
 mod demos;
 mod demos_shell;
 mod specs_a;
+mod specs_a2;
 mod specs_b;
+mod specs_b2;
 
 use super::doc_shell::UiComponentEntry;
 
@@ -56,7 +58,7 @@ pub const LAYOUT_ENTRIES: &[UiComponentEntry] = &[
         group: "Layout & Shell",
         badge: Some("H / V"),
         summary: "Dockable workspace panes with tabs, zoom/close buttons, and layout serialization.",
-        spec: &specs_a::DOCK_SPEC,
+        spec: &specs_a2::DOCK_SPEC,
         render: demos::render_dock,
     },
     UiComponentEntry {
@@ -66,7 +68,7 @@ pub const LAYOUT_ENTRIES: &[UiComponentEntry] = &[
         group: "Layout & Shell",
         badge: Some("12-col"),
         summary: "Dashboard grid container with GridItemRect math, move and resize handles.",
-        spec: &specs_a::GRID_LAYOUT_SPEC,
+        spec: &specs_a2::GRID_LAYOUT_SPEC,
         render: demos::render_grid_layout,
     },
     UiComponentEntry {
@@ -76,7 +78,7 @@ pub const LAYOUT_ENTRIES: &[UiComponentEntry] = &[
         group: "Layout & Shell",
         badge: Some("3 vars"),
         summary: "Standard, Compact, and Hero header variants with breadcrumbs, badge, and actions.",
-        spec: &specs_a::PAGE_HEADER_SPEC,
+        spec: &specs_a2::PAGE_HEADER_SPEC,
         render: demos::render_page_header,
     },
     UiComponentEntry {
@@ -116,7 +118,7 @@ pub const LAYOUT_ENTRIES: &[UiComponentEntry] = &[
         group: "Layout & Shell",
         badge: Some("Nav"),
         summary: "Grouped sidebar navigation landmark with brand, badges, collapsed rail, and footer.",
-        spec: &specs_b::SIDEBAR_FRAME_SPEC,
+        spec: &specs_b2::SIDEBAR_FRAME_SPEC,
         render: demos_shell::render_sidebar_frame,
     },
     UiComponentEntry {
@@ -126,7 +128,7 @@ pub const LAYOUT_ENTRIES: &[UiComponentEntry] = &[
         group: "Layout & Shell",
         badge: Some("Status"),
         summary: "Bottom role=\"status\" footer with Start, Center, and End alignment sections.",
-        spec: &specs_b::STATUS_BAR_SPEC,
+        spec: &specs_b2::STATUS_BAR_SPEC,
         render: demos::render_status_bar,
     },
     UiComponentEntry {
@@ -136,7 +138,7 @@ pub const LAYOUT_ENTRIES: &[UiComponentEntry] = &[
         group: "Layout & Shell",
         badge: Some("Banner"),
         summary: "Application header banner with sidebar toggle, search trigger, and action slots.",
-        spec: &specs_b::TOPBAR_FRAME_SPEC,
+        spec: &specs_b2::TOPBAR_FRAME_SPEC,
         render: demos::render_topbar_frame,
     },
 ];

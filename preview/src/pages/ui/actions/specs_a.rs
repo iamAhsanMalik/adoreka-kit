@@ -10,8 +10,49 @@ pub const CHECKBOX_SPEC: ComponentDocSpec = ComponentDocSpec {
     title: "Checkbox",
     description: "Tri-state WAI-ARIA checkbox supporting Unchecked, Checked, Indeterminate, and Disabled states.",
     badge: Some("3 states"),
-    styled_code: "use adoreka_kit::ui::checkbox;\nrsx! { checkbox::Root { default_checked: checkbox::CheckboxState::Checked, aria_label: \"Accept\", checkbox::Indicator { \"✓\" } } }",
-    headless_code: "// Omit AdorekaStyles for unstyled WAI-ARIA checkbox.",
+    styled_code: r#"use adoreka_kit::ui::checkbox::{self, CheckboxState};
+use dioxus::prelude::*;
+
+#[component]
+pub fn TermsCheckbox() -> Element {
+    let mut state = use_signal(|| CheckboxState::Checked);
+    rsx! {
+        label { class: "inline-flex items-center gap-2 cursor-pointer",
+            checkbox::Root {
+                class: "h-4 w-4 rounded border border-zinc-300 data-[state=checked]:bg-zinc-900 data-[state=checked]:text-white flex items-center justify-center",
+                checked: Some(*state.read()),
+                aria_label: "Accept terms",
+                on_checked_change: move |next| state.set(next),
+                checkbox::Indicator {
+                    svg {
+                        width: "12", height: "12", view_box: "0 0 16 16", fill: "none",
+                        stroke: "currentColor", stroke_width: "2.2",
+                        polyline { points: "3.5 8.5 6.5 11.5 12.5 4.5" }
+                    }
+                }
+            }
+            "Accept terms and conditions"
+        }
+    }
+}"#,
+    headless_code: r#"use adoreka_kit::ui::checkbox::{self, CheckboxState};
+use dioxus::prelude::*;
+
+#[component]
+pub fn HeadlessCheckbox() -> Element {
+    let mut state = use_signal(|| CheckboxState::Unchecked);
+    rsx! {
+        label {
+            checkbox::Root {
+                checked: Some(*state.read()),
+                aria_label: "Accept terms",
+                on_checked_change: move |next| state.set(next),
+                checkbox::Indicator { "Checked" }
+            }
+            "Accept terms"
+        }
+    }
+}"#,
     anatomy: "checkbox::Root { checkbox::Indicator {} }",
     parts: &[
         PartRow {
@@ -55,8 +96,41 @@ pub const CHOICE_CARDS_SPEC: ComponentDocSpec = ComponentDocSpec {
     title: "Choice Cards",
     description: "Accessible radio card grid with title, description, optional badge, and roving Arrow-key navigation.",
     badge: Some("Roving"),
-    styled_code: "use adoreka_kit::ui::choice_cards::*;\nrsx! { ChoiceCards { options, value, columns: 3, on_change } }",
-    headless_code: "// Same API without AdorekaStyles.",
+    styled_code: r#"use adoreka_kit::ui::choice_cards::{ChoiceCardOption, ChoiceCards};
+use dioxus::prelude::*;
+
+#[component]
+pub fn PlanPicker() -> Element {
+    let mut plan = use_signal(|| "pro".to_owned());
+    let options = vec![
+        ChoiceCardOption::new("hobby", "Hobby").description("Free forever for side projects"),
+        ChoiceCardOption::new("pro", "Pro").description("Priority support & analytics").badge("Popular"),
+        ChoiceCardOption::new("enterprise", "Enterprise").description("SSO, audit logs, SLA").badge("Custom"),
+    ];
+    rsx! {
+        ChoiceCards {
+            class: "grid gap-3",
+            options,
+            value: plan.read().clone(),
+            columns: 3,
+            on_change: move |next: String| plan.set(next),
+        }
+    }
+}"#,
+    headless_code: r#"use adoreka_kit::ui::choice_cards::{ChoiceCardOption, ChoiceCards};
+use dioxus::prelude::*;
+
+#[component]
+pub fn HeadlessChoiceCards() -> Element {
+    let mut plan = use_signal(|| "pro".to_owned());
+    let options = vec![
+        ChoiceCardOption::new("hobby", "Hobby").description("Free tier"),
+        ChoiceCardOption::new("pro", "Pro").description("Team tier").badge("Popular"),
+    ];
+    rsx! {
+        ChoiceCards { options, value: plan.read().clone(), columns: 2, on_change: move |v| plan.set(v) }
+    }
+}"#,
     anatomy: "ChoiceCards { options: Vec<ChoiceCardOption>, value, columns, on_change }",
     parts: &[PartRow {
         name: "ChoiceCards",
@@ -98,8 +172,38 @@ pub const COPY_BUTTON_SPEC: ComponentDocSpec = ComponentDocSpec {
     title: "Copy Button",
     description: "Zero-eval clipboard copy button backed by typed wasm32 web_sys::Clipboard API.",
     badge: Some("Web API"),
-    styled_code: "use adoreka_kit::ui::copy_button::CopyButton;\nrsx! { CopyButton { text: \"cargo add adoreka-kit\", label: \"Copy\" } }",
-    headless_code: "// Works identically with zero CSS.",
+    styled_code: r#"use adoreka_kit::ui::copy_button::CopyButton;
+use dioxus::prelude::*;
+
+#[component]
+pub fn InstallCommand() -> Element {
+    let mut status = use_signal(|| "Ready".to_owned());
+    let cmd = "cargo add adoreka-kit --no-default-features --features ui-full";
+    rsx! {
+        div { class: "ak-copy-bar",
+            code { "{cmd}" }
+            CopyButton {
+                text: cmd,
+                label: "Copy",
+                copied_label: "Copied ✓",
+                on_copied: move |_| status.set("Copied!".to_owned()),
+            }
+        }
+    }
+}"#,
+    headless_code: r#"use adoreka_kit::ui::copy_button::CopyButton;
+use dioxus::prelude::*;
+
+#[component]
+pub fn HeadlessCopyButton() -> Element {
+    rsx! {
+        CopyButton {
+            text: "cargo add adoreka-kit --no-default-features --features ui-full",
+            label: "Copy",
+            copied_label: "Copied!",
+        }
+    }
+}"#,
     anatomy: "CopyButton { text, label, copied_label, on_copied }",
     parts: &[PartRow {
         name: "CopyButton",
@@ -134,140 +238,4 @@ pub const COPY_BUTTON_SPEC: ComponentDocSpec = ComponentDocSpec {
         behavior: "Copies text to clipboard.",
     }],
     a11y_notes: "Uses typed web_sys::Clipboard on wasm32 (zero document::eval).",
-};
-
-pub const FIELD_SPEC: ComponentDocSpec = ComponentDocSpec {
-    category: "Actions & Forms · adoreka-headless",
-    title: "Field",
-    description: "Compound field primitive wiring label, control, description, and validation error IDs automatically.",
-    badge: Some("5 parts"),
-    styled_code: "use adoreka_kit::ui::field;\nrsx! { field::Root { field::Label { \"Slug\" } field::Control { placeholder: \"acme\" } field::Description { \"Help\" } } }",
-    headless_code: "// Omit AdorekaStyles for raw semantics.",
-    anatomy: "field::Root { field::Label {} field::Control {} field::Description {} field::Error {} }",
-    parts: &[
-        PartRow {
-            name: "field::Root",
-            role: "div",
-            desc: "Shares generated control/help/error IDs.",
-        },
-        PartRow {
-            name: "field::Label / Control / Description / Error",
-            role: "label/div/p",
-            desc: "Semantic field parts.",
-        },
-    ],
-    props: &[PropRow {
-        name: "invalid",
-        ty: "bool",
-        default: "false",
-        desc: "Marks field invalid.",
-    }],
-    variants_info: &[],
-    data_attrs: &[DataAttrRow {
-        attr: "data-slot",
-        values: "field | field-label | field-control | field-description | field-error",
-        target: "div/label/p",
-        desc: "Field layout slots.",
-    }],
-    keys: &[],
-    a11y_notes: "Automatically links aria-describedby and aria-invalid.",
-};
-
-pub const FIELDSET_SPEC: ComponentDocSpec = ComponentDocSpec {
-    category: "Actions & Forms · adoreka-headless",
-    title: "Fieldset",
-    description: "Semantic <fieldset> + <legend> wrapper for grouping related form controls.",
-    badge: Some("2 parts"),
-    styled_code: "use adoreka_kit::ui::fieldset;\nrsx! { fieldset::Root { fieldset::Legend { \"Alerts\" } /* controls */ } }",
-    headless_code: "// Pure native HTML fieldset/legend.",
-    anatomy: "fieldset::Root { fieldset::Legend {} /* controls */ }",
-    parts: &[
-        PartRow { name: "fieldset::Root", role: "group", desc: "Native <fieldset> container." },
-        PartRow { name: "fieldset::Legend", role: "legend", desc: "Group accessible caption." },
-    ],
-    props: &[PropRow {
-        name: "disabled",
-        ty: "bool",
-        default: "false",
-        desc: "Disables descendant controls.",
-    }],
-    variants_info: &[],
-    data_attrs: &[DataAttrRow {
-        attr: "data-slot",
-        values: "fieldset | fieldset-legend",
-        target: "fieldset/legend",
-        desc: "Fieldset slots.",
-    }],
-    keys: &[],
-    a11y_notes: "Screen readers announce the legend when focus enters the group.",
-};
-
-pub const FORM_FIELD_SPEC: ComponentDocSpec = ComponentDocSpec {
-    category: "Actions & Forms · adoreka-headless",
-    title: "FormField",
-    description: "Enterprise single-call form field wrapper supporting required indicator, hint text, validation error, and character counter.",
-    badge: Some("Enterprise"),
-    styled_code: "use adoreka_kit::ui::form_field::FormField;\nrsx! { FormField { for_id: \"x\", label: \"Name\", required: true, hint: \"Help\", character_count: Some((11, Some(40))), input {} } }",
-    headless_code: "// Unstyled structural wrapper without AdorekaStyles.",
-    anatomy: "FormField { for_id, label, required, hint, error, character_count, children }",
-    parts: &[PartRow {
-        name: "FormField",
-        role: "div",
-        desc: "Renders label, required marker, control slot, hint/error, and count.",
-    }],
-    props: &[
-        PropRow {
-            name: "label",
-            ty: "Option<String>",
-            default: "None",
-            desc: "Visible label text.",
-        },
-        PropRow {
-            name: "required",
-            ty: "bool",
-            default: "false",
-            desc: "Shows required indicator.",
-        },
-        PropRow {
-            name: "hint / error / character_count",
-            ty: "Option<String> / Option<(usize, Option<usize>)>",
-            default: "None",
-            desc: "Auxiliary messages and counter readout.",
-        },
-    ],
-    variants_info: &[],
-    data_attrs: &[DataAttrRow {
-        attr: "data-slot",
-        values: "form-field | form-field-label | form-field-required | form-field-control | form-field-hint | form-field-error | form-field-count",
-        target: "div/label/p",
-        desc: "FormField slots.",
-    }],
-    keys: &[],
-    a11y_notes: "Links label html_for and renders accessible error text.",
-};
-
-pub const LABEL_SPEC: ComponentDocSpec = ComponentDocSpec {
-    category: "Actions & Forms · adoreka-headless",
-    title: "Label",
-    description: "Accessible native <label> primitive associating visible text with any control ID.",
-    badge: Some("A11y"),
-    styled_code: "use adoreka_kit::ui::label;\nrsx! { label::Root { html_for: \"email\", \"Email\" } }",
-    headless_code: "// Zero CSS required.",
-    anatomy: "label::Root { html_for, children }",
-    parts: &[PartRow { name: "label::Root", role: "label", desc: "Native <label> element." }],
-    props: &[PropRow {
-        name: "html_for",
-        ty: "Option<String>",
-        default: "None",
-        desc: "Target control ID.",
-    }],
-    variants_info: &[],
-    data_attrs: &[DataAttrRow {
-        attr: "data-slot",
-        values: "label",
-        target: "label",
-        desc: "Label styling slot.",
-    }],
-    keys: &[],
-    a11y_notes: "Clicking the label focuses the target control natively.",
 };

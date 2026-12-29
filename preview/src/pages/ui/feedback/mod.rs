@@ -2,7 +2,9 @@
 
 mod demos;
 mod specs_a;
+mod specs_a2;
 mod specs_b;
+mod specs_b2;
 
 use super::doc_shell::UiComponentEntry;
 
@@ -45,7 +47,7 @@ pub const FEEDBACK_ENTRIES: &[UiComponentEntry] = &[
         group: "Feedback & Status",
         badge: Some("Scalar"),
         summary: "Accessible scalar measurement bar exposing role=\"meter\" and percentage readout.",
-        spec: &specs_a::METER_SPEC,
+        spec: &specs_a2::METER_SPEC,
         render: demos::render_meter,
     },
     UiComponentEntry {
@@ -55,7 +57,7 @@ pub const FEEDBACK_ENTRIES: &[UiComponentEntry] = &[
         group: "Feedback & Status",
         badge: Some("4 kinds"),
         summary: "Bell popover with unread counter, Info/Success/Warning/Error kinds, and mark-all-read.",
-        spec: &specs_a::NOTIFICATIONS_SPEC,
+        spec: &specs_a2::NOTIFICATIONS_SPEC,
         render: demos::render_notifications,
     },
     UiComponentEntry {
@@ -65,7 +67,7 @@ pub const FEEDBACK_ENTRIES: &[UiComponentEntry] = &[
         group: "Feedback & Status",
         badge: Some("Det/Indet"),
         summary: "Determinate, complete, and indeterminate progress bar primitives.",
-        spec: &specs_a::PROGRESS_SPEC,
+        spec: &specs_a2::PROGRESS_SPEC,
         render: demos::render_progress,
     },
     UiComponentEntry {
@@ -105,7 +107,7 @@ pub const FEEDBACK_ENTRIES: &[UiComponentEntry] = &[
         group: "Feedback & Status",
         badge: Some("3 vars"),
         summary: "Color-scheme switcher supporting Icon, Pill, and Segmented layout variants.",
-        spec: &specs_b::THEME_TOGGLE_SPEC,
+        spec: &specs_b2::THEME_TOGGLE_SPEC,
         render: demos::render_theme_toggle,
     },
     UiComponentEntry {
@@ -115,7 +117,7 @@ pub const FEEDBACK_ENTRIES: &[UiComponentEntry] = &[
         group: "Feedback & Status",
         badge: Some("5 types"),
         summary: "Live-region toast queue supporting 5 severities, 3 variants, and 6 corner positions.",
-        spec: &specs_b::TOAST_SPEC,
+        spec: &specs_b2::TOAST_SPEC,
         render: demos::render_toast,
     },
 ];

@@ -10,8 +10,33 @@ pub const ATTACHMENT_SPEC: ComponentDocSpec = ComponentDocSpec {
     title: "Attachment",
     description: "Accessible file attachment list (role=\"list\") exposing 4 upload lifecycle states (Pending, Uploading, Ready, Error), progress bar, and remove button.",
     badge: Some("4 states"),
-    styled_code: "use adoreka_kit::ui::attachment::{self, AttachmentStatus};\nrsx! { attachment::List { attachment::Item { status: AttachmentStatus::Uploading, attachment::Name { \"file.pdf\" } attachment::Progress { value: 68.0 } } } }",
-    headless_code: "// Emits role=\"list\" / role=\"listitem\" / role=\"progressbar\".",
+    styled_code: r#"use adoreka_kit::ui::attachment::{self, AttachmentStatus};
+use dioxus::prelude::*;
+
+#[component]
+pub fn UploadAttachments() -> Element {
+    rsx! {
+        attachment::List {
+            attachment::Item { status: AttachmentStatus::Uploading,
+                attachment::Name { "report.pdf" }
+                attachment::Meta { "1.8 MB · 68%" }
+                attachment::Progress { value: 68.0 }
+                attachment::Remove { aria_label: "Remove report.pdf", "×" }
+            }
+        }
+    }
+}"#,
+    headless_code: r#"use adoreka_kit::ui::attachment::{self, AttachmentStatus};
+use dioxus::prelude::*;
+
+#[component]
+pub fn HeadlessAttachment() -> Element {
+    rsx! {
+        attachment::List {
+            attachment::Item { status: AttachmentStatus::Ready, attachment::Name { "file.pdf" } }
+        }
+    }
+}"#,
     anatomy: "List { Item { status, Preview {} Name {} Meta {} Progress { value } Remove {} } }",
     parts: &[
         PartRow {
@@ -61,8 +86,30 @@ pub const AUDIO_PLAYER_SPEC: ComponentDocSpec = ComponentDocSpec {
     title: "Audio Player",
     description: "Reactive headless audio player controller with playlist tracks, play/pause, mute, shuffle, repeat modes (Off, All, One), EQ presets, seek bar, and volume slider.",
     badge: Some("Media"),
-    styled_code: "use adoreka_kit::ui::audio_player::{self, AudioTrack};\nrsx! { audio_player::Root { tracks, audio_player::PlayTrigger { \"Play\" } audio_player::SeekBar {} } }",
-    headless_code: "// Zero document::eval; pure reactive Dioxus signals.",
+    styled_code: r#"use adoreka_kit::ui::audio_player::{self, AudioTrack};
+use dioxus::prelude::*;
+
+#[component]
+pub fn PodcastPlayer() -> Element {
+    let tracks = vec![AudioTrack::new("1", "Intro Episode", "/audio/intro.mp3").duration(185.0)];
+    rsx! {
+        audio_player::Root { tracks,
+            audio_player::PrevTrigger { "Prev" }
+            audio_player::PlayTrigger { "Play" }
+            audio_player::NextTrigger { "Next" }
+            audio_player::SeekBar {}
+            audio_player::VolumeSlider {}
+        }
+    }
+}"#,
+    headless_code: r#"use adoreka_kit::ui::audio_player::{self, AudioTrack};
+use dioxus::prelude::*;
+
+#[component]
+pub fn HeadlessAudioPlayer() -> Element {
+    let tracks = vec![AudioTrack::new("1", "Track 1", "/audio/track.mp3")];
+    rsx! { audio_player::Root { tracks, audio_player::PlayTrigger { "Play" } audio_player::SeekBar {} } }
+}"#,
     anatomy: "Root { tracks, PrevTrigger {} PlayTrigger {} NextTrigger {} ShuffleTrigger {} RepeatTrigger {} MuteTrigger {} SeekBar {} VolumeSlider {} }",
     parts: &[
         PartRow { name: "Root", role: "region", desc: "Provides AudioPlayerContext." },
@@ -108,111 +155,4 @@ pub const AUDIO_PLAYER_SPEC: ComponentDocSpec = ComponentDocSpec {
         behavior: "Adjust SeekBar or VolumeSlider.",
     }],
     a11y_notes: "All transport triggers emit descriptive aria-label and aria-pressed state.",
-};
-
-pub const BUBBLE_SPEC: ComponentDocSpec = ComponentDocSpec {
-    category: "Media & Workspace · adoreka-headless",
-    title: "Bubble",
-    description: "Chat message bubble supporting Start/End placement, 3 visual variants (Default, Filled, Outline), avatar, header, footer, and typing indicator.",
-    badge: Some("3 vars"),
-    styled_code: "use adoreka_kit::ui::bubble::{self, BubblePlacement, BubbleVariant};\nrsx! { bubble::Root { placement: BubblePlacement::End, variant: BubbleVariant::Filled, bubble::Content { \"Hello\" } } }",
-    headless_code: "// Pure semantic chat bubble slots.",
-    anatomy: "Root { placement, variant, Avatar {} Header {} Content {} Footer {} Typing {} }",
-    parts: &[
-        PartRow { name: "bubble::Root", role: "div", desc: "Alignment and variant wrapper." },
-        PartRow { name: "Typing", role: "status", desc: "Live typing indicator label." },
-    ],
-    props: &[
-        PropRow {
-            name: "placement",
-            ty: "BubblePlacement",
-            default: "Start",
-            desc: "Inline start or end alignment.",
-        },
-        PropRow {
-            name: "variant",
-            ty: "BubbleVariant",
-            default: "Default",
-            desc: "Visual emphasis surface.",
-        },
-    ],
-    variants_info: &[
-        PropRow { name: "BubblePlacement", ty: "enum", default: "Start", desc: "Start | End" },
-        PropRow {
-            name: "BubbleVariant",
-            ty: "enum",
-            default: "Default",
-            desc: "Default | Filled | Outline",
-        },
-    ],
-    data_attrs: &[
-        DataAttrRow {
-            attr: "data-placement",
-            values: "start | end",
-            target: "bubble",
-            desc: "Horizontal alignment.",
-        },
-        DataAttrRow {
-            attr: "data-variant",
-            values: "default | filled | outline",
-            target: "bubble",
-            desc: "Surface emphasis.",
-        },
-    ],
-    keys: &[],
-    a11y_notes: "Typing slot exposes live status text for screen readers.",
-};
-
-pub const CAROUSEL_SPEC: ComponentDocSpec = ComponentDocSpec {
-    category: "Media & Workspace · adoreka-headless",
-    title: "Carousel",
-    description: "Looping slide carousel supporting Horizontal and Vertical orientations, previous/next controls, and clickable slide indicators.",
-    badge: Some("2 axes"),
-    styled_code: "use adoreka_kit::ui::carousel::{self, CarouselOrientation};\nrsx! { carousel::Root { loop_slides: true, orientation: CarouselOrientation::Horizontal, /* Viewport & Track */ } }",
-    headless_code: "// Controlled or uncontrolled active slide index.",
-    anatomy: "Root { Viewport { Track { Slide { index } } } Previous {} Indicators { Indicator { index } } Next {} }",
-    parts: &[
-        PartRow {
-            name: "carousel::Root",
-            role: "region",
-            desc: "Carousel coordinator with aria-label.",
-        },
-        PartRow {
-            name: "Previous / Next / Indicator",
-            role: "button",
-            desc: "Slide navigation controls.",
-        },
-    ],
-    props: &[
-        PropRow {
-            name: "loop_slides",
-            ty: "bool",
-            default: "false",
-            desc: "Wraps around at ends.",
-        },
-        PropRow {
-            name: "orientation",
-            ty: "CarouselOrientation",
-            default: "Horizontal",
-            desc: "Scroll/navigation axis.",
-        },
-    ],
-    variants_info: &[PropRow {
-        name: "CarouselOrientation",
-        ty: "enum",
-        default: "Horizontal",
-        desc: "Horizontal | Vertical",
-    }],
-    data_attrs: &[DataAttrRow {
-        attr: "data-orientation",
-        values: "horizontal | vertical",
-        target: "carousel",
-        desc: "Layout axis.",
-    }],
-    keys: &[KeyRow {
-        key: "Enter / Space",
-        scope: "Control",
-        behavior: "Activates slide controls and indicators.",
-    }],
-    a11y_notes: "Provides explicit labels on slide indicators and never auto-advances without user consent (WCAG 2.2.2).",
 };

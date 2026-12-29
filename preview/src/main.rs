@@ -21,6 +21,7 @@ const FAVICON: Asset = asset!("/assets/favicon.svg");
 const CHARTS_CSS: Asset = asset!("/assets/adoreka-charts.css");
 const GRID_CSS: Asset = asset!("/assets/adoreka-grid.css");
 const LANDING_CSS: Asset = asset!("/assets/landing.css");
+const UI_PREVIEW_CSS: Asset = asset!("/assets/adoreka-ui-preview.css");
 static FAVICON_HREF: OnceLock<String> = OnceLock::new();
 
 const FOOTER_COLUMNS: &[FooterColumn] = &[
@@ -103,6 +104,7 @@ fn App() -> Element {
         document::Stylesheet { href: CHARTS_CSS }
         document::Stylesheet { href: GRID_CSS }
         document::Stylesheet { href: LANDING_CSS }
+        document::Stylesheet { href: UI_PREVIEW_CSS }
         DocsShell {
             brand_name: "Adoreka Kit",
             logo: Some(rsx! { AdorekaLogo {} }),

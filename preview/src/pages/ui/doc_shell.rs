@@ -1,4 +1,4 @@
-//! Shared per-component documentation page shell with `[Styled | Headless]` live toggle.
+//! Shared per-component documentation page shell with styled-only DEMO and `[Styled | Headless]` CODE snippets.
 
 use adoreka_components::{AdorekaStyles, AdorekaTheme, UiDensity};
 use adoreka_kit::ui::ThemeMode;
@@ -7,6 +7,7 @@ use dx_docs_kit::prelude::*;
 
 use crate::charts_data::{DataAttrRow, KeyRow};
 use crate::docs_components::{DataAttrsTable, KeyTable};
+use crate::pages::ui::styled_css;
 
 /// Static API metadata powering a single dedicated UI component doc page.
 #[derive(Clone, Copy)]
@@ -69,10 +70,8 @@ impl PartialEq for UiComponentEntry {
 /// Standardized full-featured documentation page for every UI component.
 #[component]
 pub fn ComponentDocPage(entry: &'static UiComponentEntry) -> Element {
-    let mut styled = use_signal(|| true);
     let mut compact = use_signal(|| false);
 
-    let is_styled = *styled.read();
     let is_compact = *compact.read();
     let density = if is_compact { UiDensity::Compact } else { UiDensity::Comfortable };
     let spec = entry.spec;
@@ -87,31 +86,28 @@ pub fn ComponentDocPage(entry: &'static UiComponentEntry) -> Element {
             }
         }
         section { id: "playground", class: "dx-doc-section",
-            PreviewWindow {
-                title: "Interactive Playground & All Variants",
-                code: spec.styled_code,
-                headless_code: Some(spec.headless_code),
-                styled: Some(is_styled),
-                on_styled_change: Some(EventHandler::new(move |next| styled.set(next))),
-                toolbar: Some(rsx! {
-                    DemoControlGroup {
-                        label: Some("Density"),
-                        DemoControlButton { active: !is_compact, on_click: move |()| compact.set(false), label: "Comfortable" }
-                        DemoControlButton { active: is_compact, on_click: move |()| compact.set(true), label: "Compact" }
-                    }
-                }),
-                if is_styled {
+            // Key inside a dynamic iterator so switching UI routes remounts PreviewWindow
+            // and resets DEMO/CODE, Styled/Headless, and RSX/CSS state.
+            for active in [entry] {
+                PreviewWindow {
+                    key: "{active.id}",
+                    title: "Interactive Playground & All Variants",
+                    code: spec.styled_code,
+                    headless_code: Some(spec.headless_code),
+                    styled_css: Some(styled_css::for_entry(active)),
+                    toolbar: Some(rsx! {
+                        DemoControlGroup {
+                            label: Some("Density"),
+                            DemoControlButton { active: !is_compact, on_click: move |()| compact.set(false), label: "Comfortable" }
+                            DemoControlButton { active: is_compact, on_click: move |()| compact.set(true), label: "Compact" }
+                        }
+                    }),
                     AdorekaStyles {}
                     AdorekaTheme {
                         theme: ThemeMode::System,
                         density,
                         class: "ak-demo-stage",
-                        {(entry.render)(true)}
-                    }
-                } else {
-                    div {
-                        class: "ak-demo-stage",
-                        {(entry.render)(false)}
+                        {(active.render)(true)}
                     }
                 }
             }

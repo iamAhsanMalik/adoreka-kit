@@ -14,6 +14,7 @@ fn ComboboxDemo() -> Element {
     let mut picked = use_signal(|| "Dioxus 0.8".to_owned());
     rsx! {
         div { style: "display: flex; flex-direction: column; gap: 0.5rem; max-width: 18rem;",
+            span { style: "font-size: 0.78rem; font-weight: 500;", "Framework" }
             combobox::Root::<String> {
                 open: None,
                 default_open: true,
@@ -85,6 +86,9 @@ fn FileDropzoneDemo() -> Element {
             file_dropzone::DropzoneFile::new("schema.json")
                 .size_label("42 KB")
                 .status(file_dropzone::DropzoneFileStatus::Uploading),
+            file_dropzone::DropzoneFile::new("notes.json")
+                .size_label("18 KB")
+                .status(file_dropzone::DropzoneFileStatus::Queued),
             file_dropzone::DropzoneFile::new("bad.bin")
                 .size_label("8 MB")
                 .status(file_dropzone::DropzoneFileStatus::Error),
@@ -172,7 +176,9 @@ pub fn render_listbox(_s: bool) -> Element {
 pub fn render_select(_s: bool) -> Element {
     rsx! {
         div { style: "display: flex; flex-wrap: wrap; gap: 1.5rem; align-items: flex-start;",
-            select::Root::<String> { open: None, default_value: Some("us-east".to_owned()),
+            div { style: "display: flex; flex-direction: column; gap: 0.35rem;",
+                span { style: "font-size: 0.75rem; color: var(--kit-fg-secondary);", "Single Select (select::Root)" }
+                select::Root::<String> { open: None, default_value: Some("us-east".to_owned()),
                 select::Trigger { aria_label: "Region", select::Value { placeholder: "Region" } select::Icon { "▾" } }
                 select::Popup {
                     select::Group {
@@ -186,13 +192,17 @@ pub fn render_select(_s: bool) -> Element {
                     }
                 }
             }
-            select::Multi::<String> { default_value: vec!["rust".to_owned()],
+            }
+            div { style: "display: flex; flex-direction: column; gap: 0.35rem;",
+                span { style: "font-size: 0.75rem; color: var(--kit-fg-secondary);", "Multi Select (select::Multi)" }
+                select::Multi::<String> { default_value: vec!["rust".to_owned()],
                 select::Trigger { aria_label: "Tags", select::Value { placeholder: "Tags" } select::Icon { "▾" } }
                 select::Popup {
                     select::Item { index: 0, value: "rust".to_owned(), "Rust" select::ItemIndicator { "✓" } }
                     select::Item { index: 1, value: "wasm".to_owned(), "WASM" select::ItemIndicator { "✓" } }
                     select::Item { index: 2, value: "aria".to_owned(), "ARIA" select::ItemIndicator { "✓" } }
                 }
+            }
             }
         }
     }
@@ -246,7 +256,10 @@ pub fn render_tag_input(_s: bool) -> Element {
 fn TagInputDemo() -> Element {
     let mut tags = use_signal(|| vec!["dioxus".to_owned(), "headless".to_owned()]);
     rsx! {
-        div { style: "max-width: 24rem;",
+        div { style: "display: flex; flex-direction: column; gap: 0.35rem; max-width: 24rem; width: 100%;",
+            span { style: "font-size: 0.75rem; color: var(--kit-fg-secondary);",
+                "Keywords ({tags.read().len()}/5)"
+            }
             tag_input::TagInput {
                 tags: tags.read().clone(),
                 max_tags: Some(5),

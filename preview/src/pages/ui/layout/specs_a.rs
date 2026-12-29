@@ -10,8 +10,38 @@ pub const ACCORDION_SPEC: ComponentDocSpec = ComponentDocSpec {
     title: "Accordion",
     description: "Single- or multi-expand accordion with optional collapsible lock, orientation axis, and roving Arrow navigation.",
     badge: Some("S / M"),
-    styled_code: "use adoreka_kit::ui::accordion;\nrsx! { accordion::Root { allow_multiple_open: false, accordion::Item { index: 0, accordion::Header { accordion::Trigger { \"Title\" } } accordion::Content { \"Body\" } } } }",
-    headless_code: "// Omit AdorekaStyles for unstyled disclosure sections.",
+    styled_code: r#"use adoreka_kit::ui::accordion;
+use dioxus::prelude::*;
+
+#[component]
+pub fn FaqAccordion() -> Element {
+    rsx! {
+        accordion::Root { allow_multiple_open: false,
+            accordion::Item { index: 0,
+                accordion::Header { accordion::Trigger { "Is adoreka-kit headless?" } }
+                accordion::Content { "Yes — zero mandatory CSS, full WAI-ARIA behavior." }
+            }
+            accordion::Item { index: 1,
+                accordion::Header { accordion::Trigger { "Does it work on Blitz?" } }
+                accordion::Content { "Yes — pure Rust with documented native parity." }
+            }
+        }
+    }
+}"#,
+    headless_code: r#"use adoreka_kit::ui::accordion;
+use dioxus::prelude::*;
+
+#[component]
+pub fn HeadlessAccordion() -> Element {
+    rsx! {
+        accordion::Root { allow_multiple_open: false,
+            accordion::Item { index: 0,
+                accordion::Header { accordion::Trigger { "Section 1" } }
+                accordion::Content { "Body" }
+            }
+        }
+    }
+}"#,
     anatomy: "accordion::Root { Item { Header { Trigger {} } Content (Panel) {} } }",
     parts: &[
         PartRow {
@@ -59,8 +89,26 @@ pub const APP_SHELL_SPEC: ComponentDocSpec = ComponentDocSpec {
     title: "App Shell",
     description: "Full-application structural frame hosting sidebar, topbar, main, mobile bottom nav, RTL dir, and full_bleed modes.",
     badge: Some("Frame"),
-    styled_code: "use adoreka_kit::ui::app_shell::AppShell;\nrsx! { AppShell { sidebar, topbar, bottom_nav, /* main children */ } }",
-    headless_code: "// Pure landmark layout with zero CSS.",
+    styled_code: r#"use adoreka_kit::ui::app_shell::AppShell;
+use dioxus::prelude::*;
+
+#[component]
+pub fn WorkspaceShell() -> Element {
+    rsx! {
+        AppShell {
+            sidebar: rsx! { nav { "Sidebar" } },
+            topbar: rsx! { header { "Topbar" } },
+            main { "Main dashboard content" }
+        }
+    }
+}"#,
+    headless_code: r#"use adoreka_kit::ui::app_shell::AppShell;
+use dioxus::prelude::*;
+
+#[component]
+pub fn HeadlessAppShell() -> Element {
+    rsx! { AppShell { sidebar: rsx! { "Nav" }, topbar: rsx! { "Header" }, "Content" } }
+}"#,
     anatomy: "AppShell { sidebar?, topbar?, bottom_nav?, rtl, full_bleed, mobile_menu_open, children }",
     parts: &[PartRow {
         name: "AppShell",
@@ -101,8 +149,24 @@ pub const ASPECT_RATIO_SPEC: ComponentDocSpec = ComponentDocSpec {
     title: "Aspect Ratio",
     description: "Responsive container locking media proportions via CSS aspect-ratio (sanitizes non-finite/non-positive values to 1.0).",
     badge: Some("Ratio"),
-    styled_code: "use adoreka_kit::ui::aspect_ratio;\nrsx! { aspect_ratio::Root { ratio: 16.0 / 9.0, img { src: \"...\", alt: \"Preview\" } } }",
-    headless_code: "// Sets inline aspect-ratio CSS directly.",
+    styled_code: r#"use adoreka_kit::ui::aspect_ratio;
+use dioxus::prelude::*;
+
+#[component]
+pub fn MediaFrame() -> Element {
+    rsx! {
+        aspect_ratio::Root { ratio: 16.0 / 9.0,
+            div { class: "w-full h-full flex items-center justify-center rounded-lg border", "16:9 Media" }
+        }
+    }
+}"#,
+    headless_code: r#"use adoreka_kit::ui::aspect_ratio;
+use dioxus::prelude::*;
+
+#[component]
+pub fn HeadlessAspectRatio() -> Element {
+    rsx! { aspect_ratio::Root { ratio: 16.0 / 9.0, div { "16:9" } } }
+}"#,
     anatomy: "aspect_ratio::Root { ratio: f64, children }",
     parts: &[PartRow {
         name: "aspect_ratio::Root",
@@ -126,8 +190,30 @@ pub const COLLAPSIBLE_SPEC: ComponentDocSpec = ComponentDocSpec {
     title: "Collapsible",
     description: "Single expandable disclosure control supporting controlled/uncontrolled state and optional keep_mounted DOM retention.",
     badge: Some("ARIA"),
-    styled_code: "use adoreka_kit::ui::collapsible;\nrsx! { collapsible::Root { open: None, default_open: true, collapsible::Trigger { \"Toggle\" } collapsible::Content { \"Body\" } } }",
-    headless_code: "// Works with zero CSS.",
+    styled_code: r#"use adoreka_kit::ui::collapsible;
+use dioxus::prelude::*;
+
+#[component]
+pub fn DetailsCollapsible() -> Element {
+    rsx! {
+        collapsible::Root { open: None, default_open: true,
+            collapsible::Trigger { "Show details" }
+            collapsible::Content { "Pure-Rust Dioxus 0.8 disclosure panel." }
+        }
+    }
+}"#,
+    headless_code: r#"use adoreka_kit::ui::collapsible;
+use dioxus::prelude::*;
+
+#[component]
+pub fn HeadlessCollapsible() -> Element {
+    rsx! {
+        collapsible::Root { open: None, default_open: false,
+            collapsible::Trigger { "Toggle" }
+            collapsible::Content { "Body" }
+        }
+    }
+}"#,
     anatomy: "collapsible::Root { Trigger {} Content (Panel) {} }",
     parts: &[
         PartRow {
@@ -160,126 +246,4 @@ pub const COLLAPSIBLE_SPEC: ComponentDocSpec = ComponentDocSpec {
         behavior: "Toggles panel visibility.",
     }],
     a11y_notes: "Sets aria-expanded and aria-controls automatically.",
-};
-
-pub const DOCK_SPEC: ComponentDocSpec = ComponentDocSpec {
-    category: "Layout & Shell · adoreka-headless",
-    title: "Dock",
-    description: "IDE-style dockable workspace panes with tabs, zoom/close controls, and pure-Rust encode_layout/decode_layout helpers.",
-    badge: Some("H / V"),
-    styled_code: "use adoreka_kit::ui::dock;\nrsx! { dock::Root { dock::Split { dock::Pane { dock::Header { dock::TabList { dock::Tab { active: true, \"Tab\" } } } dock::Panel { \"Body\" } } } } }",
-    headless_code: "// Works unstyled or with AdorekaStyles.",
-    anatomy: "dock::Root { Split { Pane { Header { TabList { Tab {} } ZoomButton {} CloseButton {} } Panel {} } } }",
-    parts: &[
-        PartRow {
-            name: "dock::Root / Split / Pane / Header",
-            role: "div/section",
-            desc: "Layout tree containers.",
-        },
-        PartRow {
-            name: "dock::TabList / Tab / Panel / ZoomButton / CloseButton",
-            role: "tablist/tab/tabpanel/button",
-            desc: "Pane tabs and actions.",
-        },
-    ],
-    props: &[PropRow {
-        name: "Split::orientation",
-        ty: "DockOrientation",
-        default: "Horizontal",
-        desc: "Horizontal or Vertical split.",
-    }],
-    variants_info: &[PropRow {
-        name: "DockOrientation",
-        ty: "enum",
-        default: "Horizontal",
-        desc: "Horizontal | Vertical",
-    }],
-    data_attrs: &[DataAttrRow {
-        attr: "data-orientation / data-active",
-        values: "horizontal|vertical",
-        target: "dock-split/tab",
-        desc: "Axis and active tab.",
-    }],
-    keys: &[KeyRow {
-        key: "Enter / Space",
-        scope: "dock-tab / zoom / close",
-        behavior: "Selects tab or toggles pane state.",
-    }],
-    a11y_notes: "ZoomButton toggles aria-pressed and switches accessible label between Maximize/Restore pane.",
-};
-
-pub const GRID_LAYOUT_SPEC: ComponentDocSpec = ComponentDocSpec {
-    category: "Layout & Shell · adoreka-headless",
-    title: "Grid Layout",
-    description: "12-column (configurable) CSS-grid dashboard container with pure-Rust clamp/nudge/resize rectangle helpers and accessible handles.",
-    badge: Some("12-col"),
-    styled_code: "use adoreka_kit::ui::grid_layout::{self, GridItemRect};\nrsx! { grid_layout::Root { columns: 12, grid_layout::Item { rect: GridItemRect::new(0, 0, 6, 1), \"Widget\" } } }",
-    headless_code: "// Pure CSS Grid coordinates.",
-    anatomy: "grid_layout::Root { columns, Item { rect: GridItemRect, Handle {} ResizeHandle {} } }",
-    parts: &[
-        PartRow {
-            name: "grid_layout::Root / Item",
-            role: "div",
-            desc: "Grid container and placed widget cell.",
-        },
-        PartRow {
-            name: "grid_layout::Handle / ResizeHandle",
-            role: "button",
-            desc: "Keyboard/pointer move and resize buttons.",
-        },
-    ],
-    props: &[PropRow {
-        name: "columns / rect",
-        ty: "usize / GridItemRect",
-        default: "12 / required",
-        desc: "Column count and cell placement.",
-    }],
-    variants_info: &[],
-    data_attrs: &[DataAttrRow {
-        attr: "data-columns",
-        values: "integer",
-        target: "grid-layout",
-        desc: "Active grid columns.",
-    }],
-    keys: &[KeyRow {
-        key: "Focus / Enter",
-        scope: "grid-layout-handle / resize",
-        behavior: "Accessible move/resize affordances.",
-    }],
-    a11y_notes: "Move and resize handles are semantic <button> elements with descriptive aria-labels.",
-};
-
-pub const PAGE_HEADER_SPEC: ComponentDocSpec = ComponentDocSpec {
-    category: "Layout & Shell · adoreka-headless",
-    title: "Page Header",
-    description: "Semantic <header> landmark supporting Standard, Compact, and Hero variants, breadcrumbs, back button, badge, and action slots.",
-    badge: Some("3 vars"),
-    styled_code: "use adoreka_kit::ui::page_header::*;\nrsx! { PageHeader { variant: PageHeaderVariant::Standard, title: \"Overview\", badge: Some(\"v0.1\".into()), bordered: true } }",
-    headless_code: "// Semantic <header>/<nav>/<h1> with zero CSS.",
-    anatomy: "PageHeader { variant, breadcrumbs, on_back, icon, title, badge, description, center, actions, children }",
-    parts: &[PartRow {
-        name: "PageHeader",
-        role: "header/nav/h1",
-        desc: "Structured page heading region.",
-    }],
-    props: &[PropRow {
-        name: "variant",
-        ty: "PageHeaderVariant",
-        default: "Standard",
-        desc: "Standard, Compact, or Hero.",
-    }],
-    variants_info: &[PropRow {
-        name: "PageHeaderVariant",
-        ty: "enum",
-        default: "Standard",
-        desc: "Standard | Compact | Hero",
-    }],
-    data_attrs: &[DataAttrRow {
-        attr: "data-variant / data-bordered / data-sticky",
-        values: "standard|compact|hero",
-        target: "page-header",
-        desc: "Layout tokens.",
-    }],
-    keys: &[],
-    a11y_notes: "Marks current breadcrumb via aria-current=\"page\" and back button with aria-label.",
 };

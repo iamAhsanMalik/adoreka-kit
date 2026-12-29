@@ -10,8 +10,38 @@ pub const BREADCRUMB_SPEC: ComponentDocSpec = ComponentDocSpec {
     title: "Breadcrumb",
     description: "Semantic <nav aria-label=\"Breadcrumb\"> trail with Link, terminal Page (aria-current=\"page\"), decorative Separator, and Ellipsis.",
     badge: Some("ARIA"),
-    styled_code: "use adoreka_kit::ui::breadcrumb;\nrsx! { breadcrumb::Root { breadcrumb::List { breadcrumb::Item { breadcrumb::Link { href: \"/\", \"Home\" } } breadcrumb::Separator { \"/\" } breadcrumb::Item { breadcrumb::Page { \"Current\" } } } } }",
-    headless_code: "// Pure semantic nav/ol/li markup with zero CSS.",
+    styled_code: r##"use adoreka_kit::ui::breadcrumb;
+use dioxus::prelude::*;
+
+#[component]
+pub fn DocsBreadcrumb() -> Element {
+    rsx! {
+        breadcrumb::Root {
+            breadcrumb::List {
+                breadcrumb::Item { breadcrumb::Link { href: "#/docs", "Docs" } }
+                breadcrumb::Separator { "/" }
+                breadcrumb::Item { breadcrumb::Ellipsis {} }
+                breadcrumb::Separator { "/" }
+                breadcrumb::Item { breadcrumb::Page { "Breadcrumb" } }
+            }
+        }
+    }
+}"##,
+    headless_code: r#"use adoreka_kit::ui::breadcrumb;
+use dioxus::prelude::*;
+
+#[component]
+pub fn HeadlessBreadcrumb() -> Element {
+    rsx! {
+        breadcrumb::Root {
+            breadcrumb::List {
+                breadcrumb::Item { breadcrumb::Link { href: "/", "Home" } }
+                breadcrumb::Separator { "/" }
+                breadcrumb::Item { breadcrumb::Page { "Current" } }
+            }
+        }
+    }
+}"#,
     anatomy: "breadcrumb::Root { List { Item { Link {} | Page {} | Ellipsis {} } Separator {} } }",
     parts: &[
         PartRow {
@@ -47,8 +77,36 @@ pub const DROPDOWN_MENU_SPEC: ComponentDocSpec = ComponentDocSpec {
     title: "Dropdown Menu",
     description: "Button-triggered popup menu exposing role=\"menu\", aria-haspopup=\"menu\", roving Arrow focus, and outside/Escape dismiss.",
     badge: Some("Menu"),
-    styled_code: "use adoreka_kit::ui::dropdown_menu;\nrsx! { dropdown_menu::Root { open: None, dropdown_menu::Trigger { \"Actions\" } dropdown_menu::Popup { dropdown_menu::Item { index: 0, value: \"edit\", \"Edit\" } } } }",
-    headless_code: "// Omit AdorekaStyles for unstyled role=\"menu\".",
+    styled_code: r#"use adoreka_kit::ui::dropdown_menu;
+use dioxus::prelude::*;
+
+#[component]
+pub fn ActionsDropdown() -> Element {
+    let mut last = use_signal(|| "None".to_owned());
+    rsx! {
+        dropdown_menu::Root { open: None,
+            dropdown_menu::Trigger { "Actions ▾" }
+            dropdown_menu::Popup {
+                dropdown_menu::Item { index: 0, value: "edit", on_select: move |_| last.set("Edit".to_owned()), "Edit" }
+                dropdown_menu::Item { index: 1, value: "archive", disabled: true, "Archive (Disabled)" }
+            }
+        }
+    }
+}"#,
+    headless_code: r#"use adoreka_kit::ui::dropdown_menu;
+use dioxus::prelude::*;
+
+#[component]
+pub fn HeadlessDropdown() -> Element {
+    rsx! {
+        dropdown_menu::Root { open: None,
+            dropdown_menu::Trigger { "Actions" }
+            dropdown_menu::Popup {
+                dropdown_menu::Item { index: 0, value: "edit", "Edit" }
+            }
+        }
+    }
+}"#,
     anatomy: "dropdown_menu::Root { Trigger {} Popup { Item { index, value, disabled, on_select } } }",
     parts: &[
         PartRow {
@@ -88,8 +146,32 @@ pub const LANGUAGE_SWITCHER_SPEC: ComponentDocSpec = ComponentDocSpec {
     title: "Language Switcher",
     description: "Searchable BCP 47 locale selector displaying native endonyms, English names, and RTL script flags.",
     badge: Some("i18n/RTL"),
-    styled_code: "use adoreka_kit::ui::language_switcher::LanguageSwitcher;\nrsx! { LanguageSwitcher { value: \"en\".into(), on_change } }",
-    headless_code: "// Same API without AdorekaStyles.",
+    styled_code: r#"use adoreka_kit::ui::language_switcher::{LanguageOption, LanguageSwitcher};
+use dioxus::prelude::*;
+
+#[component]
+pub fn LocalePicker() -> Element {
+    let mut lang = use_signal(|| "en".to_owned());
+    let options = vec![
+        LanguageOption::new("en", "English"),
+        LanguageOption::new("ar", "العربية").rtl(true),
+    ];
+    rsx! {
+        LanguageSwitcher {
+            value: lang.read().clone(),
+            options,
+            on_change: move |next| lang.set(next),
+        }
+    }
+}"#,
+    headless_code: r#"use adoreka_kit::ui::language_switcher::LanguageSwitcher;
+use dioxus::prelude::*;
+
+#[component]
+pub fn HeadlessLanguageSwitcher() -> Element {
+    let mut lang = use_signal(|| "en".to_owned());
+    rsx! { LanguageSwitcher { value: lang.read().clone(), on_change: move |v| lang.set(v) } }
+}"#,
     anatomy: "LanguageSwitcher { value, options: Vec<LanguageOption>, search_placeholder, default_open, on_change }",
     parts: &[PartRow {
         name: "LanguageSwitcher",
@@ -115,116 +197,4 @@ pub const LANGUAGE_SWITCHER_SPEC: ComponentDocSpec = ComponentDocSpec {
         behavior: "Closes locale popover.",
     }],
     a11y_notes: "Uses aria-haspopup=\"listbox\" and aria-selected on active locale option.",
-};
-
-pub const MENUBAR_SPEC: ComponentDocSpec = ComponentDocSpec {
-    category: "Navigation & Menus · adoreka-headless",
-    title: "Menubar",
-    description: "Desktop-style horizontal menubar coordinating multiple dropdown menus with ArrowLeft/ArrowRight switching.",
-    badge: Some("App Bar"),
-    styled_code: "use adoreka_kit::ui::menubar;\nrsx! { menubar::Root { menubar::Menu { index: 0, menubar::Trigger { \"File\" } menubar::Popup { menubar::Item { \"Open\" } } } } }",
-    headless_code: "// Works with zero CSS.",
-    anatomy: "menubar::Root { Menu { index, Trigger {} Popup { Item {} } } }",
-    parts: &[
-        PartRow {
-            name: "menubar::Root / Menu",
-            role: "menubar",
-            desc: "Coordinates active open menu index.",
-        },
-        PartRow {
-            name: "menubar::Trigger / Popup / Item",
-            role: "menuitem/menu",
-            desc: "Menu buttons and lists.",
-        },
-    ],
-    props: &[PropRow {
-        name: "Menu::index",
-        ty: "usize",
-        default: "required",
-        desc: "Zero-based position inside menubar.",
-    }],
-    variants_info: &[],
-    data_attrs: &[DataAttrRow {
-        attr: "data-state / data-disabled",
-        values: "open|closed",
-        target: "menubar-menu",
-        desc: "Open menu state.",
-    }],
-    keys: &[KeyRow {
-        key: "ArrowLeft / ArrowRight / ArrowDown / Escape",
-        scope: "menubar",
-        behavior: "Switches or dismisses menus.",
-    }],
-    a11y_notes: "Maintains roving tabindex across menubar triggers and hover-switching when open.",
-};
-
-pub const MOBILE_BOTTOM_NAV_SPEC: ComponentDocSpec = ComponentDocSpec {
-    category: "Navigation & Menus · adoreka-headless",
-    title: "Mobile Bottom Nav",
-    description: "Compact bottom tab navigation landmark supporting icon+label items, text-only items, active page, and accent callout.",
-    badge: Some("Mobile"),
-    styled_code: "use adoreka_kit::ui::mobile_bottom_nav::*;\nrsx! { MobileBottomNav { items, on_select } }",
-    headless_code: "// Pure <nav> landmark with zero CSS.",
-    anatomy: "MobileBottomNav { items: Vec<MobileNavItem>, aria_label, on_select }",
-    parts: &[PartRow {
-        name: "MobileBottomNav",
-        role: "navigation",
-        desc: "Tab bar landmark with buttons.",
-    }],
-    props: &[PropRow {
-        name: "items",
-        ty: "Vec<MobileNavItem>",
-        default: "required",
-        desc: "Items with optional icon, active, and accent.",
-    }],
-    variants_info: &[],
-    data_attrs: &[DataAttrRow {
-        attr: "data-active / data-accent",
-        values: "present",
-        target: "mobile-bottom-nav-item",
-        desc: "Active and emphasized tabs.",
-    }],
-    keys: &[KeyRow {
-        key: "Enter / Space",
-        scope: "mobile-bottom-nav-item",
-        behavior: "Selects navigation tab.",
-    }],
-    a11y_notes: "Marks current tab via aria-current=\"page\" and hides decorative icons.",
-};
-
-pub const NAVBAR_SPEC: ComponentDocSpec = ComponentDocSpec {
-    category: "Navigation & Menus · adoreka-headless",
-    title: "Navbar",
-    description: "Top-level navigation landmark supporting expandable submenu panels alongside direct anchor links and action buttons.",
-    badge: Some("Landmark"),
-    styled_code: "use adoreka_kit::ui::navbar;\nrsx! { navbar::Root { navbar::Nav { index: 0, navbar::Trigger { \"Docs\" } navbar::Popup { navbar::Item { href: \"/docs\", \"Intro\" } } } } }",
-    headless_code: "// Works unstyled without AdorekaStyles.",
-    anatomy: "navbar::Root { Nav { index, Trigger {} Popup { Item { href? } } } Item {} }",
-    parts: &[
-        PartRow {
-            name: "navbar::Root / Nav / Trigger / Popup",
-            role: "navigation/button",
-            desc: "Expandable section group.",
-        },
-        PartRow {
-            name: "navbar::Item",
-            role: "link/button",
-            desc: "Renders <a> with href or <button> otherwise.",
-        },
-    ],
-    props: &[PropRow {
-        name: "Item::current",
-        ty: "bool",
-        default: "false",
-        desc: "Sets aria-current=\"page\".",
-    }],
-    variants_info: &[],
-    data_attrs: &[DataAttrRow {
-        attr: "data-state / data-disabled",
-        values: "open|closed",
-        target: "navbar-nav",
-        desc: "Submenu visibility state.",
-    }],
-    keys: &[KeyRow { key: "Escape", scope: "navbar", behavior: "Closes any open submenu panel." }],
-    a11y_notes: "Emits <nav aria-label=\"...\">, aria-expanded, aria-controls, and aria-current=\"page\".",
 };

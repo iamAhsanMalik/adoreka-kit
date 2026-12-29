@@ -10,8 +10,45 @@ pub const ALERT_DIALOG_SPEC: ComponentDocSpec = ComponentDocSpec {
     title: "Alert Dialog",
     description: "Blocking WAI-ARIA alertdialog requiring explicit user confirmation or cancellation with focus trap and scroll lock.",
     badge: Some("Modal"),
-    styled_code: "use adoreka_kit::ui::alert_dialog;\nrsx! { alert_dialog::Root { open: None, alert_dialog::Trigger { \"Delete\" } alert_dialog::Backdrop {} alert_dialog::Popup { alert_dialog::Title { \"Confirm?\" } alert_dialog::Description { \"Irreversible.\" } alert_dialog::Actions { alert_dialog::Close { \"Cancel\" } alert_dialog::Action { \"Delete\" } } } } }",
-    headless_code: "// Omit AdorekaStyles for unstyled role=\"alertdialog\".",
+    styled_code: r#"use adoreka_kit::ui::alert_dialog;
+use dioxus::prelude::*;
+
+#[component]
+pub fn RevokeKeyAlertDialog() -> Element {
+    rsx! {
+        alert_dialog::Root { open: None,
+            alert_dialog::Trigger { "Revoke API Key" }
+            alert_dialog::Backdrop {}
+            alert_dialog::Popup {
+                alert_dialog::Title { "Revoke production key?" }
+                alert_dialog::Description { "Connected services will stop authenticating immediately." }
+                alert_dialog::Actions {
+                    alert_dialog::Close { "Cancel" }
+                    alert_dialog::Action { "Revoke Key" }
+                }
+            }
+        }
+    }
+}"#,
+    headless_code: r#"use adoreka_kit::ui::alert_dialog;
+use dioxus::prelude::*;
+
+#[component]
+pub fn HeadlessAlertDialog() -> Element {
+    rsx! {
+        alert_dialog::Root { open: None,
+            alert_dialog::Trigger { "Revoke API Key" }
+            alert_dialog::Backdrop {}
+            alert_dialog::Popup {
+                alert_dialog::Title { "Revoke production key?" }
+                alert_dialog::Actions {
+                    alert_dialog::Close { "Cancel" }
+                    alert_dialog::Action { "Revoke Key" }
+                }
+            }
+        }
+    }
+}"#,
     anatomy: "alert_dialog::Root { Trigger {} Backdrop {} Popup { Title {} Description {} Actions { Close {} Action {} } } }",
     parts: &[
         PartRow {
@@ -56,8 +93,43 @@ pub const COMMAND_PALETTE_SPEC: ComponentDocSpec = ComponentDocSpec {
     title: "Command Palette",
     description: "Modal ⌘K command launcher with live substring filtering, grouped commands, subtitles, and keyboard shortcut badges.",
     badge: Some("⌘K"),
-    styled_code: "use adoreka_kit::ui::command_palette::*;\nrsx! { CommandPaletteFrame { open, items, on_close, on_select } }",
-    headless_code: "// Works unstyled without AdorekaStyles.",
+    styled_code: r#"use adoreka_kit::ui::command_palette::{CommandItem, CommandPaletteFrame};
+use dioxus::prelude::*;
+
+#[component]
+pub fn WorkspaceCommandPalette() -> Element {
+    let mut open = use_signal(|| false);
+    let items = vec![
+        CommandItem::new("new", "New Dashboard", "Workspace").shortcut("⌘N"),
+        CommandItem::new("theme", "Toggle Theme", "Preferences").shortcut("⌘T"),
+        CommandItem::new("export", "Export CSV", "Data").subtitle("Download view"),
+    ];
+    rsx! {
+        button { onclick: move |_| open.set(true), "Open Command Palette (⌘K)" }
+        CommandPaletteFrame {
+            open: *open.read(),
+            items,
+            on_close: move |()| open.set(false),
+            on_select: move |_id: String| open.set(false),
+        }
+    }
+}"#,
+    headless_code: r#"use adoreka_kit::ui::command_palette::{CommandItem, CommandPaletteFrame};
+use dioxus::prelude::*;
+
+#[component]
+pub fn HeadlessCommandPalette() -> Element {
+    let mut open = use_signal(|| false);
+    let items = vec![CommandItem::new("new", "New Dashboard", "Workspace")];
+    rsx! {
+        CommandPaletteFrame {
+            open: *open.read(),
+            items,
+            on_close: move |()| open.set(false),
+            on_select: move |_| open.set(false),
+        }
+    }
+}"#,
     anatomy: "CommandPaletteFrame { open, items: Vec<CommandItem>, placeholder, empty_text, on_close, on_select }",
     parts: &[PartRow {
         name: "CommandPaletteFrame",
@@ -98,8 +170,42 @@ pub const CONFIRM_DIALOG_SPEC: ComponentDocSpec = ComponentDocSpec {
     title: "Confirm Dialog",
     description: "Single-call confirmation alertdialog supporting Neutral, Warning, and Danger semantic tones plus async loading state.",
     badge: Some("3 tones"),
-    styled_code: "use adoreka_kit::ui::confirm_dialog::*;\nrsx! { ConfirmDialog { open, tone: ConfirmTone::Danger, title: \"Delete item?\", on_confirm, on_cancel } }",
-    headless_code: "// Same API without AdorekaStyles.",
+    styled_code: r#"use adoreka_kit::ui::confirm_dialog::{ConfirmDialog, ConfirmTone};
+use dioxus::prelude::*;
+
+#[component]
+pub fn DeleteConfirmDialog() -> Element {
+    let mut open = use_signal(|| false);
+    rsx! {
+        button { onclick: move |_| open.set(true), "Open Danger" }
+        ConfirmDialog {
+            open: *open.read(),
+            tone: ConfirmTone::Danger,
+            title: "Danger confirmation".to_owned(),
+            description: "This action cannot be undone.".to_owned(),
+            confirm_label: "Confirm".to_owned(),
+            cancel_label: "Cancel".to_owned(),
+            on_confirm: move |()| open.set(false),
+            on_cancel: move |()| open.set(false),
+        }
+    }
+}"#,
+    headless_code: r#"use adoreka_kit::ui::confirm_dialog::{ConfirmDialog, ConfirmTone};
+use dioxus::prelude::*;
+
+#[component]
+pub fn HeadlessConfirmDialog() -> Element {
+    let mut open = use_signal(|| false);
+    rsx! {
+        ConfirmDialog {
+            open: *open.read(),
+            tone: ConfirmTone::Neutral,
+            title: "Confirm action".to_owned(),
+            on_confirm: move |()| open.set(false),
+            on_cancel: move |()| open.set(false),
+        }
+    }
+}"#,
     anatomy: "ConfirmDialog { open, title, description, tone, loading, confirm_label, cancel_label, on_confirm, on_cancel }",
     parts: &[PartRow {
         name: "ConfirmDialog",
@@ -138,133 +244,4 @@ pub const CONFIRM_DIALOG_SPEC: ComponentDocSpec = ComponentDocSpec {
         behavior: "Cancels when not loading.",
     }],
     a11y_notes: "Prevents Escape dismissal during loading and announces busy state via aria-busy.",
-};
-
-pub const CONTEXT_MENU_SPEC: ComponentDocSpec = ComponentDocSpec {
-    category: "Overlays & Dialogs · adoreka-headless",
-    title: "Context Menu",
-    description: "Right-click popup menu clamped to viewport coordinates with Escape dismissal and roving Arrow-key item focus.",
-    badge: Some("Menu"),
-    styled_code: "use adoreka_kit::ui::context_menu;\nrsx! { context_menu::Root { open: None, context_menu::Trigger { \"Right-click\" } context_menu::Popup { context_menu::Item { index: 0, \"Copy\" } } } }",
-    headless_code: "// Works with zero CSS.",
-    anatomy: "context_menu::Root { Trigger {} Popup { Item { index, disabled, on_select } } }",
-    parts: &[
-        PartRow {
-            name: "context_menu::Root / Trigger",
-            role: "div",
-            desc: "Captures contextmenu coordinates.",
-        },
-        PartRow {
-            name: "context_menu::Popup / Item",
-            role: "menu/menuitem",
-            desc: "Clamped floating menu.",
-        },
-    ],
-    props: &[PropRow {
-        name: "Item::index",
-        ty: "usize",
-        default: "required",
-        desc: "Roving focus index.",
-    }],
-    variants_info: &[],
-    data_attrs: &[DataAttrRow {
-        attr: "data-state / data-disabled",
-        values: "open|closed",
-        target: "context-menu",
-        desc: "Open and disabled states.",
-    }],
-    keys: &[KeyRow {
-        key: "ArrowDown / ArrowUp / Home / End / Escape",
-        scope: "context-menu-popup",
-        behavior: "Navigates or closes menu.",
-    }],
-    a11y_notes: "Clamps popup to viewport bounds using pure-Rust geometry helpers.",
-};
-
-pub const DIALOG_SPEC: ComponentDocSpec = ComponentDocSpec {
-    category: "Overlays & Dialogs · adoreka-headless",
-    title: "Dialog",
-    description: "Modal or non-modal dialog supporting focus trapping, scroll lock, backdrop, Escape stack, and outside click dismissal.",
-    badge: Some("Focus Trap"),
-    styled_code: "use adoreka_kit::ui::dialog;\nrsx! { dialog::Root { open: None, is_modal: true, dialog::Trigger { \"Open\" } dialog::Backdrop {} dialog::Popup { dialog::Title { \"Title\" } dialog::Description { \"Body\" } dialog::Close { \"Close\" } } } }",
-    headless_code: "// Omit AdorekaStyles for unstyled role=\"dialog\".",
-    anatomy: "dialog::Root { Trigger {} Backdrop {} Popup { Title {} Description {} Close {} } }",
-    parts: &[
-        PartRow {
-            name: "dialog::Root / Trigger / Backdrop",
-            role: "button",
-            desc: "Open state and trigger.",
-        },
-        PartRow { name: "dialog::Popup (Content)", role: "dialog", desc: "Focus-trapped surface." },
-        PartRow {
-            name: "dialog::Title / Description / Close",
-            role: "h2/p/button",
-            desc: "Accessible header and close control.",
-        },
-    ],
-    props: &[PropRow {
-        name: "is_modal",
-        ty: "bool",
-        default: "true",
-        desc: "Sets aria-modal=\"true|false\".",
-    }],
-    variants_info: &[],
-    data_attrs: &[DataAttrRow {
-        attr: "data-state / data-open",
-        values: "open|closed",
-        target: "dialog-popup",
-        desc: "Visibility state.",
-    }],
-    keys: &[KeyRow {
-        key: "Escape / Tab",
-        scope: "dialog-popup",
-        behavior: "Dismisses or cycles focus inside modal.",
-    }],
-    a11y_notes: "Wires aria-labelledby, aria-describedby, aria-modal, and focus trapping automatically.",
-};
-
-pub const DRAWER_SPEC: ComponentDocSpec = ComponentDocSpec {
-    category: "Overlays & Dialogs · adoreka-headless",
-    title: "Drawer",
-    description: "Slide-over modal sheet anchored to Left, Right, Top, or Bottom viewport edges with optional Handle bar.",
-    badge: Some("4 sides"),
-    styled_code: "use adoreka_kit::ui::drawer::{self, DrawerSide};\nrsx! { drawer::Root { open: None, side: DrawerSide::Right, drawer::Trigger { \"Open\" } drawer::Backdrop {} drawer::Popup { drawer::Handle {} drawer::Title { \"Sheet\" } drawer::Close { \"Close\" } } } }",
-    headless_code: "// Unstyled dialog anchored by data-side.",
-    anatomy: "drawer::Root { Trigger {} Backdrop {} Popup { Handle {} Title {} Description {} Close {} } }",
-    parts: &[
-        PartRow {
-            name: "drawer::Root / Trigger / Backdrop",
-            role: "button",
-            desc: "State and edge config.",
-        },
-        PartRow {
-            name: "drawer::Popup / Handle / Title / Description / Close",
-            role: "dialog/h2/p/button",
-            desc: "Sheet surface and controls.",
-        },
-    ],
-    props: &[PropRow {
-        name: "side",
-        ty: "DrawerSide",
-        default: "Right",
-        desc: "Viewport anchor edge.",
-    }],
-    variants_info: &[PropRow {
-        name: "DrawerSide",
-        ty: "enum",
-        default: "Right",
-        desc: "Left | Right | Top | Bottom",
-    }],
-    data_attrs: &[DataAttrRow {
-        attr: "data-side",
-        values: "left | right | top | bottom",
-        target: "drawer-popup",
-        desc: "Slide-in anchor side.",
-    }],
-    keys: &[KeyRow {
-        key: "Escape / Tab",
-        scope: "drawer-popup",
-        behavior: "Dismisses sheet or cycles trapped focus.",
-    }],
-    a11y_notes: "Uses role=\"dialog\", aria-modal=\"true\", focus trap, and scroll lock.",
 };

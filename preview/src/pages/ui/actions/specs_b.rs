@@ -10,8 +10,29 @@ pub const PASSWORD_INPUT_SPEC: ComponentDocSpec = ComponentDocSpec {
     title: "Password Input",
     description: "Secret text field with accessible visibility toggle and live 0–4 strength meter.",
     badge: Some("Meter"),
-    styled_code: "use adoreka_kit::ui::password_input::PasswordInput;\nrsx! { PasswordInput { show_strength: true } }",
-    headless_code: "// Omit AdorekaStyles for unstyled markup.",
+    styled_code: r#"use adoreka_kit::ui::password_input::PasswordInput;
+use dioxus::prelude::*;
+
+#[component]
+pub fn AccountPasswordField() -> Element {
+    rsx! {
+        div { class: "flex flex-col gap-1.5 max-w-sm",
+            label { r#for: "account-pass", "Account Password" }
+            PasswordInput {
+                id: "account-pass",
+                show_strength: true,
+                placeholder: "Type to evaluate strength…",
+            }
+        }
+    }
+}"#,
+    headless_code: r#"use adoreka_kit::ui::password_input::PasswordInput;
+use dioxus::prelude::*;
+
+#[component]
+pub fn HeadlessPasswordInput() -> Element {
+    rsx! { PasswordInput { id: "pass", show_strength: true, placeholder: "Enter password" } }
+}"#,
     anatomy: "PasswordInput { id, show_strength, placeholder, on_input }",
     parts: &[PartRow {
         name: "PasswordInput",
@@ -44,8 +65,36 @@ pub const RADIO_GROUP_SPEC: ComponentDocSpec = ComponentDocSpec {
     title: "Radio Group",
     description: "WAI-ARIA radiogroup supporting horizontal and vertical layouts with roving Arrow-key navigation.",
     badge: Some("H / V"),
-    styled_code: "use adoreka_kit::ui::radio_group;\nrsx! { radio_group::Root { horizontal: true, radio_group::Item { index: 0, value: \"a\", \"Alpha\" } } }",
-    headless_code: "// Works with zero CSS.",
+    styled_code: r#"use adoreka_kit::ui::radio_group;
+use dioxus::prelude::*;
+
+#[component]
+pub fn CadenceRadioGroup() -> Element {
+    let mut cadence = use_signal(|| "daily".to_owned());
+    rsx! {
+        radio_group::Root {
+            default_value: "daily".to_owned(),
+            horizontal: false,
+            aria_label: "Billing cadence",
+            on_value_change: move |v| cadence.set(v),
+            radio_group::Item { index: 0, value: "daily", "Daily" }
+            radio_group::Item { index: 1, value: "weekly", "Weekly" }
+            radio_group::Item { index: 2, value: "monthly", disabled: true, "Monthly (Disabled)" }
+        }
+    }
+}"#,
+    headless_code: r#"use adoreka_kit::ui::radio_group;
+use dioxus::prelude::*;
+
+#[component]
+pub fn HeadlessRadioGroup() -> Element {
+    rsx! {
+        radio_group::Root { default_value: "a".to_owned(), horizontal: true, aria_label: "Options",
+            radio_group::Item { index: 0, value: "a", "Alpha" }
+            radio_group::Item { index: 1, value: "b", "Beta" }
+        }
+    }
+}"#,
     anatomy: "radio_group::Root { horizontal, radio_group::Item { index, value } }",
     parts: &[
         PartRow {
@@ -98,8 +147,33 @@ pub const RATING_SPEC: ComponentDocSpec = ComponentDocSpec {
     title: "Rating",
     description: "Interactive or disabled star rating group with optional half-step keyboard stepping.",
     badge: Some("Stars"),
-    styled_code: "use adoreka_kit::ui::rating;\nrsx! { rating::Root { default_value: 3.0, max: 5, /* rating::Item */ } }",
-    headless_code: "// Zero CSS required.",
+    styled_code: r#"use adoreka_kit::ui::rating;
+use dioxus::prelude::*;
+
+#[component]
+pub fn StarRating() -> Element {
+    let mut score = use_signal(|| 3.0_f64);
+    rsx! {
+        rating::Root {
+            default_value: 3.0,
+            max: 5,
+            aria_label: "Product rating",
+            on_value_change: move |v| score.set(v),
+            for i in 1..=5 { rating::Item { key: "{i}", value: i, "★" } }
+        }
+    }
+}"#,
+    headless_code: r#"use adoreka_kit::ui::rating;
+use dioxus::prelude::*;
+
+#[component]
+pub fn HeadlessRating() -> Element {
+    rsx! {
+        rating::Root { default_value: 3.0, max: 5, aria_label: "Rating",
+            for i in 1..=5 { rating::Item { key: "{i}", value: i, "{i}" } }
+        }
+    }
+}"#,
     anatomy: "rating::Root { default_value, max, allow_half, disabled, rating::Item { value } }",
     parts: &[
         PartRow { name: "rating::Root", role: "radiogroup", desc: "Tracks current score." },
@@ -131,8 +205,40 @@ pub const SLIDER_SPEC: ComponentDocSpec = ComponentDocSpec {
     title: "Slider",
     description: "Single-value and dual-thumb range slider with track, range fill, indicator, and accessible thumbs.",
     badge: Some("Single/Range"),
-    styled_code: "use adoreka_kit::ui::slider;\nrsx! { slider::Root { default_value: 45.0, slider::Track { slider::Indicator {} slider::Thumb { aria_label: \"Volume\" } } } }",
-    headless_code: "// Dual-thumb: use slider::Range { default_value: (20.0, 75.0), slider::Track { slider::Indicator {} slider::Thumb { index: 0 } slider::Thumb { index: 1 } } }.",
+    styled_code: r#"use adoreka_kit::ui::slider;
+use dioxus::prelude::*;
+
+#[component]
+pub fn VolumeAndRangeSlider() -> Element {
+    let mut volume = use_signal(|| 45.0_f64);
+    rsx! {
+        slider::Root {
+            default_value: 45.0,
+            min: 0.0,
+            max: 100.0,
+            on_value_change: move |v| volume.set(v),
+            slider::Track {
+                slider::Indicator {}
+                slider::Thumb { aria_label: "Volume" }
+            }
+        }
+    }
+}"#,
+    headless_code: r#"use adoreka_kit::ui::slider;
+use dioxus::prelude::*;
+
+#[component]
+pub fn HeadlessRangeSlider() -> Element {
+    rsx! {
+        slider::Range { default_value: (20.0, 75.0), min: 0.0, max: 100.0,
+            slider::Track {
+                slider::Indicator {}
+                slider::Thumb { index: 0, aria_label: "Minimum" }
+                slider::Thumb { index: 1, aria_label: "Maximum" }
+            }
+        }
+    }
+}"#,
     anatomy: "slider::Root { Track { Indicator {} Thumb {} } }  // or slider::Range { Track { Indicator {} Thumb { index: 0 } Thumb { index: 1 } } }",
     parts: &[
         PartRow {
@@ -178,148 +284,4 @@ pub const SLIDER_SPEC: ComponentDocSpec = ComponentDocSpec {
         behavior: "Steps value within bounds.",
     }],
     a11y_notes: "Exposes aria-valuemin, aria-valuemax, and aria-valuenow.",
-};
-
-pub const SPLIT_BUTTON_SPEC: ComponentDocSpec = ComponentDocSpec {
-    category: "Actions & Forms · adoreka-headless",
-    title: "Split Button",
-    description: "Primary action button joined with a secondary popup menu trigger for related actions.",
-    badge: Some("Menu"),
-    styled_code: "use adoreka_kit::ui::split_button::*;\nrsx! { SplitButton { label: \"Deploy\", items, on_click, on_select } }",
-    headless_code: "// Same API without AdorekaStyles.",
-    anatomy: "SplitButton { label, items, align, on_click, on_select }",
-    parts: &[PartRow {
-        name: "SplitButton",
-        role: "group",
-        desc: "Primary button, menu trigger, and popup menu.",
-    }],
-    props: &[
-        PropRow { name: "label", ty: "String", default: "required", desc: "Primary action label." },
-        PropRow {
-            name: "items",
-            ty: "Vec<SplitButtonItem>",
-            default: "[]",
-            desc: "Secondary menu items.",
-        },
-    ],
-    variants_info: &[],
-    data_attrs: &[DataAttrRow {
-        attr: "data-slot",
-        values: "split-button | split-button-primary | split-button-trigger | split-button-menu | split-button-item",
-        target: "div/button",
-        desc: "Split button slots.",
-    }],
-    keys: &[KeyRow {
-        key: "Escape",
-        scope: "split-button-menu",
-        behavior: "Dismisses secondary action menu.",
-    }],
-    a11y_notes: "Trigger maintains min-width/min-height >= 2rem (WCAG 2.5.8).",
-};
-
-pub const SWITCH_SPEC: ComponentDocSpec = ComponentDocSpec {
-    category: "Actions & Forms · adoreka-headless",
-    title: "Switch",
-    description: "Binary on/off toggle switch with animated thumb and WAI-ARIA switch role.",
-    badge: Some("ARIA"),
-    styled_code: "use adoreka_kit::ui::switch;\nrsx! { switch::Root { default_checked: true, aria_label: \"Alerts\", switch::Thumb {} } }",
-    headless_code: "// Pure role=\"switch\" button with zero CSS.",
-    anatomy: "switch::Root { switch::Thumb {} }",
-    parts: &[
-        PartRow { name: "switch::Root", role: "switch", desc: "Interactive switch track." },
-        PartRow { name: "switch::Thumb", role: "span", desc: "Sliding visual indicator." },
-    ],
-    props: &[
-        PropRow {
-            name: "default_checked",
-            ty: "bool",
-            default: "false",
-            desc: "Initial checked state.",
-        },
-        PropRow { name: "disabled", ty: "bool", default: "false", desc: "Disables toggling." },
-    ],
-    variants_info: &[],
-    data_attrs: &[DataAttrRow {
-        attr: "data-state",
-        values: "checked | unchecked",
-        target: "button",
-        desc: "Active switch state.",
-    }],
-    keys: &[KeyRow { key: "Space / Enter", scope: "switch", behavior: "Toggles on/off state." }],
-    a11y_notes: "Emits role=\"switch\" and aria-checked.",
-};
-
-pub const TOGGLE_SPEC: ComponentDocSpec = ComponentDocSpec {
-    category: "Actions & Forms · adoreka-headless",
-    title: "Toggle",
-    description: "Standalone two-state pressed button for formatting or filter toggles.",
-    badge: Some("Pressed"),
-    styled_code: "use adoreka_kit::ui::toggle;\nrsx! { toggle::Root { default_pressed: true, \"Italic\" } }",
-    headless_code: "// Native button with aria-pressed.",
-    anatomy: "toggle::Root { children }",
-    parts: &[PartRow {
-        name: "toggle::Root",
-        role: "button",
-        desc: "Tracks pressed boolean state.",
-    }],
-    props: &[PropRow {
-        name: "default_pressed",
-        ty: "bool",
-        default: "false",
-        desc: "Initial pressed state.",
-    }],
-    variants_info: &[],
-    data_attrs: &[DataAttrRow {
-        attr: "data-state",
-        values: "on | off",
-        target: "button",
-        desc: "Pressed state.",
-    }],
-    keys: &[KeyRow { key: "Space / Enter", scope: "toggle", behavior: "Toggles pressed state." }],
-    a11y_notes: "Synchronizes aria-pressed=\"true|false\".",
-};
-
-pub const TOGGLE_GROUP_SPEC: ComponentDocSpec = ComponentDocSpec {
-    category: "Actions & Forms · adoreka-headless",
-    title: "Toggle Group",
-    description: "Single- or multi-select toggle group with roving keyboard focus.",
-    badge: Some("S / M"),
-    styled_code: "use std::collections::HashSet;\nuse adoreka_kit::ui::toggle_group;\nrsx! { toggle_group::Root { allow_multiple_pressed: true, default_pressed: HashSet::from([0]), toggle_group::Item { index: 0, \"B\" } } }",
-    headless_code: "// Zero CSS required.",
-    anatomy: "toggle_group::Root { default_pressed, allow_multiple_pressed, toggle_group::Item { index } }",
-    parts: &[
-        PartRow { name: "toggle_group::Root", role: "group", desc: "Tracks pressed index set." },
-        PartRow {
-            name: "toggle_group::Item",
-            role: "button",
-            desc: "Toggle item with aria-pressed.",
-        },
-    ],
-    props: &[
-        PropRow {
-            name: "default_pressed",
-            ty: "HashSet<usize>",
-            default: "empty",
-            desc: "Initial pressed item indices.",
-        },
-        PropRow {
-            name: "allow_multiple_pressed",
-            ty: "bool",
-            default: "false",
-            desc: "Enables multi-selection.",
-        },
-    ],
-    variants_info: &[],
-    data_attrs: &[DataAttrRow {
-        attr: "data-slot",
-        values: "toggle-group | toggle-group-item",
-        target: "div/button",
-        desc: "Toggle group slots.",
-    }],
-    keys: &[KeyRow {
-        key: "Arrow keys",
-        scope: "toggle-group-item",
-        behavior: "Roving focus across items.",
-    }],
-    a11y_notes: "Maintains keyboard group navigation and aria-pressed.",
 };

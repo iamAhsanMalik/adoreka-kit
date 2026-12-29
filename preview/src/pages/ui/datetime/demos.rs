@@ -96,7 +96,7 @@ fn ColorPickerDemo() -> Element {
                                 r#type: "button",
                                 aria_label: "Pick {name} preset",
                                 title: "{name}",
-                                style: "width: 2rem; height: 2rem; border-radius: 6px; border: 1px solid var(--kit-border); background-color: {preset.to_hex()}; cursor: pointer;",
+                                style: format!("width: 2rem; height: 2rem; border-radius: 6px; background-color: {}; cursor: pointer; {}", preset.to_hex(), if hex == preset.to_hex() { "border: 2px solid var(--kit-fg, currentColor); box-shadow: 0 0 0 2px var(--kit-accent, currentColor);" } else { "border: 1px solid var(--kit-border);" }),
                                 onclick: move |_| color.set(preset),
                             }
                         }
@@ -111,14 +111,26 @@ pub fn render_date_picker(_s: bool) -> Element {
     let seed = CalendarDate::new(2026, 6, 15);
     rsx! {
         div { style: "display: flex; flex-wrap: wrap; gap: 1.5rem; align-items: flex-start;",
-            date_picker::Root { open: None, default_value: seed,
+            div { style: "display: flex; flex-direction: column; gap: 0.35rem;",
+                span { style: "font-size: 0.75rem; color: var(--kit-fg-secondary);", "Single Date" }
+                date_picker::Root { open: None, default_value: seed,
                 date_picker::Input {
                     date_picker::YearSegment {}
                     date_picker::Separator {}
                     date_picker::MonthSegment {}
                     date_picker::Separator {}
                     date_picker::DaySegment {}
-                    date_picker::Trigger { "📅" }
+                    date_picker::Trigger { aria_label: "Open calendar",
+                        svg {
+                            width: "14", height: "14", view_box: "0 0 24 24", fill: "none",
+                            stroke: "currentColor", stroke_width: "2", stroke_linecap: "round", stroke_linejoin: "round",
+                            "aria-hidden": "true",
+                            rect { x: "3", y: "4", width: "18", height: "18", rx: "2" }
+                            line { x1: "16", y1: "2", x2: "16", y2: "6" }
+                            line { x1: "8", y1: "2", x2: "8", y2: "6" }
+                            line { x1: "3", y1: "10", x2: "21", y2: "10" }
+                        }
+                    }
                 }
                 date_picker::Popover {
                     calendar::Root { default_value: seed, default_view: seed,
@@ -133,7 +145,10 @@ pub fn render_date_picker(_s: bool) -> Element {
                     }
                 }
             }
-            date_picker::Range { default_value: DateRange::new(seed, seed.add_days(5)),
+            }
+            div { style: "display: flex; flex-direction: column; gap: 0.35rem;",
+                span { style: "font-size: 0.75rem; color: var(--kit-fg-secondary);", "Date Range" }
+                date_picker::Range { default_value: DateRange::new(seed, seed.add_days(5)),
                 date_picker::Input { aria_label: "Date range start",
                     date_picker::YearSegment {}
                     date_picker::Separator {}
@@ -154,6 +169,7 @@ pub fn render_date_picker(_s: bool) -> Element {
                         calendar::Grid {}
                     }
                 }
+            }
             }
         }
     }
