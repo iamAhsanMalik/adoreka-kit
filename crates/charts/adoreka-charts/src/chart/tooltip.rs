@@ -44,6 +44,7 @@ fn TooltipAnalyticsBody(
                     if let Some(pct) = meta.prev_pct {
                         span {
                             "data-tooltip-delta": if pct >= 0.0 { "up" } else { "down" },
+                            "data-direction": if pct >= 0.0 { "up" } else { "down" },
                             if pct >= 0.0 { "↑{pct:.1}%" } else { "↓{pct.abs():.1}%" }
                         }
                     }
@@ -102,11 +103,6 @@ pub fn Tooltip(
     if mode == TooltipMode::Off {
         return rsx! {};
     }
-    if let Some(custom) = children {
-        return rsx! {
-            div { class: "{class}", "data-chart-tooltip": "", "data-mode": mode.as_str(), ..attributes, {custom} }
-        };
-    }
     let hover_bucket = ctx.effective_hover_bucket();
     let scene_rc = Rc::clone(&ctx.scene.read());
     let hide_label = *ctx.hide_tooltip_label.read();
@@ -119,6 +115,7 @@ pub fn Tooltip(
             &class,
             &empty_label,
             hide_label,
+            children,
             attributes,
         );
     }
@@ -142,13 +139,16 @@ pub fn Tooltip(
         div {
             role: if is_active { Some("tooltip") } else { None },
             "aria-hidden": if is_active { None } else { Some("true") },
+            hidden: !is_active,
             class: "{class}", style: "{style_pos}", "data-chart-tooltip": "",
             "data-mode": mode.as_str(),
             "data-indicator": if is_active { Some(indicator.as_str()) } else { None },
             "data-selected": is_active.then_some(if is_selected { "true" } else { "false" }),
             "data-active": if is_active { "true" } else { "false" },
             ..attributes,
-            if let Some((h, _)) = active_bucket {
+            if let Some(custom) = children {
+                {custom}
+            } else if let Some((h, _)) = active_bucket {
                 TooltipAnalyticsBody {
                     scene: SceneProp(scene_rc), bucket_idx: h.bucket_idx, hide_label,
                     show_total, total_label, vs_avg_label,
@@ -164,6 +164,7 @@ fn render_inline_tooltip(
     class: &str,
     empty_label: &str,
     hide_label: bool,
+    children: Option<Element>,
     attributes: Vec<Attribute>,
 ) -> Element {
     let bucket = hover_bucket.and_then(|h| scene_rc.hit_buckets.get(h.bucket_idx));
@@ -173,7 +174,9 @@ fn render_inline_tooltip(
             class: "{class}", "data-chart-tooltip": "", "data-mode": "inline",
             "data-active": if bucket.is_some() { "true" } else { "false" },
             ..attributes,
-            if let Some(b) = bucket {
+            if let Some(custom) = children {
+                {custom}
+            } else if let Some(b) = bucket {
                 if !hide_label {
                     span { "data-tooltip-label": "", "{b.label}" }
                 }
@@ -218,6 +221,26 @@ fn format_sr_announcement(
         .unwrap_or_default()
 }
 
+fn bucket_anchor(
+    scene_rc: &adoreka_charts_core::SceneIr,
+    bucket: &adoreka_charts_core::HitBucket,
+) -> Option<(f64, f64)> {
+    if let (Some(bx), Some(by)) = (bucket.x, bucket.y) {
+        return Some((bx, by));
+    }
+    if let Some(bx) = bucket.x {
+        return Some((bx, 28.0));
+    }
+    let (s, e) = (bucket.start_deg?, bucket.end_deg?);
+    let mid_rad = f64::midpoint(s, e).to_radians();
+    let r = match (bucket.in_r, bucket.out_r) {
+        (Some(in_r), Some(out_r)) => f64::midpoint(in_r, out_r),
+        (_, Some(out_r)) => out_r * 0.7,
+        _ => scene_rc.width.min(scene_rc.height) * 0.3,
+    };
+    Some((scene_rc.width * 0.5 + mid_rad.cos() * r, scene_rc.height * 0.5 + mid_rad.sin() * r))
+}
+
 fn compute_tooltip_style(
     ctx: &crate::chart::context::ChartContext,
     scene_rc: &adoreka_charts_core::SceneIr,
@@ -230,21 +253,33 @@ fn compute_tooltip_style(
 ) -> String {
     match active_bucket {
         Some((h, bucket)) if mode == TooltipMode::Cursor && !h.is_selected && !h.is_keyboard => {
+            let anchor = bucket_anchor(scene_rc, bucket);
             let (cx, cy) = (*ctx.hover_pointer.read())
-                .unwrap_or_else(|| (bucket.x.unwrap_or(scene_rc.width * 0.5), bucket.y.unwrap_or(28.0)));
-            let flip = bucket.x.is_some_and(|bx| {
-                let next = if flipped_left.get() { bx >= scene_rc.width * 0.48 } else { bx > scene_rc.width * 0.60 };
-                flipped_left.set(next);
-                next
-            });
-            let left_px = if flip { cx - 224.0 } else { cx + 14.0 };
+                .or(anchor)
+                .unwrap_or((scene_rc.width * 0.5, 28.0));
+            let is_polar = matches!(
+                scene_rc.hit_mode,
+                HitMode::PolarSlice | HitMode::PolarRing | HitMode::PolarRadar
+            );
+            let (flip_hi, flip_lo) = if is_polar { (0.52, 0.46) } else { (0.60, 0.48) };
+            let flip_x = anchor.map_or(cx, |(ax, _)| ax);
+            let next = if flipped_left.get() {
+                flip_x >= scene_rc.width * flip_lo
+            } else {
+                flip_x > scene_rc.width * flip_hi
+            };
+            flipped_left.set(next);
+            let x_expr = if next {
+                format!("calc({cx:.1}px - 100% - 14px)")
+            } else {
+                format!("{:.1}px", cx + 14.0)
+            };
             format!(
-                "display:block;position:fixed;left:0;top:0;right:auto;bottom:auto;transform:translate3d(clamp(10px, {:.1}px, calc(100vw - 240px)), clamp(12px, {:.1}px, calc(100vh - 160px)), 0);will-change:transform;pointer-events:none;",
-                left_px,
+                "position:fixed;left:0;top:0;right:auto;bottom:auto;transform:translate3d(clamp(8px, {x_expr}, max(8px, calc(100vw - 100% - 8px))), clamp(8px, {:.1}px, max(8px, calc(100vh - 100% - 8px))), 0);will-change:transform;pointer-events:none;",
                 cy - 28.0
             )
         }
-        Some(_) => "display:block;position:absolute;left:auto;top:auto;right:14px;bottom:14px;transform:none;pointer-events:none;".to_string(),
-        None => "display:none;pointer-events:none;".to_string(),
+        Some(_) => "position:absolute;left:auto;top:auto;right:14px;bottom:14px;transform:none;pointer-events:none;".to_string(),
+        None => "pointer-events:none;".to_string(),
     }
 }

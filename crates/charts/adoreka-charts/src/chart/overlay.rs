@@ -161,57 +161,47 @@ fn render_cartesian_y_sel(scene: &SceneIr, sel: &HitBucket, band_h: f64) -> Elem
     }
 }
 
+#[inline]
+fn polar_ring_center(scene: &SceneIr) -> (f64, f64) {
+    if scene.plot_box.w > 0.0 && scene.plot_box.h > 0.0 {
+        (scene.plot_box.x + scene.plot_box.w * 0.5, scene.plot_box.y + scene.plot_box.h * 0.5)
+    } else {
+        (scene.width * 0.5, scene.height * 0.5)
+    }
+}
+
+fn polar_arc_d(
+    scene: &SceneIr,
+    bucket: &HitBucket,
+    is_ring: bool,
+    pad_r: f64,
+) -> Option<(String, String)> {
+    let (in_r, out_r, s, e) = (bucket.in_r?, bucket.out_r?, bucket.start_deg?, bucket.end_deg?);
+    let col = bucket.rows.first().map_or("#6366f1", |r| r.color.as_ref()).to_string();
+    let (cx, cy, s_deg, e_deg) = if is_ring {
+        let (cx, cy) = polar_ring_center(scene);
+        (cx, cy, s, e)
+    } else {
+        (scene.width * 0.5, scene.height * 0.5, s + 90.0, e + 90.0)
+    };
+    Some((donut_arc_path(cx, cy, in_r, out_r + pad_r, s_deg, e_deg), col))
+}
+
 fn render_polar_slice_sel(scene: &SceneIr, sel: &HitBucket) -> Element {
-    let col = sel.rows.first().map_or("#6366f1", |r| r.color.as_ref());
-    let arc_d = match (sel.in_r, sel.out_r, sel.start_deg, sel.end_deg) {
-        (Some(in_r), Some(out_r), Some(s), Some(e)) => Some(donut_arc_path(
-            scene.width * 0.5,
-            scene.height * 0.5,
-            in_r,
-            out_r + 3.0,
-            s + 90.0,
-            e + 90.0,
-        )),
-        _ => None,
+    let Some((d, col)) = polar_arc_d(scene, sel, false, 3.0) else {
+        return rsx! {};
     };
     rsx! {
-        if let Some(d) = arc_d {
-            path {
-                "data-part": "selection-slice",
-                d: "{d}",
-                fill: "{col}",
-                fill_opacity: "1.0",
-                stroke: "#ffffff",
-                stroke_width: "2.4",
-            }
-        }
+        path { "data-part": "selection-slice", d: "{d}", fill: "{col}", fill_opacity: "1.0", stroke: "#ffffff", stroke_width: "2.4" }
     }
 }
 
 fn render_polar_ring_sel(scene: &SceneIr, sel: &HitBucket) -> Element {
-    let col = sel.rows.first().map_or("#6366f1", |r| r.color.as_ref());
-    let (cx, cy) = if scene.plot_box.w > 0.0 && scene.plot_box.h > 0.0 {
-        (scene.plot_box.x + scene.plot_box.w * 0.5, scene.plot_box.y + scene.plot_box.h * 0.5)
-    } else {
-        (scene.width * 0.5, scene.height * 0.5)
-    };
-    let arc_d = match (sel.in_r, sel.out_r, sel.start_deg, sel.end_deg) {
-        (Some(in_r), Some(out_r), Some(s), Some(e)) => {
-            Some(donut_arc_path(cx, cy, in_r, out_r + 1.5, s, e))
-        }
-        _ => None,
+    let Some((d, col)) = polar_arc_d(scene, sel, true, 1.5) else {
+        return rsx! {};
     };
     rsx! {
-        if let Some(d) = arc_d {
-            path {
-                "data-part": "selection-ring",
-                d: "{d}",
-                fill: "{col}",
-                fill_opacity: "1.0",
-                stroke: "#ffffff",
-                stroke_width: "2.0",
-            }
-        }
+        path { "data-part": "selection-ring", d: "{d}", fill: "{col}", fill_opacity: "1.0", stroke: "#ffffff", stroke_width: "2.0" }
     }
 }
 
@@ -248,14 +238,8 @@ fn render_hover_layer(scene: &SceneIr, bucket: &HitBucket) -> Element {
                     if let Some(bx) = bucket.x {
                         line {
                             "data-part": "crosshair",
-                            x1: "{bx}",
-                            y1: "{scene.plot_box.y}",
-                            x2: "{bx}",
-                            y2: "{scene.plot_box.y + scene.plot_box.h}",
-                            stroke: "currentColor",
-                            stroke_opacity: "0.28",
-                            stroke_width: "1.2",
-                            stroke_dasharray: "3 3",
+                            x1: "{bx}", y1: "{scene.plot_box.y}", x2: "{bx}", y2: "{scene.plot_box.y + scene.plot_box.h}",
+                            stroke: "currentColor", stroke_opacity: "0.28", stroke_width: "1.2", stroke_dasharray: "3 3",
                         }
                     }
                     {render_hover_dots(bucket, 4.8, "hr")}
@@ -264,24 +248,54 @@ fn render_hover_layer(scene: &SceneIr, bucket: &HitBucket) -> Element {
                     if let Some(by) = bucket.y {
                         line {
                             "data-part": "crosshair",
-                            x1: "{scene.plot_box.x}",
-                            y1: "{by}",
-                            x2: "{scene.plot_box.x + scene.plot_box.w}",
-                            y2: "{by}",
-                            stroke: "currentColor",
-                            stroke_opacity: "0.28",
-                            stroke_width: "1.2",
-                            stroke_dasharray: "3 3",
+                            x1: "{scene.plot_box.x}", y1: "{by}", x2: "{scene.plot_box.x + scene.plot_box.w}", y2: "{by}",
+                            stroke: "currentColor", stroke_opacity: "0.28", stroke_width: "1.2", stroke_dasharray: "3 3",
                         }
                     }
                     {render_hover_dots(bucket, 4.8, "hy")}
                 },
                 HitMode::PolarSlice | HitMode::PolarRing | HitMode::PolarRadar => {
-                    render_hover_dots(bucket, 5.2, "hp")
+                    render_polar_hover(scene, bucket)
                 }
                 _ => rsx! {},
             }
         }
+    }
+}
+
+fn render_polar_hover(scene: &SceneIr, bucket: &HitBucket) -> Element {
+    match scene.hit_mode {
+        HitMode::PolarSlice => {
+            if let Some((d, col)) = polar_arc_d(scene, bucket, false, 2.5) {
+                rsx! {
+                    path {
+                        "data-part": "hover-slice", d: "{d}", fill: "{col}", fill_opacity: "0.95",
+                        stroke: "var(--dx-chart-surface, #ffffff)", stroke_width: "2.0",
+                    }
+                }
+            } else {
+                render_hover_dots(bucket, 5.2, "hp")
+            }
+        }
+        HitMode::PolarRing => rsx! {
+            if let Some((d, col)) = polar_arc_d(scene, bucket, true, 1.5) {
+                path {
+                    "data-part": "hover-ring", d: "{d}", fill: "{col}", fill_opacity: "0.95",
+                    stroke: "var(--dx-chart-surface, #ffffff)", stroke_width: "1.6",
+                }
+            }
+            {render_hover_dots(bucket, 5.2, "hp")}
+        },
+        _ => rsx! {
+            if let (Some(ax), Some(ay)) = (bucket.x, bucket.y) {
+                line {
+                    "data-part": "crosshair",
+                    x1: "{scene.width * 0.5}", y1: "{scene.height * 0.5}", x2: "{ax}", y2: "{ay}",
+                    stroke: "currentColor", stroke_opacity: "0.32", stroke_width: "1.2", stroke_dasharray: "3 3",
+                }
+            }
+            {render_hover_dots(bucket, 5.2, "hp")}
+        },
     }
 }
 
@@ -290,14 +304,8 @@ fn render_hover_dots(bucket: &HitBucket, radius: f64, prefix: &str) -> Element {
         for (ri, row) in bucket.rows.iter().enumerate() {
             if let (Some(px), Some(py)) = (row.px, row.py) {
                 circle {
-                    key: "{prefix}-{ri}",
-                    "data-part": "hover-dot",
-                    cx: "{px}",
-                    cy: "{py}",
-                    r: "{radius}",
-                    fill: "{row.color}",
-                    stroke: "var(--dx-chart-surface, #09090b)",
-                    stroke_width: "2",
+                    key: "{prefix}-{ri}", "data-part": "hover-dot", cx: "{px}", cy: "{py}", r: "{radius}",
+                    fill: "{row.color}", stroke: "var(--dx-chart-surface, #ffffff)", stroke_width: "2",
                 }
             }
         }
@@ -308,32 +316,26 @@ fn render_peak_callout(c: &PeakCallout) -> Element {
     rsx! {
         g { "data-chart-callout": "",
             circle { cx: "{c.ax}", cy: "{c.ay}", r: "3.4", fill: "{c.color}" }
-            line {
-                x1: "{c.ax}",
-                y1: "{c.ay}",
-                x2: "{c.ex}",
-                y2: "{c.ey}",
-                stroke: "{c.color}",
-                stroke_width: "1.3",
-                stroke_dasharray: "2.5 2",
+            if let (Some(kx), Some(ky)) = (c.kx, c.ky) {
+                polyline {
+                    points: "{c.ax},{c.ay} {kx},{ky} {c.ex},{c.ey}",
+                    fill: "none", stroke: "{c.color}", stroke_width: "1.3", stroke_dasharray: "2.5 2",
+                }
+            } else {
+                line {
+                    x1: "{c.ax}", y1: "{c.ay}", x2: "{c.ex}", y2: "{c.ey}",
+                    stroke: "{c.color}", stroke_width: "1.3", stroke_dasharray: "2.5 2",
+                }
             }
             rect {
-                x: "{c.tx}",
-                y: "{c.ty}",
-                width: "{c.box_w}",
-                height: "22",
-                rx: "7",
-                fill: "var(--dx-chart-surface, #09090b)",
-                stroke: "{c.color}",
-                stroke_width: "1.1",
+                x: "{c.tx}", y: "{c.ty}", width: "{c.box_w}", height: "22", rx: "7",
+                fill: "var(--dx-chart-callout-bg, var(--dx-chart-surface, #ffffff))",
+                stroke: "{c.color}", stroke_width: "1.1",
             }
             text {
-                x: "{c.tx + c.box_w * 0.5}",
-                y: "{c.ty + 14.5}",
-                text_anchor: "middle",
-                fill: "currentColor",
-                font_size: "10",
-                font_weight: "600",
+                x: "{c.tx + c.box_w * 0.5}", y: "{c.ty + 14.5}", text_anchor: "middle",
+                fill: "var(--dx-chart-callout-fg, var(--chart-text, #09090b))",
+                font_size: "10", font_weight: "600",
                 "{c.text}"
             }
         }

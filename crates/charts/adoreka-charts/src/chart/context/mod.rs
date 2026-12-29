@@ -17,7 +17,10 @@ use adoreka_charts_core::{
 };
 use dioxus::prelude::*;
 
-pub(crate) use types::BrushAnchorState;
+pub(crate) use brush_math::{
+    raw_visible_len_categorical, raw_visible_len_numeric, raw_visible_len_series,
+};
+pub(crate) use types::{BrushAnchorState, ChartCallbacks};
 pub use types::{
     ChartBrushEvent, ChartHoverEvent, ChartSelectEvent, ChartSyncContext, HoverBucketState,
     HoverState,
@@ -84,6 +87,8 @@ pub struct ChartContext {
     pub brush_preview: Signal<Option<(f64, f64)>>,
     /// Optional callback emitted whenever `brush_range` changes.
     pub on_brush: Option<EventHandler<ChartBrushEvent>>,
+    /// Live `CopyValue` callback slots synced on every `chart::Root` render.
+    pub(crate) callbacks: ChartCallbacks,
     /// Active tooltip positioning mode (`Cursor`, `Pinned`, `Inline`, or `Off`).
     pub tooltip_mode: ReadSignal<TooltipMode>,
     /// Tooltip swatch indicator shape (`Dot`, `Line`, or `Dashed`).
@@ -203,9 +208,10 @@ impl ChartContext {
         self.last_applied_selected.set(clamped);
         self.selected_bucket.set(clamped);
         self.selected_label.set(label.clone());
-        if let Some(cb) = self.on_select {
-            cb.call(ChartSelectEvent { bucket_idx: clamped, label });
-        }
+        ChartCallbacks::call(
+            self.callbacks.select,
+            ChartSelectEvent { bucket_idx: clamped, label },
+        );
     }
 
     /// Clears any active bucket selection.

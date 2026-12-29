@@ -15,7 +15,8 @@ const THROTTLE_MS: f64 = 1000.0;
 
 struct FlushTimerGuard {
     timer_id: Option<i32>,
-    _closure: Option<Closure<dyn FnMut()>>,
+    closure: Option<Closure<dyn FnMut()>>,
+    disposed: bool,
 }
 
 impl FlushTimerGuard {
@@ -25,13 +26,25 @@ impl FlushTimerGuard {
         {
             win.clear_timeout_with_handle(id);
         }
-        self._closure = None;
+        self.closure = None;
+    }
+
+    fn dispose(&mut self) {
+        self.disposed = true;
+        self.clear();
     }
 }
 
 impl Drop for FlushTimerGuard {
     fn drop(&mut self) {
-        self.clear();
+        self.dispose();
+    }
+}
+
+fn update_scene_if_changed(mut a11y_sig: Signal<Rc<SceneIr>>, next: Rc<SceneIr>) {
+    let changed = a11y_sig.try_peek().is_ok_and(|cur| !Rc::ptr_eq(&*cur, &next));
+    if changed && let Ok(mut w) = a11y_sig.try_write() {
+        *w = next;
     }
 }
 
@@ -39,16 +52,20 @@ pub(super) fn use_throttled_a11y_scene(
     scene_sig: Memo<Rc<SceneIr>>,
     initial: &Rc<SceneIr>,
 ) -> Rc<SceneIr> {
-    let mut a11y_sig = use_signal(|| Rc::clone(initial));
+    let a11y_sig = use_signal(|| Rc::clone(initial));
     let last_ms = use_hook(|| Rc::new(Cell::new(f64::NEG_INFINITY)));
-    let timer =
-        use_hook(|| Rc::new(RefCell::new(FlushTimerGuard { timer_id: None, _closure: None })));
+    let timer = use_hook(|| {
+        Rc::new(RefCell::new(FlushTimerGuard { timer_id: None, closure: None, disposed: false }))
+    });
     let latest = use_hook(|| Rc::new(RefCell::new(Rc::clone(initial))));
 
     let last_eff = Rc::clone(&last_ms);
     let timer_eff = Rc::clone(&timer);
     let latest_eff = Rc::clone(&latest);
     use_effect(move || {
+        if timer_eff.borrow().disposed {
+            return;
+        }
         let cur = Rc::clone(&scene_sig.read());
         *latest_eff.borrow_mut() = Rc::clone(&cur);
         let now = js_sys::Date::now();
@@ -56,9 +73,7 @@ pub(super) fn use_throttled_a11y_scene(
         if elapsed >= THROTTLE_MS {
             timer_eff.borrow_mut().clear();
             last_eff.set(now);
-            if !Rc::ptr_eq(&*a11y_sig.peek(), &cur) {
-                a11y_sig.set(cur);
-            }
+            update_scene_if_changed(a11y_sig, cur);
             return;
         }
         if timer_eff.borrow().timer_id.is_some() {
@@ -66,17 +81,22 @@ pub(super) fn use_throttled_a11y_scene(
         }
         let delay_ms = (THROTTLE_MS - elapsed).clamp(16.0, THROTTLE_MS) as i32;
         let last_cb = Rc::clone(&last_eff);
-        let timer_cb = Rc::clone(&timer_eff);
+        // Hold only a `Weak` reference inside the JS closure to prevent an `Rc` cycle leak.
+        let timer_weak = Rc::downgrade(&timer_eff);
         let latest_cb = Rc::clone(&latest_eff);
         // Never drop `_closure` inside its own JS callback; only clear `timer_id` here and let
-        // the next schedule or `Drop` release the closure cleanly.
+        // the next schedule or `use_drop`/`Drop` release the closure cleanly.
         let closure: Closure<dyn FnMut()> = Closure::new(move || {
+            let Some(timer_rc) = timer_weak.upgrade() else {
+                return;
+            };
+            if timer_rc.borrow().disposed {
+                return;
+            }
+            timer_rc.borrow_mut().timer_id = None;
             last_cb.set(js_sys::Date::now());
             let next = Rc::clone(&latest_cb.borrow());
-            if !Rc::ptr_eq(&*a11y_sig.peek(), &next) {
-                a11y_sig.set(next);
-            }
-            timer_cb.borrow_mut().timer_id = None;
+            update_scene_if_changed(a11y_sig, next);
         });
         if let Some(win) = web_sys::window()
             && let Ok(id) = win.set_timeout_with_callback_and_timeout_and_arguments_0(
@@ -86,8 +106,13 @@ pub(super) fn use_throttled_a11y_scene(
         {
             let mut g = timer_eff.borrow_mut();
             g.timer_id = Some(id);
-            g._closure = Some(closure);
+            g.closure = Some(closure);
         }
+    });
+
+    let timer_drop = Rc::clone(&timer);
+    use_drop(move || {
+        timer_drop.borrow_mut().dispose();
     });
 
     Rc::clone(&a11y_sig.read())

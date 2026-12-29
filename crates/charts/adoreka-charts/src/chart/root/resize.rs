@@ -8,7 +8,7 @@ pub(super) fn use_responsive_width(
 ) -> Signal<Option<f64>> {
     let measured_width = use_signal(|| None::<f64>);
 
-    #[cfg(all(target_arch = "wasm32", feature = "canvas"))]
+    #[cfg(all(target_arch = "wasm32", any(feature = "canvas", feature = "world-map")))]
     {
         use std::cell::{Cell, RefCell};
         use std::rc::Rc;
@@ -51,9 +51,10 @@ pub(super) fn use_responsive_width(
             let raf_closure = wasm_bindgen::closure::Closure::<dyn FnMut()>::new(move || {
                 raf_id_flush.set(None);
                 if let Some(w) = pending_flush.take() {
-                    let changed = mw.peek().is_none_or(|prev| (prev - w).abs() > 1.0);
-                    if changed {
-                        mw.set(Some(w));
+                    let changed =
+                        mw.try_peek().is_ok_and(|g| g.is_none_or(|p| (p - w).abs() > 1.0));
+                    if changed && let Ok(mut out) = mw.try_write() {
+                        *out = Some(w);
                     }
                 }
             });
@@ -69,9 +70,15 @@ pub(super) fn use_responsive_width(
                     if let Ok(first) = entries.get(0).dyn_into::<web_sys::ResizeObserverEntry>() {
                         let w = first.content_rect().width();
                         if w.is_finite() && w > 60.0 {
-                            let prev = *mw.peek();
+                            let Ok(prev) = mw.try_peek().map(|g| *g) else {
+                                return;
+                            };
                             match prev {
-                                None => mw.set(Some(w)),
+                                None => {
+                                    if let Ok(mut out) = mw.try_write() {
+                                        *out = Some(w);
+                                    }
+                                }
                                 Some(prev)
                                     if (prev - w).abs() <= 1.0 && pending_obs.get().is_none() => {}
                                 Some(_) => {

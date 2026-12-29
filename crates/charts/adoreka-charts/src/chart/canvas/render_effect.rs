@@ -1,4 +1,4 @@
-//! `wasm32` Canvas2D dirty-checked render effect and `ResizeObserver` wiring for `chart::Canvas`.
+//! `wasm32` `Canvas2D` dirty-checked render effect and `ResizeObserver` wiring for `chart::Canvas`.
 
 use std::cell::{Cell, RefCell};
 use std::rc::{Rc, Weak};
@@ -25,8 +25,7 @@ fn draw_canvas_if_dirty(
 ) {
     let weak = Rc::downgrade(scene);
     let dpr_q = web_sys::window()
-        .map(|w| (w.device_pixel_ratio().clamp(1.0, 4.0) * 100.0).round() as u16)
-        .unwrap_or(100);
+        .map_or(100, |w| (w.device_pixel_ratio().clamp(1.0, 4.0) * 100.0).round() as u16);
     let already = draw_key.borrow().as_ref().is_some_and(|(w, d, t, sz, dq)| {
         Weak::ptr_eq(w, &weak)
             && *d == dim_marks
@@ -51,7 +50,7 @@ pub(super) struct CanvasRenderHandles {
 }
 
 impl CanvasRenderHandles {
-    pub(super) fn draw_initial(&self, canvas_id: &str, ctx: ChartContext) {
+    pub(super) fn draw_initial(&self, canvas_id: &str, ctx: &ChartContext) {
         let sc = Rc::clone(&ctx.scene.peek());
         let dim = ctx.has_valid_selection();
         let tick = *self.theme_tick.peek();
@@ -96,8 +95,9 @@ fn attach_canvas_resize_observer(
         {
             prev_flush.set(cur);
             cached_cb.set((cur.0 > 0 && cur.1 > 0).then_some(cur));
-            let next = size_tick.peek().wrapping_add(1);
-            size_tick.set(next);
+            if let Ok(mut tick) = size_tick.try_write() {
+                *tick = tick.wrapping_add(1);
+            }
         }
     });
     *raf_cb_slot.borrow_mut() = Some(raf_closure);
@@ -131,7 +131,8 @@ fn attach_canvas_resize_observer(
     Some(ResizeObserverGuard::new(obs, cb, raf_id, raf_cb_slot))
 }
 
-pub(super) fn use_canvas_render_effect(ctx: ChartContext) -> CanvasRenderHandles {
+pub(super) fn use_canvas_render_effect(ctx: &ChartContext) -> CanvasRenderHandles {
+    let ctx = *ctx;
     let path_cache = use_hook(|| Rc::new(RefCell::new(Path2dCache::default())));
     let last_draw = use_hook(|| Rc::new(RefCell::new(None::<CanvasDrawKey>)));
     let theme_tick = use_signal(|| 0u32);
@@ -152,6 +153,7 @@ pub(super) fn use_canvas_render_effect(ctx: ChartContext) -> CanvasRenderHandles
             if ro_holder.borrow().is_none() {
                 *ro_holder.borrow_mut() =
                     attach_canvas_resize_observer(&cid_eff, size_tick, &cached_client_sz);
+                theme_bus::observe_ancestors(&cid_eff);
             }
             let sc = Rc::clone(&ctx.scene.read());
             let client_sz = cached_client_sz.get().or_else(|| {

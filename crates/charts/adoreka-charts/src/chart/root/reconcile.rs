@@ -4,132 +4,19 @@ use std::collections::BTreeSet;
 use std::rc::Rc;
 
 use adoreka_charts_core::{
-    Candle, CategoricalSeries, ChartData, ChartKind, ChartSeries, HitBucket, JoinDuplicatePolicy,
+    Candle, CategoricalSeries, ChartData, ChartKind, ChartSeries, JoinDuplicatePolicy,
     NumericSeries, SceneConfig, SceneIr, SceneWarning, XScaleKind, capture_brush_anchor,
-    resolve_brush_anchor,
+    resolve_brush_anchor, resolve_brush_labels,
 };
 use dioxus::prelude::*;
 
-use crate::chart::context::{
-    BrushAnchorState, ChartBrushEvent, ChartSelectEvent, HoverBucketState,
+use super::reconcile_math::{
+    BrushAction, SelectionAction, clamp_brush_range, decide_brush_action, reconcile_selection_state,
 };
-
-/// Pure decision helper distinguishing external controlled writes to `selected_bucket` from
-/// live-data updates so caller-driven selections never snap back to old labels.
-#[derive(Debug, PartialEq, Eq)]
-pub(super) enum SelectionAction {
-    NoOp,
-    Update {
-        next_sel: Option<usize>,
-        update_sel: bool,
-        next_last: Option<usize>,
-        next_label: Option<String>,
-        emit_clear: bool,
-    },
-}
-
-pub(super) fn reconcile_selection_state(
-    buckets: &[HitBucket],
-    cur_sel: Option<usize>,
-    last_applied: Option<usize>,
-    cur_label: Option<&str>,
-) -> SelectionAction {
-    if cur_sel != last_applied {
-        return match cur_sel {
-            Some(sel) => {
-                if let Some(b) = buckets.get(sel) {
-                    SelectionAction::Update {
-                        next_sel: None,
-                        update_sel: false,
-                        next_last: Some(sel),
-                        next_label: Some(b.label.clone()),
-                        emit_clear: false,
-                    }
-                } else {
-                    SelectionAction::Update {
-                        next_sel: None,
-                        update_sel: true,
-                        next_last: None,
-                        next_label: None,
-                        emit_clear: true,
-                    }
-                }
-            }
-            None => SelectionAction::Update {
-                next_sel: None,
-                update_sel: false,
-                next_last: None,
-                next_label: None,
-                emit_clear: false,
-            },
-        };
-    }
-
-    let Some(sel) = cur_sel else {
-        return SelectionAction::NoOp;
-    };
-    if let Some(lbl) = cur_label {
-        if buckets.get(sel).is_some_and(|b| b.label == lbl) {
-            SelectionAction::NoOp
-        } else if let Some(new_idx) = buckets.iter().position(|b| b.label == lbl) {
-            SelectionAction::Update {
-                next_sel: Some(new_idx),
-                update_sel: true,
-                next_last: Some(new_idx),
-                next_label: Some(lbl.to_string()),
-                emit_clear: false,
-            }
-        } else {
-            SelectionAction::Update {
-                next_sel: None,
-                update_sel: true,
-                next_last: None,
-                next_label: None,
-                emit_clear: true,
-            }
-        }
-    } else if let Some(bucket) = buckets.get(sel) {
-        SelectionAction::Update {
-            next_sel: None,
-            update_sel: false,
-            next_last: Some(sel),
-            next_label: Some(bucket.label.clone()),
-            emit_clear: false,
-        }
-    } else {
-        SelectionAction::Update {
-            next_sel: None,
-            update_sel: true,
-            next_last: None,
-            next_label: None,
-            emit_clear: true,
-        }
-    }
-}
-
-/// Pure decision helper classifying a brush update as external (capture new anchor),
-/// freshly dragged (`brush_anchor` is `None`), or live-data shift (re-resolve existing anchor).
-#[derive(Debug, PartialEq)]
-pub(super) enum BrushAction {
-    NoOp,
-    Capture,
-    ClearAnchor,
-}
-
-pub(super) fn decide_brush_action(
-    cur_brush: Option<(usize, usize)>,
-    last_applied: Option<(usize, usize)>,
-    anchor_state: &BrushAnchorState,
-) -> BrushAction {
-    if cur_brush != last_applied {
-        return if cur_brush.is_some() { BrushAction::Capture } else { BrushAction::ClearAnchor };
-    }
-    if cur_brush.is_some() && !matches!(anchor_state, BrushAnchorState::Captured(_)) {
-        BrushAction::Capture
-    } else {
-        BrushAction::NoOp
-    }
-}
+use crate::chart::context::{
+    BrushAnchorState, ChartBrushEvent, ChartCallbacks, ChartSelectEvent, HoverBucketState,
+    raw_visible_len_categorical, raw_visible_len_numeric, raw_visible_len_series,
+};
 
 #[derive(Clone, Copy)]
 pub(super) struct ReconcileHandles {
@@ -154,16 +41,29 @@ pub(super) struct ReconcileHandles {
     pub(super) brush_anchor: Signal<BrushAnchorState>,
     pub(super) last_applied_brush: Signal<Option<(usize, usize)>>,
     pub(super) brush_preview: Signal<Option<(f64, f64)>>,
-    pub(super) on_warnings: Option<EventHandler<Vec<SceneWarning>>>,
-    pub(super) on_brush: Option<EventHandler<ChartBrushEvent>>,
-    pub(super) on_select: Option<EventHandler<ChartSelectEvent>>,
+    pub(super) callbacks: ChartCallbacks,
 }
 
 impl ReconcileHandles {
+    fn raw_len(&self, cur_kind: ChartKind, hidden: &BTreeSet<String>) -> usize {
+        if cur_kind == ChartKind::Candlestick {
+            return self.candles.peek().len();
+        }
+        let join = *self.join_by_label.peek();
+        let num = self.numeric_series.peek();
+        if !num.is_empty() {
+            return raw_visible_len_numeric(&num, hidden, join);
+        }
+        let cat = self.categorical_series.peek();
+        if !cat.is_empty() {
+            return raw_visible_len_categorical(&cat, hidden, join);
+        }
+        raw_visible_len_series(&self.series.peek(), hidden, join)
+    }
+
     fn with_chart_data(&self, cur_kind: ChartKind, f: &mut dyn FnMut(ChartData<'_>)) {
         if cur_kind == ChartKind::Candlestick {
-            let c = self.candles.peek();
-            f(ChartData::Candles(&c));
+            f(ChartData::Candles(&self.candles.peek()));
             return;
         }
         let num = self.numeric_series.peek();
@@ -176,16 +76,104 @@ impl ReconcileHandles {
             f(ChartData::CategoricalOwned(&cat));
             return;
         }
-        let s = self.series.peek();
-        f(ChartData::Series(&s));
+        f(ChartData::Series(&self.series.peek()));
+    }
+
+    fn emit_brush(&self, cur_kind: ChartKind, cfg: &SceneConfig, range: Option<(usize, usize)>) {
+        let (start_label, end_label) = match range {
+            Some(_) => {
+                let mut labels = None;
+                let hidden = self.hidden_sig.peek();
+                self.with_chart_data(cur_kind, &mut |data| {
+                    labels = resolve_brush_labels(data, &hidden, cfg);
+                });
+                labels.map_or((None, None), |(s, e)| (Some(s), Some(e)))
+            }
+            None => (None, None),
+        };
+        ChartCallbacks::call(
+            self.callbacks.brush,
+            ChartBrushEvent { range, start_label, end_label },
+        );
     }
 
     fn clear_brush_and_emit(&mut self) {
         self.last_applied_brush.set(None);
         self.brush_anchor.set(BrushAnchorState::Unset);
         self.brush_sig.set(None);
-        if let Some(cb) = self.on_brush {
-            cb.call(ChartBrushEvent { range: None, start_label: None, end_label: None });
+        ChartCallbacks::call(
+            self.callbacks.brush,
+            ChartBrushEvent { range: None, start_label: None, end_label: None },
+        );
+    }
+
+    fn reconcile_brush(
+        &mut self,
+        cur_kind: ChartKind,
+        cur_brush: Option<(usize, usize)>,
+        cfg: &SceneConfig,
+    ) {
+        let last_brush = *self.last_applied_brush.peek();
+        let anchor_state = self.brush_anchor.peek().clone();
+        match decide_brush_action(cur_brush, last_brush, &anchor_state) {
+            BrushAction::ClearAnchor => {
+                self.last_applied_brush.set(None);
+                self.brush_anchor.set(BrushAnchorState::Unset);
+            }
+            BrushAction::Capture => {
+                let Some(raw) = cur_brush else {
+                    self.clear_brush_and_emit();
+                    return;
+                };
+                let (mut valid, mut cap) = (None, None);
+                {
+                    let hidden = self.hidden_sig.peek();
+                    let clamped = clamp_brush_range(raw, self.raw_len(cur_kind, &hidden));
+                    let eff_cfg = cfg.clone().with_brush_range(clamped);
+                    if clamped.is_some() {
+                        self.with_chart_data(cur_kind, &mut |data| {
+                            valid = resolve_brush_anchor(data, &hidden, &eff_cfg, None);
+                            if valid.is_some() {
+                                cap = capture_brush_anchor(data, &hidden, &eff_cfg);
+                            }
+                        });
+                    }
+                }
+                let Some(next) = valid else {
+                    self.clear_brush_and_emit();
+                    return;
+                };
+                self.last_applied_brush.set(Some(next));
+                self.brush_anchor.set(BrushAnchorState::Captured(cap));
+                if Some(next) != cur_brush {
+                    self.brush_sig.set(Some(next));
+                    let eff_cfg = cfg.clone().with_brush_range(Some(next));
+                    self.emit_brush(cur_kind, &eff_cfg, Some(next));
+                }
+            }
+            BrushAction::NoOp if cur_brush.is_some() => {
+                let anchor_opt = match &anchor_state {
+                    BrushAnchorState::Captured(a) => a.as_ref(),
+                    _ => None,
+                };
+                let mut resolved = None;
+                {
+                    let hidden = self.hidden_sig.peek();
+                    self.with_chart_data(cur_kind, &mut |data| {
+                        resolved = resolve_brush_anchor(data, &hidden, cfg, anchor_opt);
+                    });
+                }
+                if resolved != cur_brush {
+                    self.last_applied_brush.set(resolved);
+                    self.brush_sig.set(resolved);
+                    if resolved.is_none() {
+                        self.brush_anchor.set(BrushAnchorState::Unset);
+                    }
+                    let eff_cfg = cfg.clone().with_brush_range(resolved);
+                    self.emit_brush(cur_kind, &eff_cfg, resolved);
+                }
+            }
+            BrushAction::NoOp => {}
         }
     }
 
@@ -195,13 +183,10 @@ impl ReconcileHandles {
         let cur_sel = *self.selected_sig.read();
         let sc = Rc::clone(&self.scene.read());
 
-        if let Some(cb) = self.on_warnings
-            && *self.prev_warnings.peek() != sc.warnings
-        {
+        if *self.prev_warnings.peek() != sc.warnings {
             self.prev_warnings.set(sc.warnings.clone());
-            cb.call(sc.warnings.clone());
+            ChartCallbacks::call(self.callbacks.warnings, sc.warnings.clone());
         }
-
         if *self.prev_kind.peek() != cur_kind {
             self.prev_kind.set(cur_kind);
             self.hover_bucket.set(None);
@@ -214,13 +199,13 @@ impl ReconcileHandles {
                 self.last_applied_selected.set(None);
                 self.selected_label.set(None);
                 self.selected_sig.set(None);
-                if let Some(cb) = self.on_select {
-                    cb.call(ChartSelectEvent { bucket_idx: None, label: None });
-                }
+                ChartCallbacks::call(
+                    self.callbacks.select,
+                    ChartSelectEvent { bucket_idx: None, label: None },
+                );
             }
             return;
         }
-
         let cur_hb = *self.hover_bucket.peek();
         if let Some(hb) = cur_hb
             && hb.bucket_idx >= sc.hit_buckets.len()
@@ -228,67 +213,12 @@ impl ReconcileHandles {
             self.hover_bucket.set(None);
             self.hover_pointer.set(None);
         }
-
         let cfg = SceneConfig::new(cur_kind)
             .with_x_scale(*self.x_scale.peek())
             .with_join_by_label(*self.join_by_label.peek())
             .with_join_duplicate_policy(*self.join_duplicate_policy.peek())
             .with_brush_range(cur_brush);
-
-        let last_brush = *self.last_applied_brush.peek();
-        let anchor_state = self.brush_anchor.peek().clone();
-        match decide_brush_action(cur_brush, last_brush, &anchor_state) {
-            BrushAction::ClearAnchor => {
-                self.last_applied_brush.set(None);
-                self.brush_anchor.set(BrushAnchorState::Unset);
-            }
-            BrushAction::Capture => {
-                let (mut valid, mut cap) = (None, None);
-                {
-                    let hidden = self.hidden_sig.peek();
-                    self.with_chart_data(cur_kind, &mut |data| {
-                        valid = resolve_brush_anchor(data, &hidden, &cfg, None);
-                        if valid.is_some() {
-                            cap = capture_brush_anchor(data, &hidden, &cfg);
-                        }
-                    });
-                }
-                if valid.is_none() {
-                    self.clear_brush_and_emit();
-                } else {
-                    self.last_applied_brush.set(cur_brush);
-                    self.brush_anchor.set(BrushAnchorState::Captured(cap));
-                }
-            }
-            BrushAction::NoOp if cur_brush.is_some() => {
-                let anchor_opt = match &anchor_state {
-                    BrushAnchorState::Captured(a) => a.as_ref(),
-                    _ => None,
-                };
-                let mut resolved = None;
-                {
-                    let hidden = self.hidden_sig.peek();
-                    self.with_chart_data(cur_kind, &mut |data| {
-                        resolved = resolve_brush_anchor(data, &hidden, &cfg, anchor_opt);
-                    });
-                }
-                if resolved != cur_brush {
-                    self.last_applied_brush.set(resolved);
-                    self.brush_sig.set(resolved);
-                    if resolved.is_none() {
-                        self.brush_anchor.set(BrushAnchorState::Unset);
-                        if let Some(cb) = self.on_brush {
-                            cb.call(ChartBrushEvent {
-                                range: None,
-                                start_label: None,
-                                end_label: None,
-                            });
-                        }
-                    }
-                }
-            }
-            BrushAction::NoOp => {}
-        }
+        self.reconcile_brush(cur_kind, cur_brush, &cfg);
 
         let last_sel = *self.last_applied_selected.peek();
         let cur_sel_lbl = self.selected_label.peek().clone();
@@ -300,8 +230,11 @@ impl ReconcileHandles {
             if update_sel {
                 self.selected_sig.set(next_sel);
             }
-            if emit_clear && let Some(cb) = self.on_select {
-                cb.call(ChartSelectEvent { bucket_idx: None, label: None });
+            if emit_clear {
+                ChartCallbacks::call(
+                    self.callbacks.select,
+                    ChartSelectEvent { bucket_idx: None, label: None },
+                );
             }
         }
     }

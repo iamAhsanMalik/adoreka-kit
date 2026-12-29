@@ -5,6 +5,7 @@
 
 mod provide;
 mod reconcile;
+mod reconcile_math;
 mod resize;
 mod scene_build;
 #[cfg(test)]

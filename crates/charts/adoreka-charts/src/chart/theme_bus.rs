@@ -20,7 +20,7 @@ struct ThemeBus {
     last_dpr: f64,
     subscribers: Vec<(u64, Signal<u32>)>,
     observer: Option<web_sys::MutationObserver>,
-    _mut_cb: Option<Closure<dyn FnMut(js_sys::Array)>>,
+    mut_cb: Option<Closure<dyn FnMut(js_sys::Array)>>,
     mql: Option<web_sys::MediaQueryList>,
     mql_cb: Option<Closure<dyn FnMut()>>,
     resize_cb: Option<Closure<dyn FnMut()>>,
@@ -92,8 +92,11 @@ fn ensure_initialized(bus: &mut ThemeBus) {
             if let Some(body) = doc.body() {
                 let _ = obs.observe_with_options(&body, &opts);
             }
+            if let Ok(Some(scoped)) = doc.query_selector("[data-theme]") {
+                let _ = obs.observe_with_options(&scoped, &opts);
+            }
             bus.observer = Some(obs);
-            bus._mut_cb = Some(cb);
+            bus.mut_cb = Some(cb);
         }
     }
 
@@ -135,7 +138,7 @@ fn teardown(bus: &mut ThemeBus) {
     if let Some(obs) = bus.observer.take() {
         obs.disconnect();
     }
-    bus._mut_cb = None;
+    bus.mut_cb = None;
     if let (Some(mql), Some(cb)) = (bus.mql.take(), bus.mql_cb.take()) {
         let _ = mql.remove_event_listener_with_callback("change", cb.as_ref().unchecked_ref());
     }
@@ -176,4 +179,34 @@ pub(crate) fn subscribe(sig: Signal<u32>) -> ThemeSubscriptionGuard {
         bus.subscribers.push((id, sig));
     });
     ThemeSubscriptionGuard { id }
+}
+
+/// Extends the shared `MutationObserver` to watch all ancestors of `el_id` (including scoped
+/// `[data-theme]` containers) for `data-theme` or `class` attribute changes without enabling
+/// noisy subtree observation on the entire document.
+#[cfg(feature = "canvas")]
+pub(crate) fn observe_ancestors(el_id: &str) {
+    let Some(doc) = web_sys::window().and_then(|w| w.document()) else {
+        return;
+    };
+    let Some(el) = doc.get_element_by_id(el_id) else {
+        return;
+    };
+    BUS.with(|cell| {
+        let bus = cell.borrow();
+        let Some(obs) = bus.observer.as_ref() else {
+            return;
+        };
+        let opts = web_sys::MutationObserverInit::new();
+        opts.set_attributes(true);
+        let filter = js_sys::Array::of2(&"data-theme".into(), &"class".into());
+        opts.set_attribute_filter(&filter);
+        let mut cur = el.parent_element();
+        while let Some(node) = cur {
+            if node.has_attribute("data-theme") || node.has_attribute("class") {
+                let _ = obs.observe_with_options(&node, &opts);
+            }
+            cur = node.parent_element();
+        }
+    });
 }

@@ -4,8 +4,8 @@ use dioxus::prelude::*;
 
 use super::{reconcile, scene_build};
 use crate::chart::context::{
-    BrushAnchorState, ChartBrushEvent, ChartContext, ChartHoverEvent, ChartSelectEvent,
-    ChartSyncContext, HoverBucketState,
+    BrushAnchorState, ChartBrushEvent, ChartCallbacks, ChartContext, ChartHoverEvent,
+    ChartSelectEvent, ChartSyncContext, HoverBucketState,
 };
 use adoreka_charts_core::{ChartKind, RendererMode, SceneWarning, TooltipIndicator, TooltipMode};
 
@@ -41,7 +41,31 @@ pub(super) fn provide_root_ctx(
     on_warnings: Option<EventHandler<Vec<SceneWarning>>>,
 ) -> ChartContext {
     let inputs = *inputs;
-    let scene = use_memo(move || inputs.build_scene());
+    // Sync latest `EventHandler` props into non-reactive `CopyValue` slots on every render
+    // so `use_effect` and context callbacks never invoke stale closures captured at mount.
+    let mut on_hover_slot = use_hook(|| CopyValue::new(on_hover));
+    let mut on_select_slot = use_hook(|| CopyValue::new(on_select));
+    let mut on_brush_slot = use_hook(|| CopyValue::new(on_brush));
+    let mut on_warnings_slot = use_hook(|| CopyValue::new(on_warnings));
+    on_hover_slot.set(on_hover);
+    on_select_slot.set(on_select);
+    on_brush_slot.set(on_brush);
+    on_warnings_slot.set(on_warnings);
+    let callbacks = ChartCallbacks {
+        hover: on_hover_slot,
+        select: on_select_slot,
+        brush: on_brush_slot,
+        warnings: on_warnings_slot,
+    };
+
+    // Suppress stale brush ranges during a `kind` switch so `scene` builds once with `None`
+    // rather than rebuilding first with the previous kind's brush and again after reconcile clears it.
+    let eff_brush = use_memo(move || {
+        let cur_kind = *inputs.kind.read();
+        let raw_brush = *inputs.brush_sig.read();
+        if *prev_kind.peek() == cur_kind { raw_brush } else { None }
+    });
+    let scene = use_memo(move || inputs.build_scene(eff_brush));
     let mut reconcile_handles = reconcile::ReconcileHandles {
         kind: inputs.kind,
         x_scale: inputs.x_scale,
@@ -64,9 +88,7 @@ pub(super) fn provide_root_ctx(
         brush_anchor,
         last_applied_brush,
         brush_preview,
-        on_warnings,
-        on_brush,
-        on_select,
+        callbacks,
     };
     use_effect(move || {
         reconcile_handles.run_step();
@@ -93,14 +115,18 @@ pub(super) fn provide_root_ctx(
         selected_bucket: selected_sig,
         selected_label,
         last_applied_selected,
-        on_hover,
-        on_select,
+        on_hover: on_hover
+            .map(|_| EventHandler::new(move |e| ChartCallbacks::call(on_hover_slot, e))),
+        on_select: on_select
+            .map(|_| EventHandler::new(move |e| ChartCallbacks::call(on_select_slot, e))),
         brush_enabled,
         brush_range: inputs.brush_sig,
         brush_anchor,
         last_applied_brush,
         brush_preview,
-        on_brush,
+        on_brush: on_brush
+            .map(|_| EventHandler::new(move |e| ChartCallbacks::call(on_brush_slot, e))),
+        callbacks,
         tooltip_mode,
         tooltip_indicator,
         show_tooltip_total,

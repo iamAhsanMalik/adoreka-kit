@@ -1,7 +1,28 @@
 //! Value types and event payloads for `chart::context`.
 
-use adoreka_charts_core::BrushAnchor;
+use adoreka_charts_core::{BrushAnchor, SceneWarning};
 use dioxus::prelude::*;
+
+/// Non-reactive `CopyValue` slots holding the latest `EventHandler` props from `chart::Root`
+/// so effects and event callbacks never invoke stale closures captured at mount.
+#[derive(Clone, Copy)]
+pub(crate) struct ChartCallbacks {
+    pub(crate) hover: CopyValue<Option<EventHandler<Option<ChartHoverEvent>>>>,
+    pub(crate) select: CopyValue<Option<EventHandler<ChartSelectEvent>>>,
+    pub(crate) brush: CopyValue<Option<EventHandler<ChartBrushEvent>>>,
+    pub(crate) warnings: CopyValue<Option<EventHandler<Vec<SceneWarning>>>>,
+}
+
+impl ChartCallbacks {
+    pub(crate) fn call<T: 'static>(slot: CopyValue<Option<EventHandler<T>>>, value: T) {
+        // Copy out the handler before invoking so a synchronous re-render calling `slot.set`
+        // never conflicts with an active generational-box borrow.
+        let cb = slot.try_peek().ok().and_then(|g| *g);
+        if let Some(cb) = cb {
+            cb.call(value);
+        }
+    }
+}
 
 /// Explicit state machine for live brush/zoom anchor tracking so evenly-indexed
 /// `NumericSeries` (`x == None`, where anchor is `None`) still clears cleanly on shrink
