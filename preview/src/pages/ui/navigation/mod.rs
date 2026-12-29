@@ -2,7 +2,9 @@
 
 mod demos;
 mod specs_a;
+mod specs_a2;
 mod specs_b;
+mod specs_b2;
 
 use super::doc_shell::UiComponentEntry;
 
@@ -45,7 +47,7 @@ pub const NAVIGATION_ENTRIES: &[UiComponentEntry] = &[
         group: "Navigation & Menus",
         badge: Some("App Bar"),
         summary: "Horizontal desktop menubar with ArrowLeft/ArrowRight menu switching.",
-        spec: &specs_a::MENUBAR_SPEC,
+        spec: &specs_a2::MENUBAR_SPEC,
         render: demos::render_menubar,
     },
     UiComponentEntry {
@@ -55,7 +57,7 @@ pub const NAVIGATION_ENTRIES: &[UiComponentEntry] = &[
         group: "Navigation & Menus",
         badge: Some("Mobile"),
         summary: "Compact bottom tab bar supporting icon, text-only, active, and accent items.",
-        spec: &specs_a::MOBILE_BOTTOM_NAV_SPEC,
+        spec: &specs_a2::MOBILE_BOTTOM_NAV_SPEC,
         render: demos::render_mobile_bottom_nav,
     },
     UiComponentEntry {
@@ -65,7 +67,7 @@ pub const NAVIGATION_ENTRIES: &[UiComponentEntry] = &[
         group: "Navigation & Menus",
         badge: Some("Landmark"),
         summary: "Expandable site navigation bar supporting links, buttons, and submenus.",
-        spec: &specs_a::NAVBAR_SPEC,
+        spec: &specs_a2::NAVBAR_SPEC,
         render: demos::render_navbar,
     },
     UiComponentEntry {
@@ -105,7 +107,7 @@ pub const NAVIGATION_ENTRIES: &[UiComponentEntry] = &[
         group: "Navigation & Menus",
         badge: Some("Nav"),
         summary: "Pagination landmark with range summary, page-size select, and first/prev/next/last.",
-        spec: &specs_b::TABLE_PAGINATION_SPEC,
+        spec: &specs_b2::TABLE_PAGINATION_SPEC,
         render: demos::render_table_pagination,
     },
     UiComponentEntry {
@@ -115,7 +117,7 @@ pub const NAVIGATION_ENTRIES: &[UiComponentEntry] = &[
         group: "Navigation & Menus",
         badge: Some("H / V"),
         summary: "Horizontal and vertical tablist with roving tabindex and optional keep_mounted.",
-        spec: &specs_b::TABS_SPEC,
+        spec: &specs_b2::TABS_SPEC,
         render: demos::render_tabs,
     },
     UiComponentEntry {
@@ -125,7 +127,7 @@ pub const NAVIGATION_ENTRIES: &[UiComponentEntry] = &[
         group: "Navigation & Menus",
         badge: Some("Roving"),
         summary: "Horizontal and vertical action toolbar with separators and roving keyboard focus.",
-        spec: &specs_b::TOOLBAR_SPEC,
+        spec: &specs_b2::TOOLBAR_SPEC,
         render: demos::render_toolbar,
     },
     UiComponentEntry {
@@ -135,7 +137,7 @@ pub const NAVIGATION_ENTRIES: &[UiComponentEntry] = &[
         group: "Navigation & Menus",
         badge: Some("Profile"),
         summary: "Account profile trigger with derived initials, role badge, actions, and sign-out.",
-        spec: &specs_b::USER_MENU_SPEC,
+        spec: &specs_b2::USER_MENU_SPEC,
         render: demos::render_user_menu,
     },
 ];

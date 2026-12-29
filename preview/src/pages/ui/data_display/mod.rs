@@ -3,8 +3,11 @@
 mod demos_a;
 mod demos_b;
 mod specs_a;
+mod specs_a2;
 mod specs_b;
+mod specs_b2;
 mod specs_c;
+mod specs_c2;
 
 use super::doc_shell::UiComponentEntry;
 
@@ -47,7 +50,7 @@ pub const DATA_DISPLAY_ENTRIES: &[UiComponentEntry] = &[
         group: "Data Display",
         badge: Some("2 modes"),
         summary: "Pure-Rust LCS line diff viewer supporting Unified and Split display modes.",
-        spec: &specs_a::DIFF_SPEC,
+        spec: &specs_a2::DIFF_SPEC,
         render: demos_a::render_diff,
     },
     UiComponentEntry {
@@ -57,7 +60,7 @@ pub const DATA_DISPLAY_ENTRIES: &[UiComponentEntry] = &[
         group: "Data Display",
         badge: Some("A11y"),
         summary: "Keyboard-reorderable list with live-region announcements and drop indicator.",
-        spec: &specs_a::DND_LIST_SPEC,
+        spec: &specs_a2::DND_LIST_SPEC,
         render: demos_a::render_dnd_list,
     },
     UiComponentEntry {
@@ -97,7 +100,7 @@ pub const DATA_DISPLAY_ENTRIES: &[UiComponentEntry] = &[
         group: "Data Display",
         badge: Some("5 vars"),
         summary: "Inline annotation marker with 5 semantic variants, icon, label, and badge.",
-        spec: &specs_b::MARKER_SPEC,
+        spec: &specs_b2::MARKER_SPEC,
         render: demos_b::render_marker,
     },
     UiComponentEntry {
@@ -107,7 +110,7 @@ pub const DATA_DISPLAY_ENTRIES: &[UiComponentEntry] = &[
         group: "Data Display",
         badge: Some("Billing"),
         summary: "Monthly/Annual billing toggle and highlighted pricing tier cards.",
-        spec: &specs_b::PRICING_SPEC,
+        spec: &specs_b2::PRICING_SPEC,
         render: demos_b::render_pricing,
     },
     UiComponentEntry {
@@ -137,7 +140,7 @@ pub const DATA_DISPLAY_ENTRIES: &[UiComponentEntry] = &[
         group: "Data Display",
         badge: Some("5 tones"),
         summary: "Ordered activity timeline supporting 5 semantic tones, actors, and timestamps.",
-        spec: &specs_c::TIMELINE_SPEC,
+        spec: &specs_c2::TIMELINE_SPEC,
         render: demos_b::render_timeline,
     },
     UiComponentEntry {
@@ -147,7 +150,7 @@ pub const DATA_DISPLAY_ENTRIES: &[UiComponentEntry] = &[
         group: "Data Display",
         badge: Some("ARIA"),
         summary: "Hierarchical tree widget with expandable branches and selection callbacks.",
-        spec: &specs_c::TREE_VIEW_SPEC,
+        spec: &specs_c2::TREE_VIEW_SPEC,
         render: demos_b::render_tree_view,
     },
     UiComponentEntry {
@@ -157,7 +160,7 @@ pub const DATA_DISPLAY_ENTRIES: &[UiComponentEntry] = &[
         group: "Data Display",
         badge: Some("Window"),
         summary: "Fixed-row-height virtualized list windowing thousands of items smoothly.",
-        spec: &specs_c::VIRTUAL_LIST_SPEC,
+        spec: &specs_c2::VIRTUAL_LIST_SPEC,
         render: demos_b::render_virtual_list,
     },
 ];

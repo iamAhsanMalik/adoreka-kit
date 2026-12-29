@@ -10,8 +10,38 @@ pub const CALENDAR_SPEC: ComponentDocSpec = ComponentDocSpec {
     title: "Calendar",
     description: "Pure-Rust proleptic Gregorian calendar supporting single-date (Root) and range selection (Range) with zero external date crates.",
     badge: Some("S / Range"),
-    styled_code: "use adoreka_kit::ui::calendar::{self, CalendarDate};\nrsx! { calendar::Root { default_value: CalendarDate::new(2026, 6, 15), calendar::Header { calendar::MonthTitle {} calendar::Navigation { calendar::PreviousMonthButton { \"‹\" } calendar::NextMonthButton { \"›\" } } } calendar::Grid {} } }",
-    headless_code: "// Works identically with zero CSS.",
+    styled_code: r#"use adoreka_kit::ui::calendar::{self, CalendarDate};
+use dioxus::prelude::*;
+
+#[component]
+pub fn BookingCalendar() -> Element {
+    let seed = CalendarDate::new(2026, 6, 15);
+    rsx! {
+        calendar::Root { default_value: seed, default_view: seed,
+            calendar::Header {
+                calendar::MonthTitle {}
+                calendar::Navigation {
+                    calendar::PreviousMonthButton { "‹" }
+                    calendar::NextMonthButton { "›" }
+                }
+            }
+            calendar::Grid {}
+        }
+    }
+}"#,
+    headless_code: r"use adoreka_kit::ui::calendar::{self, CalendarDate};
+use dioxus::prelude::*;
+
+#[component]
+pub fn HeadlessCalendar() -> Element {
+    let seed = CalendarDate::new(2026, 6, 15);
+    rsx! {
+        calendar::Root { default_value: seed,
+            calendar::Header { calendar::MonthTitle {} }
+            calendar::Grid {}
+        }
+    }
+}",
     anatomy: "calendar::Root | Range { Header { MonthTitle {} Navigation { PreviousMonthButton {} NextMonthButton {} } } Grid {} }",
     parts: &[
         PartRow {
@@ -64,8 +94,36 @@ pub const COLOR_PICKER_SPEC: ComponentDocSpec = ComponentDocSpec {
     title: "Color Picker",
     description: "Pure-Rust HSV ↔ sRGB/Hex color picker with 2D saturation/value surface, Hue slider, numeric inputs, and accessible swatch preview.",
     badge: Some("HSV"),
-    styled_code: "use adoreka_kit::ui::color_picker::{self, HsvColor};\nrsx! { color_picker::Root { value: None, default_value: HsvColor::default(), color_picker::Area { color_picker::Thumb {} } color_picker::HueSlider {} color_picker::Swatch {} } }",
-    headless_code: "// Omit AdorekaStyles for unstyled HSV controls.",
+    styled_code: r"use adoreka_kit::ui::color_picker::{self, HsvColor};
+use dioxus::prelude::*;
+
+#[component]
+pub fn BrandColorPicker() -> Element {
+    let mut color = use_signal(|| HsvColor::new(210.0, 0.72, 0.9));
+    rsx! {
+        color_picker::Root {
+            value: Some(*color.read()),
+            on_value_change: move |next| color.set(next),
+            color_picker::Area { color_picker::Thumb {} }
+            color_picker::HueSlider {}
+            color_picker::Swatch {}
+            color_picker::SaturationInput {}
+            color_picker::ValueInput {}
+        }
+    }
+}",
+    headless_code: r"use adoreka_kit::ui::color_picker::{self, HsvColor};
+use dioxus::prelude::*;
+
+#[component]
+pub fn HeadlessColorPicker() -> Element {
+    rsx! {
+        color_picker::Root { value: None, default_value: HsvColor::default(),
+            color_picker::Area { color_picker::Thumb {} }
+            color_picker::HueSlider {}
+        }
+    }
+}",
     anatomy: "color_picker::Root { Area { Thumb {} } HueSlider {} Swatch {} SaturationInput {} ValueInput {} }",
     parts: &[
         PartRow {
@@ -103,105 +161,4 @@ pub const COLOR_PICKER_SPEC: ComponentDocSpec = ComponentDocSpec {
         behavior: "Adjusts saturation, value, or hue angle.",
     }],
     a11y_notes: "HueSlider exposes role=\"slider\" (0..=360); Swatch exposes role=\"img\" with active hex label.",
-};
-
-pub const DATE_PICKER_SPEC: ComponentDocSpec = ComponentDocSpec {
-    category: "Date, Time & Color · adoreka-headless",
-    title: "Date Picker",
-    description: "Segmented Year-Month-Day spinbuttons paired with an Escape-dismissible Calendar dialog popover (single and range modes).",
-    badge: Some("Popover"),
-    styled_code: "use adoreka_kit::ui::date_picker;\nrsx! { date_picker::Root { open: None, date_picker::Input { date_picker::YearSegment {} date_picker::Separator {} date_picker::MonthSegment {} date_picker::Separator {} date_picker::DaySegment {} date_picker::Trigger { \"📅\" } } date_picker::Popover { /* calendar */ } } }",
-    headless_code: "// Pure headless spinbuttons + dialog.",
-    anatomy: "date_picker::Root | Range { Input { YearSegment {} Separator {} MonthSegment {} DaySegment {} Trigger {} } Popover { /* calendar */ } }",
-    parts: &[
-        PartRow {
-            name: "date_picker::Root / Range",
-            role: "div",
-            desc: "Coordinates date value and popover state.",
-        },
-        PartRow {
-            name: "date_picker::Year/Month/DaySegment",
-            role: "spinbutton",
-            desc: "Arrow-key date segments.",
-        },
-        PartRow {
-            name: "date_picker::Trigger / Popover",
-            role: "button/dialog",
-            desc: "Calendar toggle and dialog container.",
-        },
-    ],
-    props: &[PropRow {
-        name: "default_value",
-        ty: "CalendarDate / Option<DateRange>",
-        default: "2026-01-01",
-        desc: "Initial date or range.",
-    }],
-    variants_info: &[],
-    data_attrs: &[DataAttrRow {
-        attr: "data-state",
-        values: "open | closed",
-        target: "date-picker",
-        desc: "Popover visibility state.",
-    }],
-    keys: &[KeyRow {
-        key: "ArrowUp / ArrowDown / Escape",
-        scope: "date-segment",
-        behavior: "Increments segment or closes popover.",
-    }],
-    a11y_notes: "Trigger emits aria-haspopup=\"dialog\" and aria-controls linked to Popover.",
-};
-
-pub const TIME_FIELD_SPEC: ComponentDocSpec = ComponentDocSpec {
-    category: "Date, Time & Color · adoreka-headless",
-    title: "Time Field",
-    description: "Accessible segmented time input with Hour, Minute, and Second spinbuttons plus optional 12-hour AM/PM toggle.",
-    badge: Some("12h / 24h"),
-    styled_code: "use adoreka_kit::ui::time_field::{self, TimeSegmentKind, TimeValue};\nrsx! { time_field::Root { value: None, default_value: TimeValue::new(9, 15, 0), hour_12: true, time_field::Segment { kind: TimeSegmentKind::Hour } time_field::Separator {} time_field::Segment { kind: TimeSegmentKind::Minute } time_field::Period {} } }",
-    headless_code: "// Works with zero CSS.",
-    anatomy: "time_field::Root { Segment(Hour) Separator {} Segment(Minute) Separator {} Segment(Second) Period {} }",
-    parts: &[
-        PartRow {
-            name: "time_field::Root",
-            role: "group",
-            desc: "Coordinates TimeValue and 12h/24h mode.",
-        },
-        PartRow {
-            name: "time_field::Segment",
-            role: "spinbutton",
-            desc: "Wrapping Hour, Minute, or Second button.",
-        },
-        PartRow { name: "time_field::Period", role: "button", desc: "Toggles AM / PM." },
-    ],
-    props: &[
-        PropRow {
-            name: "hour_12",
-            ty: "bool",
-            default: "false",
-            desc: "Enables 12-hour clock display.",
-        },
-        PropRow {
-            name: "default_value",
-            ty: "TimeValue",
-            default: "00:00:00",
-            desc: "Initial time value.",
-        },
-    ],
-    variants_info: &[PropRow {
-        name: "TimeSegmentKind",
-        ty: "enum",
-        default: "required",
-        desc: "Hour | Minute | Second",
-    }],
-    data_attrs: &[DataAttrRow {
-        attr: "data-slot",
-        values: "time-field | time-segment | time-separator | time-period",
-        target: "div/button/span",
-        desc: "Time field slots.",
-    }],
-    keys: &[KeyRow {
-        key: "ArrowUp / ArrowDown",
-        scope: "time-segment",
-        behavior: "Steps unit with wrapping arithmetic.",
-    }],
-    a11y_notes: "Each segment exposes role=\"spinbutton\", aria-valuemin, aria-valuemax, and aria-valuenow.",
 };

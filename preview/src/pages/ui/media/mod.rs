@@ -4,8 +4,11 @@ mod demos_a;
 mod demos_b;
 mod demos_media;
 mod specs_a;
+mod specs_a2;
 mod specs_b;
+mod specs_b2;
 mod specs_c;
+mod specs_c2;
 
 use super::doc_shell::UiComponentEntry;
 
@@ -38,7 +41,7 @@ pub const MEDIA_ENTRIES: &[UiComponentEntry] = &[
         group: "Media & Workspace",
         badge: Some("3 vars"),
         summary: "Chat message bubbles with Start/End placement, 3 variants, and typing indicator.",
-        spec: &specs_a::BUBBLE_SPEC,
+        spec: &specs_a2::BUBBLE_SPEC,
         render: demos_a::render_bubble,
     },
     UiComponentEntry {
@@ -48,7 +51,7 @@ pub const MEDIA_ENTRIES: &[UiComponentEntry] = &[
         group: "Media & Workspace",
         badge: Some("2 axes"),
         summary: "Looping slide carousel supporting Horizontal and Vertical orientations and indicators.",
-        spec: &specs_a::CAROUSEL_SPEC,
+        spec: &specs_a2::CAROUSEL_SPEC,
         render: demos_a::render_carousel,
     },
     UiComponentEntry {
@@ -78,7 +81,7 @@ pub const MEDIA_ENTRIES: &[UiComponentEntry] = &[
         group: "Media & Workspace",
         badge: Some("3 roles"),
         summary: "Semantic <article> message card for User, Assistant, and System roles & statuses.",
-        spec: &specs_b::MESSAGE_SPEC,
+        spec: &specs_b2::MESSAGE_SPEC,
         render: demos_a::render_message,
     },
     UiComponentEntry {
@@ -88,7 +91,7 @@ pub const MEDIA_ENTRIES: &[UiComponentEntry] = &[
         group: "Media & Workspace",
         badge: Some("Chat"),
         summary: "Scrollable conversation viewport with accessible Jump-to-Bottom trigger.",
-        spec: &specs_b::MESSAGE_SCROLLER_SPEC,
+        spec: &specs_b2::MESSAGE_SCROLLER_SPEC,
         render: demos_b::render_message_scroller,
     },
     UiComponentEntry {
@@ -98,7 +101,7 @@ pub const MEDIA_ENTRIES: &[UiComponentEntry] = &[
         group: "Media & Workspace",
         badge: Some("Docs"),
         summary: "Headless PDF viewer state & toolbar with page, zoom, rotate, and fit/view modes.",
-        spec: &specs_b::PDF_VIEWER_SPEC,
+        spec: &specs_b2::PDF_VIEWER_SPEC,
         render: demos_media::render_pdf_viewer,
     },
     UiComponentEntry {
@@ -128,7 +131,7 @@ pub const MEDIA_ENTRIES: &[UiComponentEntry] = &[
         group: "Media & Workspace",
         badge: Some("Shell"),
         summary: "Searchable settings workspace with sidebar navigation, groups, and item controls.",
-        spec: &specs_c::SETTINGS_SPEC,
+        spec: &specs_c2::SETTINGS_SPEC,
         render: demos_b::render_settings,
     },
     UiComponentEntry {
@@ -138,7 +141,7 @@ pub const MEDIA_ENTRIES: &[UiComponentEntry] = &[
         group: "Media & Workspace",
         badge: Some("Media"),
         summary: "Accessible video player shell with play, mute, rate, PiP, fullscreen, and seek.",
-        spec: &specs_c::VIDEO_PLAYER_SPEC,
+        spec: &specs_c2::VIDEO_PLAYER_SPEC,
         render: demos_media::render_video_player,
     },
 ];

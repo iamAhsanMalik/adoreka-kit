@@ -1,9 +1,12 @@
 //! Dedicated per-component documentation pages for all 17 Actions & Form Controls.
 
 mod demos_a;
+mod demos_a2;
 mod demos_b;
 mod specs_a;
+mod specs_a2;
 mod specs_b;
+mod specs_b2;
 mod specs_c;
 
 use super::doc_shell::UiComponentEntry;
@@ -47,7 +50,7 @@ pub const ACTIONS_ENTRIES: &[UiComponentEntry] = &[
         group: "Actions & Forms",
         badge: Some("5 parts"),
         summary: "Compound field associating label, control, description, and error.",
-        spec: &specs_a::FIELD_SPEC,
+        spec: &specs_a2::FIELD_SPEC,
         render: demos_a::render_field,
     },
     UiComponentEntry {
@@ -57,7 +60,7 @@ pub const ACTIONS_ENTRIES: &[UiComponentEntry] = &[
         group: "Actions & Forms",
         badge: Some("2 parts"),
         summary: "Semantic <fieldset> and <legend> grouping for related controls.",
-        spec: &specs_a::FIELDSET_SPEC,
+        spec: &specs_a2::FIELDSET_SPEC,
         render: demos_a::render_fieldset,
     },
     UiComponentEntry {
@@ -67,8 +70,8 @@ pub const ACTIONS_ENTRIES: &[UiComponentEntry] = &[
         group: "Actions & Forms",
         badge: Some("Enterprise"),
         summary: "All-in-one form wrapper with required marker, hint, error, and count.",
-        spec: &specs_a::FORM_FIELD_SPEC,
-        render: demos_a::render_form_field,
+        spec: &specs_a2::FORM_FIELD_SPEC,
+        render: demos_a2::render_form_field,
     },
     UiComponentEntry {
         id: "ui-label",
@@ -77,8 +80,8 @@ pub const ACTIONS_ENTRIES: &[UiComponentEntry] = &[
         group: "Actions & Forms",
         badge: Some("A11y"),
         summary: "Accessible <label> primitive linking form controls via html_for.",
-        spec: &specs_a::LABEL_SPEC,
-        render: demos_a::render_label,
+        spec: &specs_a2::LABEL_SPEC,
+        render: demos_a2::render_label,
     },
     UiComponentEntry {
         id: "ui-number-field",
@@ -88,7 +91,7 @@ pub const ACTIONS_ENTRIES: &[UiComponentEntry] = &[
         badge: Some("5 parts"),
         summary: "Stepper input with min/max/step clamping and inc/dec buttons.",
         spec: &specs_c::NUMBER_FIELD_SPEC,
-        render: demos_a::render_number_field,
+        render: demos_a2::render_number_field,
     },
     UiComponentEntry {
         id: "ui-otp-input",
@@ -98,7 +101,7 @@ pub const ACTIONS_ENTRIES: &[UiComponentEntry] = &[
         badge: Some("3 modes"),
         summary: "One-time passcode slots with Numeric, Alphanumeric, and Alphabetic modes.",
         spec: &specs_c::OTP_INPUT_SPEC,
-        render: demos_a::render_otp_input,
+        render: demos_a2::render_otp_input,
     },
     UiComponentEntry {
         id: "ui-password-input",
@@ -147,7 +150,7 @@ pub const ACTIONS_ENTRIES: &[UiComponentEntry] = &[
         group: "Actions & Forms",
         badge: Some("Menu"),
         summary: "Primary action button paired with secondary dropdown action menu.",
-        spec: &specs_b::SPLIT_BUTTON_SPEC,
+        spec: &specs_b2::SPLIT_BUTTON_SPEC,
         render: demos_b::render_split_button,
     },
     UiComponentEntry {
@@ -157,7 +160,7 @@ pub const ACTIONS_ENTRIES: &[UiComponentEntry] = &[
         group: "Actions & Forms",
         badge: Some("ARIA"),
         summary: "On/off toggle switch with animated thumb and disabled state.",
-        spec: &specs_b::SWITCH_SPEC,
+        spec: &specs_b2::SWITCH_SPEC,
         render: demos_b::render_switch,
     },
     UiComponentEntry {
@@ -167,7 +170,7 @@ pub const ACTIONS_ENTRIES: &[UiComponentEntry] = &[
         group: "Actions & Forms",
         badge: Some("Pressed"),
         summary: "Standalone aria-pressed toggle button for toolbar actions.",
-        spec: &specs_b::TOGGLE_SPEC,
+        spec: &specs_b2::TOGGLE_SPEC,
         render: demos_b::render_toggle,
     },
     UiComponentEntry {
@@ -177,7 +180,7 @@ pub const ACTIONS_ENTRIES: &[UiComponentEntry] = &[
         group: "Actions & Forms",
         badge: Some("S / M"),
         summary: "Single- and multi-select toggle groups with roving keyboard focus.",
-        spec: &specs_b::TOGGLE_GROUP_SPEC,
+        spec: &specs_b2::TOGGLE_GROUP_SPEC,
         render: demos_b::render_toggle_group,
     },
 ];

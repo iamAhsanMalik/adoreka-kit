@@ -72,16 +72,16 @@ fn ConfirmDialogDemo() -> Element {
     let mut active = use_signal(|| None::<ConfirmTone>);
     rsx! {
         div { style: "display: flex; flex-wrap: wrap; gap: 0.5rem;",
-            for (label, tone) in [
-                ("Neutral", ConfirmTone::Neutral),
-                ("Warning", ConfirmTone::Warning),
-                ("Danger", ConfirmTone::Danger),
+            for (label, variant, tone) in [
+                ("Neutral", "outline", ConfirmTone::Neutral),
+                ("Warning", "secondary", ConfirmTone::Warning),
+                ("Danger", "danger", ConfirmTone::Danger),
             ] {
                 button {
                     key: "{label}",
                     r#type: "button",
                     "data-slot": "button",
-                    "data-variant": "outline",
+                    "data-variant": "{variant}",
                     "data-size": "sm",
                     onclick: move |_| active.set(Some(tone)),
                     "Open {label}"
@@ -92,7 +92,12 @@ fn ConfirmDialogDemo() -> Element {
             confirm_dialog::ConfirmDialog {
                 open: true,
                 tone,
-                title: format!("{} confirmation", tone.as_str()),
+                title: match tone {
+                    ConfirmTone::Neutral => "Confirm action",
+                    ConfirmTone::Warning => "Warning confirmation",
+                    ConfirmTone::Danger => "Danger confirmation",
+                }
+                .to_owned(),
                 description: "ConfirmDialog emits data-tone for styling destructive vs caution flows.".to_owned(),
                 confirm_label: "Confirm".to_owned(),
                 cancel_label: "Cancel".to_owned(),

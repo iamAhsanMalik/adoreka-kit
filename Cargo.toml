@@ -56,7 +56,7 @@ adoreka-grid = { path = "crates/grid/adoreka-grid", version = "0.1.0", default-f
 adoreka-attributes = { path = "crates/ui/adoreka-attributes", version = "0.1.0" }
 adoreka-headless = { path = "crates/ui/adoreka-headless", version = "0.1.0", default-features = false }
 adoreka-components = { path = "crates/ui/adoreka-components", version = "0.1.0", default-features = false }
-dx-docs-kit = { version = "0.1.0", git = "https://github.com/iamAhsanMalik/docs-kit", rev = "22e634dea401d5d89f1bdea2339ebcea3b801e76" }
+dx-docs-kit = { version = "0.1.0", git = "https://github.com/iamAhsanMalik/docs-kit", rev = "9cd23ecd692a89d20980b3ea5b550355b4b4ee01" }
 
 [package]
 name = "adoreka-kit"

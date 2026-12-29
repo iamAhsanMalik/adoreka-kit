@@ -10,8 +10,45 @@ pub const COMBOBOX_SPEC: ComponentDocSpec = ComponentDocSpec {
     title: "Combobox",
     description: "Filterable autocomplete input paired with a popup listbox, aria-activedescendant tracking, and outside/Escape dismissal.",
     badge: Some("ARIA"),
-    styled_code: "use adoreka_kit::ui::combobox;\nrsx! { combobox::Root::<String> { open: None, combobox::Input { placeholder: \"Search...\" } combobox::Popup { combobox::Item { index: 0, value: \"a\".into(), \"Alpha\" } } } }",
-    headless_code: "// Omit AdorekaStyles for unstyled WAI-ARIA combobox.",
+    styled_code: r#"use adoreka_kit::ui::combobox;
+use dioxus::prelude::*;
+
+#[component]
+pub fn FrameworkCombobox() -> Element {
+    let mut picked = use_signal(|| "Dioxus 0.8".to_owned());
+    rsx! {
+        combobox::Root::<String> {
+            open: None,
+            default_value: Some("Dioxus 0.8".to_owned()),
+            on_value_change: move |v: String| picked.set(v),
+            combobox::Input { placeholder: "Pick framework…" }
+            combobox::Popup {
+                combobox::Item { index: 0, value: "Dioxus 0.8".to_owned(),
+                    combobox::ItemIndicator { "✓" }
+                    "Dioxus 0.8"
+                }
+                combobox::Item { index: 1, value: "Rust 2024".to_owned(),
+                    combobox::ItemIndicator { "✓" }
+                    "Rust 2024"
+                }
+            }
+        }
+    }
+}"#,
+    headless_code: r#"use adoreka_kit::ui::combobox;
+use dioxus::prelude::*;
+
+#[component]
+pub fn HeadlessCombobox() -> Element {
+    rsx! {
+        combobox::Root::<String> { open: None,
+            combobox::Input { placeholder: "Search…" }
+            combobox::Popup {
+                combobox::Item { index: 0, value: "dioxus".to_owned(), "Dioxus 0.8" }
+            }
+        }
+    }
+}"#,
     anatomy: "combobox::Root<T> { Input {} Popup { Item { ItemIndicator {} } Empty {} } }",
     parts: &[
         PartRow {
@@ -85,8 +122,44 @@ pub const COMMAND_SPEC: ComponentDocSpec = ComponentDocSpec {
     title: "Command",
     description: "Inline filterable action palette primitive with semantic groups, group labels, separators, and disabled commands.",
     badge: Some("Filter"),
-    styled_code: "use adoreka_kit::ui::command;\nrsx! { command::Root { on_select, command::Input {} command::List { command::Group { command::GroupLabel { \"Actions\" } command::Item { index: 0, value: \"run\".into(), \"Run\" } } } } }",
-    headless_code: "// Works with zero CSS.",
+    styled_code: r#"use adoreka_kit::ui::command;
+use dioxus::prelude::*;
+
+#[component]
+pub fn QuickCommandList() -> Element {
+    let mut last = use_signal(|| "Ready".to_owned());
+    rsx! {
+        command::Root { on_select: move |v: String| last.set(v),
+            command::Input { placeholder: "Type a command…" }
+            command::List {
+                command::Group {
+                    command::GroupLabel { "Actions" }
+                    command::Item { index: 0, value: "new-chart".to_owned(), "New Chart" }
+                    command::Item { index: 1, value: "export-csv".to_owned(), "Export CSV" }
+                }
+                command::Separator {}
+                command::Group {
+                    command::GroupLabel { "Settings" }
+                    command::Item { index: 2, value: "disabled".to_owned(), disabled: true, "Disabled" }
+                }
+            }
+        }
+    }
+}"#,
+    headless_code: r#"use adoreka_kit::ui::command;
+use dioxus::prelude::*;
+
+#[component]
+pub fn HeadlessCommand() -> Element {
+    rsx! {
+        command::Root { on_select: move |_v: String| {},
+            command::Input { placeholder: "Search commands…" }
+            command::List {
+                command::Item { index: 0, value: "run".to_owned(), "Run" }
+            }
+        }
+    }
+}"#,
     anatomy: "command::Root { Input {} List { Group { GroupLabel {} Item {} } Separator {} Empty {} } }",
     parts: &[
         PartRow {
@@ -139,8 +212,44 @@ pub const FILE_DROPZONE_SPEC: ComponentDocSpec = ComponentDocSpec {
     title: "File Dropzone",
     description: "Accessible drag-and-drop file picker backed by native <label> and <input type=\"file\"> with per-file upload lifecycle states.",
     badge: Some("Upload"),
-    styled_code: "use adoreka_kit::ui::file_dropzone::*;\nrsx! { FileDropzone { accept: \".csv,.json\", files, on_files_selected, on_remove_file } }",
-    headless_code: "// Native file input semantics with zero CSS.",
+    styled_code: r#"use adoreka_kit::ui::file_dropzone::{DropzoneFile, DropzoneFileStatus, FileDropzone};
+use dioxus::prelude::*;
+
+#[component]
+pub fn DatasetDropzone() -> Element {
+    let mut files = use_signal(|| vec![
+        DropzoneFile::new("metrics.csv").size_label("1.4 MB").status(DropzoneFileStatus::Uploaded),
+    ]);
+    rsx! {
+        FileDropzone {
+            title: "Drop CSV or JSON datasets here",
+            hint: "Max 25 MB per file",
+            accept: ".csv,.json",
+            files: files.read().clone(),
+            on_files_selected: move |names: Vec<String>| {
+                files.with_mut(|list| list.extend(names.into_iter().map(DropzoneFile::new)));
+            },
+            on_remove_file: move |idx: usize| {
+                files.with_mut(|list| if idx < list.len() { list.remove(idx); });
+            },
+        }
+    }
+}"#,
+    headless_code: r#"use adoreka_kit::ui::file_dropzone::{DropzoneFile, FileDropzone};
+use dioxus::prelude::*;
+
+#[component]
+pub fn HeadlessDropzone() -> Element {
+    let files: Vec<DropzoneFile> = Vec::new();
+    rsx! {
+        FileDropzone {
+            accept: ".csv,.json",
+            files,
+            on_files_selected: move |_| {},
+            on_remove_file: move |_| {},
+        }
+    }
+}"#,
     anatomy: "FileDropzone { id, accept, multiple, disabled, title, hint, files, on_files_selected, on_remove_file }",
     parts: &[PartRow {
         name: "FileDropzone",
@@ -187,102 +296,4 @@ pub const FILE_DROPZONE_SPEC: ComponentDocSpec = ComponentDocSpec {
         behavior: "Opens native file browser.",
     }],
     a11y_notes: "Every remove button includes an explicit aria-label naming the file.",
-};
-
-pub const FILTER_TOOLBAR_SPEC: ComponentDocSpec = ComponentDocSpec {
-    category: "Selection & Search · adoreka-headless",
-    title: "Filter Toolbar",
-    description: "Composable role=\"search\" landmark pairing a search input, primary pill filters, secondary category pills, and right-aligned clusters.",
-    badge: Some("Search"),
-    styled_code: "use adoreka_kit::ui::filter_toolbar::*;\nrsx! { FilterToolbar { query, primary_items, active_primary, category_items, active_category } }",
-    headless_code: "// Works unstyled or with AdorekaStyles.",
-    anatomy: "FilterToolbar { header, search, FilterPillGroup(primary), right_clusters, FilterPillGroup(category) }",
-    parts: &[
-        PartRow {
-            name: "FilterToolbar",
-            role: "search",
-            desc: "Search landmark coordinating query and pill groups.",
-        },
-        PartRow {
-            name: "FilterPillGroup",
-            role: "group",
-            desc: "Mutually exclusive aria-pressed pill buttons.",
-        },
-    ],
-    props: &[
-        PropRow {
-            name: "primary_items / category_items",
-            ty: "Vec<FilterPillOption>",
-            default: "[]",
-            desc: "Pill options with optional icons.",
-        },
-        PropRow {
-            name: "on_query_change",
-            ty: "Option<EventHandler<String>>",
-            default: "None",
-            desc: "Fired on search input.",
-        },
-    ],
-    variants_info: &[],
-    data_attrs: &[DataAttrRow {
-        attr: "data-active",
-        values: "present",
-        target: "filter-pill",
-        desc: "Active pill state.",
-    }],
-    keys: &[KeyRow {
-        key: "Enter / Space",
-        scope: "filter-pill",
-        behavior: "Activates selected filter pill.",
-    }],
-    a11y_notes: "Uses role=\"search\", labelled pill groups, and aria-pressed toggle states.",
-};
-
-pub const LISTBOX_SPEC: ComponentDocSpec = ComponentDocSpec {
-    category: "Selection & Search · adoreka-headless",
-    title: "Listbox",
-    description: "Single- and multi-select listbox container supporting vertical and horizontal orientations with roving tabindex.",
-    badge: Some("S / M"),
-    styled_code: "use adoreka_kit::ui::listbox;\nrsx! { listbox::Root::<String> { multiple: true, listbox::Option { index: 0, value: \"a\".into(), \"Alpha\" } } }",
-    headless_code: "// Zero CSS required.",
-    anatomy: "listbox::Root<T> { multiple, horizontal, listbox::Option { index, value, disabled } }",
-    parts: &[
-        PartRow {
-            name: "listbox::Root<T>",
-            role: "listbox",
-            desc: "Manages selection list and orientation.",
-        },
-        PartRow {
-            name: "listbox::Option<T>",
-            role: "option",
-            desc: "Selectable option with roving focus.",
-        },
-    ],
-    props: &[
-        PropRow {
-            name: "multiple",
-            ty: "bool",
-            default: "false",
-            desc: "Enables multi-selection.",
-        },
-        PropRow {
-            name: "horizontal",
-            ty: "bool",
-            default: "false",
-            desc: "Switches ArrowLeft/Right navigation.",
-        },
-    ],
-    variants_info: &[],
-    data_attrs: &[DataAttrRow {
-        attr: "data-state / data-orientation",
-        values: "selected|unselected / vertical|horizontal",
-        target: "listbox/option",
-        desc: "State tokens.",
-    }],
-    keys: &[KeyRow {
-        key: "Arrow keys / Home / End",
-        scope: "listbox-option",
-        behavior: "Moves roving focus.",
-    }],
-    a11y_notes: "Sets aria-multiselectable, aria-orientation, and aria-selected.",
 };

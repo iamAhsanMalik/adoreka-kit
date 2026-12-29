@@ -1,29 +1,123 @@
 //! Live variant demos for Actions & Form Controls (part 1: first 9 primitives).
 
-use adoreka_kit::ui::{
-    checkbox, choice_cards, copy_button, field, fieldset, form_field, label, number_field,
-    otp_input,
-};
+use adoreka_kit::ui::{checkbox, choice_cards, copy_button, field, fieldset};
 use dioxus::prelude::*;
 
 pub fn render_checkbox(_s: bool) -> Element {
+    rsx! { CheckboxDemo {} }
+}
+
+#[component]
+fn CheckboxGlyph(indeterminate: bool) -> Element {
+    if indeterminate {
+        rsx! {
+            svg {
+                width: "12", height: "12", view_box: "0 0 16 16", fill: "none",
+                stroke: "currentColor", stroke_width: "2.2", stroke_linecap: "round",
+                "aria-hidden": "true",
+                line { x1: "3.5", y1: "8", x2: "12.5", y2: "8" }
+            }
+        }
+    } else {
+        rsx! {
+            svg {
+                width: "12", height: "12", view_box: "0 0 16 16", fill: "none",
+                stroke: "currentColor", stroke_width: "2.2", stroke_linecap: "round", stroke_linejoin: "round",
+                "aria-hidden": "true",
+                polyline { points: "3.5 8.5 6.5 11.5 12.5 4.5" }
+            }
+        }
+    }
+}
+
+#[component]
+fn CheckboxDemo() -> Element {
+    let mut email = use_signal(|| true);
+    let mut sms = use_signal(|| false);
+    let mut push = use_signal(|| true);
+
+    let selected_count =
+        usize::from(*email.read()) + usize::from(*sms.read()) + usize::from(*push.read());
+    let parent_state = match selected_count {
+        0 => checkbox::CheckboxState::Unchecked,
+        3 => checkbox::CheckboxState::Checked,
+        _ => checkbox::CheckboxState::Indeterminate,
+    };
+
     rsx! {
-        div { style: "display: flex; flex-wrap: wrap; gap: 1rem; align-items: center;",
-            label { style: "display: inline-flex; gap: 0.5rem; align-items: center;",
-                checkbox::Root { default_checked: checkbox::CheckboxState::Unchecked, aria_label: "Unchecked", checkbox::Indicator {} }
-                "Unchecked"
+        div { style: "display: flex; flex-direction: column; gap: 1.25rem; width: 100%;",
+            div { style: "display: flex; flex-wrap: wrap; gap: 1rem; align-items: center;",
+                label { style: "display: inline-flex; gap: 0.5rem; align-items: center; cursor: pointer;",
+                    checkbox::Root { default_checked: checkbox::CheckboxState::Unchecked, aria_label: "Unchecked",
+                        checkbox::Indicator { CheckboxGlyph { indeterminate: false } }
+                    }
+                    "Unchecked"
+                }
+                label { style: "display: inline-flex; gap: 0.5rem; align-items: center; cursor: pointer;",
+                    checkbox::Root { default_checked: checkbox::CheckboxState::Checked, aria_label: "Checked",
+                        checkbox::Indicator { CheckboxGlyph { indeterminate: false } }
+                    }
+                    "Checked"
+                }
+                label { style: "display: inline-flex; gap: 0.5rem; align-items: center; cursor: pointer;",
+                    checkbox::Root { default_checked: checkbox::CheckboxState::Indeterminate, aria_label: "Indeterminate",
+                        checkbox::Indicator { CheckboxGlyph { indeterminate: true } }
+                    }
+                    "Indeterminate"
+                }
+                label { style: "display: inline-flex; gap: 0.5rem; align-items: center; opacity: 0.6;",
+                    checkbox::Root { disabled: true, default_checked: checkbox::CheckboxState::Checked, aria_label: "Disabled checked",
+                        checkbox::Indicator { CheckboxGlyph { indeterminate: false } }
+                    }
+                    "Disabled"
+                }
             }
-            label { style: "display: inline-flex; gap: 0.5rem; align-items: center;",
-                checkbox::Root { default_checked: checkbox::CheckboxState::Checked, aria_label: "Checked", checkbox::Indicator { "✓" } }
-                "Checked"
-            }
-            label { style: "display: inline-flex; gap: 0.5rem; align-items: center;",
-                checkbox::Root { default_checked: checkbox::CheckboxState::Indeterminate, aria_label: "Indeterminate", checkbox::Indicator { "–" } }
-                "Indeterminate"
-            }
-            label { style: "display: inline-flex; gap: 0.5rem; align-items: center;",
-                checkbox::Root { disabled: true, default_checked: checkbox::CheckboxState::Checked, aria_label: "Disabled", checkbox::Indicator { "✓" } }
-                "Disabled"
+            div { style: "display: flex; flex-direction: column; gap: 0.6rem; padding: 0.85rem 1rem; border-radius: var(--kit-radius, 8px); border: 1px solid var(--kit-border, currentColor);",
+                label { style: "display: inline-flex; gap: 0.55rem; align-items: center; font-weight: 600; cursor: pointer;",
+                    checkbox::Root {
+                        checked: Some(parent_state),
+                        aria_label: "Select all notification channels",
+                        on_checked_change: move |next| {
+                            let all = next == checkbox::CheckboxState::Checked;
+                            email.set(all);
+                            sms.set(all);
+                            push.set(all);
+                        },
+                        checkbox::Indicator {
+                            CheckboxGlyph { indeterminate: parent_state == checkbox::CheckboxState::Indeterminate }
+                        }
+                    }
+                    "Notification channels ({selected_count}/3)"
+                }
+                div { style: "display: flex; flex-wrap: wrap; gap: 1rem; padding-left: 1.5rem;",
+                    label { style: "display: inline-flex; gap: 0.5rem; align-items: center; cursor: pointer;",
+                        checkbox::Root {
+                            checked: Some(if *email.read() { checkbox::CheckboxState::Checked } else { checkbox::CheckboxState::Unchecked }),
+                            aria_label: "Email alerts",
+                            on_checked_change: move |next| email.set(next == checkbox::CheckboxState::Checked),
+                            checkbox::Indicator { CheckboxGlyph { indeterminate: false } }
+                        }
+                        "Email"
+                    }
+                    label { style: "display: inline-flex; gap: 0.5rem; align-items: center; cursor: pointer;",
+                        checkbox::Root {
+                            checked: Some(if *sms.read() { checkbox::CheckboxState::Checked } else { checkbox::CheckboxState::Unchecked }),
+                            aria_label: "SMS alerts",
+                            on_checked_change: move |next| sms.set(next == checkbox::CheckboxState::Checked),
+                            checkbox::Indicator { CheckboxGlyph { indeterminate: false } }
+                        }
+                        "SMS"
+                    }
+                    label { style: "display: inline-flex; gap: 0.5rem; align-items: center; cursor: pointer;",
+                        checkbox::Root {
+                            checked: Some(if *push.read() { checkbox::CheckboxState::Checked } else { checkbox::CheckboxState::Unchecked }),
+                            aria_label: "Push alerts",
+                            on_checked_change: move |next| push.set(next == checkbox::CheckboxState::Checked),
+                            checkbox::Indicator { CheckboxGlyph { indeterminate: false } }
+                        }
+                        "Push"
+                    }
+                }
             }
         }
     }
@@ -63,14 +157,18 @@ pub fn render_copy_button(_s: bool) -> Element {
 
 #[component]
 fn CopyButtonDemo() -> Element {
-    let mut status = use_signal(|| "Ready".to_owned());
+    let mut status = use_signal(|| "Click to copy CLI command".to_owned());
+    let cmd = "cargo add adoreka-kit --no-default-features --features ui-full";
     rsx! {
-        div { style: "display: flex; flex-wrap: wrap; gap: 0.75rem; align-items: center;",
-            copy_button::CopyButton {
-                text: "cargo add adoreka-kit --no-default-features --features ui-full",
-                label: "Copy install cmd",
-                copied_label: "Copied!",
-                on_copied: move |_| status.set("Copied install command".to_owned()),
+        div { style: "display: flex; flex-direction: column; gap: 0.65rem; align-items: flex-start;",
+            div { class: "ak-copy-bar",
+                code { "{cmd}" }
+                copy_button::CopyButton {
+                    text: cmd,
+                    label: "Copy",
+                    copied_label: "Copied ✓",
+                    on_copied: move |_| status.set("Copied install command to clipboard".to_owned()),
+                }
             }
             span { style: "font-size: 0.75rem; color: var(--kit-fg-secondary);", "{status.read()}" }
         }
@@ -79,7 +177,7 @@ fn CopyButtonDemo() -> Element {
 
 pub fn render_field(_s: bool) -> Element {
     rsx! {
-        div { style: "display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 1rem;",
+        div { style: "display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 1rem; width: 100%;",
             field::Root {
                 field::Label { "Workspace Slug" }
                 field::Control {
@@ -93,9 +191,8 @@ pub fn render_field(_s: bool) -> Element {
                 field::Label { "API Endpoint" }
                 field::Control {
                     input_type: "url",
-                    placeholder: "https://",
+                    placeholder: "https://api.example.com",
                     "data-size": "sm",
-                    "data-invalid": "true",
                 }
                 field::Error { "Must use HTTPS scheme." }
             }
@@ -105,90 +202,32 @@ pub fn render_field(_s: bool) -> Element {
 
 pub fn render_fieldset(_s: bool) -> Element {
     rsx! {
-        fieldset::Root {
-            fieldset::Legend { "Notification Preferences" }
-            label { style: "display: inline-flex; gap: 0.5rem; align-items: center;",
-                checkbox::Root { default_checked: checkbox::CheckboxState::Checked, aria_label: "Email alerts", checkbox::Indicator { "✓" } }
-                "Email alerts"
-            }
-            label { style: "display: inline-flex; gap: 0.5rem; align-items: center;",
-                checkbox::Root { aria_label: "Weekly digest", checkbox::Indicator {} }
-                "Weekly digest"
-            }
-        }
-    }
-}
-
-pub fn render_form_field(_s: bool) -> Element {
-    rsx! {
-        div { style: "display: flex; flex-direction: column; gap: 0.875rem; max-width: 24rem;",
-            form_field::FormField {
-                for_id: "ff-name",
-                label: "Project Name",
-                required: true,
-                hint: "Visible in workspace switcher.",
-                character_count: Some((11, Some(40))),
-                input { id: "ff-name", r#type: "text", "data-slot": "input", "data-size": "sm", value: "Adoreka Kit" }
-            }
-            form_field::FormField {
-                for_id: "ff-domain",
-                label: "Custom Domain",
-                error: "Domain is already claimed by another team.",
-                input { id: "ff-domain", r#type: "text", "data-slot": "input", "data-size": "sm", "data-invalid": "true", value: "docs.example.com" }
-            }
-        }
-    }
-}
-
-pub fn render_label(_s: bool) -> Element {
-    rsx! {
-        div { style: "display: flex; flex-direction: column; gap: 0.375rem; max-width: 20rem;",
-            label::Root { html_for: "lbl-demo-input", "Display Name" }
-            input { id: "lbl-demo-input", r#type: "text", "data-slot": "input", "data-size": "sm", placeholder: "Click the label above to focus" }
-        }
-    }
-}
-
-pub fn render_number_field(_s: bool) -> Element {
-    rsx! {
-        number_field::Root { default_value: 12.0, min: 0.0, max: 100.0, step: 2.0,
-            number_field::Group {
-                number_field::Decrement { "−" }
-                number_field::Input { aria_label: "Quantity" }
-                number_field::Increment { "+" }
-            }
-        }
-    }
-}
-
-pub fn render_otp_input(_s: bool) -> Element {
-    rsx! {
-        div { style: "display: flex; flex-direction: column; gap: 0.875rem;",
-            div {
-                span { style: "display: block; font-size: 0.75rem; color: var(--kit-fg-secondary); margin-bottom: 0.25rem;", "Numeric (6 digits with separator)" }
-                otp_input::Root { length: 6, pattern: otp_input::OtpPattern::Numeric,
-                    otp_input::Group {
-                        otp_input::Slot { index: 0 }
-                        otp_input::Slot { index: 1 }
-                        otp_input::Slot { index: 2 }
+        div { style: "display: grid; grid-template-columns: repeat(auto-fit, minmax(220px, 1fr)); gap: 1rem; width: 100%;",
+            fieldset::Root {
+                fieldset::Legend { "Notification Preferences" }
+                p { style: "margin: 0 0 0.5rem; font-size: 0.75rem; color: var(--kit-fg-secondary);",
+                    "Choose how deployment alerts reach your team."
+                }
+                label { style: "display: inline-flex; gap: 0.5rem; align-items: center; cursor: pointer;",
+                    checkbox::Root { default_checked: checkbox::CheckboxState::Checked, aria_label: "Email alerts",
+                        checkbox::Indicator { CheckboxGlyph { indeterminate: false } }
                     }
-                    otp_input::Separator { "—" }
-                    otp_input::Group {
-                        otp_input::Slot { index: 3 }
-                        otp_input::Slot { index: 4 }
-                        otp_input::Slot { index: 5 }
+                    "Email alerts"
+                }
+                label { style: "display: inline-flex; gap: 0.5rem; align-items: center; cursor: pointer;",
+                    checkbox::Root { aria_label: "Weekly digest",
+                        checkbox::Indicator { CheckboxGlyph { indeterminate: false } }
                     }
+                    "Weekly digest"
                 }
             }
-            div {
-                span { style: "display: block; font-size: 0.75rem; color: var(--kit-fg-secondary); margin-bottom: 0.25rem;", "Alphanumeric (4 chars)" }
-                otp_input::Root { length: 4, pattern: otp_input::OtpPattern::Alphanumeric,
-                    otp_input::Group {
-                        otp_input::Slot { index: 0 }
-                        otp_input::Slot { index: 1 }
-                        otp_input::Slot { index: 2 }
-                        otp_input::Slot { index: 3 }
+            fieldset::Root { disabled: true,
+                fieldset::Legend { "Archived Channel (Disabled)" }
+                label { style: "display: inline-flex; gap: 0.5rem; align-items: center; opacity: 0.6;",
+                    checkbox::Root { disabled: true, aria_label: "Legacy webhook",
+                        checkbox::Indicator { CheckboxGlyph { indeterminate: false } }
                     }
+                    "Legacy webhook"
                 }
             }
         }

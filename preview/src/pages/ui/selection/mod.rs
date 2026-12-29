@@ -3,7 +3,9 @@
 mod demos;
 mod search_field_demo;
 mod specs_a;
+mod specs_a2;
 mod specs_b;
+mod specs_b2;
 
 use super::doc_shell::UiComponentEntry;
 
@@ -56,7 +58,7 @@ pub const SELECTION_ENTRIES: &[UiComponentEntry] = &[
         group: "Selection & Search",
         badge: Some("Search"),
         summary: "Composable search landmark combining input, primary pills, and category groups.",
-        spec: &specs_a::FILTER_TOOLBAR_SPEC,
+        spec: &specs_a2::FILTER_TOOLBAR_SPEC,
         render: demos::render_filter_toolbar,
     },
     UiComponentEntry {
@@ -66,7 +68,7 @@ pub const SELECTION_ENTRIES: &[UiComponentEntry] = &[
         group: "Selection & Search",
         badge: Some("S / M"),
         summary: "Single- and multi-select listbox with vertical or horizontal roving tabindex.",
-        spec: &specs_a::LISTBOX_SPEC,
+        spec: &specs_a2::LISTBOX_SPEC,
         render: demos::render_listbox,
     },
     UiComponentEntry {
@@ -76,7 +78,7 @@ pub const SELECTION_ENTRIES: &[UiComponentEntry] = &[
         group: "Selection & Search",
         badge: Some("S / M"),
         summary: "Single- and multi-select dropdown with groups, indicators, and typeahead.",
-        spec: &specs_b::SELECT_SPEC,
+        spec: &specs_b2::SELECT_SPEC,
         render: demos::render_select,
     },
     UiComponentEntry {
@@ -86,7 +88,7 @@ pub const SELECTION_ENTRIES: &[UiComponentEntry] = &[
         group: "Selection & Search",
         badge: Some("Roving"),
         summary: "Single/multi selectable tag list with Delete/Backspace removal and remove buttons.",
-        spec: &specs_b::TAG_GROUP_SPEC,
+        spec: &specs_b2::TAG_GROUP_SPEC,
         render: demos::render_tag_group,
     },
     UiComponentEntry {
@@ -96,7 +98,7 @@ pub const SELECTION_ENTRIES: &[UiComponentEntry] = &[
         group: "Selection & Search",
         badge: Some("Chips"),
         summary: "Enter/comma chip entry with duplicate gating, max_tags limit, and Backspace pop.",
-        spec: &specs_b::TAG_INPUT_SPEC,
+        spec: &specs_b2::TAG_INPUT_SPEC,
         render: demos::render_tag_input,
     },
 ];

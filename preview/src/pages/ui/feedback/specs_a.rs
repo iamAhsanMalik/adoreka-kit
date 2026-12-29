@@ -2,7 +2,7 @@
 
 use dx_docs_kit::prelude::*;
 
-use crate::charts_data::{DataAttrRow, KeyRow};
+use crate::charts_data::DataAttrRow;
 use crate::pages::ui::doc_shell::ComponentDocSpec;
 
 pub const ALERT_SPEC: ComponentDocSpec = ComponentDocSpec {
@@ -10,8 +10,30 @@ pub const ALERT_SPEC: ComponentDocSpec = ComponentDocSpec {
     title: "Alert",
     description: "Semantic role=\"alert\" callout banner supporting 5 severities: Default, Info, Success, Warning, and Destructive.",
     badge: Some("5 vars"),
-    styled_code: "use adoreka_kit::ui::alert::{self, AlertVariant};\nrsx! { alert::Root { variant: AlertVariant::Warning, alert::Title { \"Notice\" } alert::Description { \"Quota near limit.\" } } }",
-    headless_code: "// Works unstyled with zero CSS.",
+    styled_code: r#"use adoreka_kit::ui::alert::{self, AlertVariant};
+use dioxus::prelude::*;
+
+#[component]
+pub fn QuotaAlert() -> Element {
+    rsx! {
+        alert::Root { variant: AlertVariant::Warning,
+            alert::Title { "Quota Notice" }
+            alert::Description { "You have used 82% of your monthly API quota." }
+        }
+    }
+}"#,
+    headless_code: r#"use adoreka_kit::ui::alert::{self, AlertVariant};
+use dioxus::prelude::*;
+
+#[component]
+pub fn HeadlessAlert() -> Element {
+    rsx! {
+        alert::Root { variant: AlertVariant::Info,
+            alert::Title { "Notice" }
+            alert::Description { "Quota near limit." }
+        }
+    }
+}"#,
     anatomy: "alert::Root { variant, Title {} Description {} }",
     parts: &[
         PartRow { name: "alert::Root", role: "alert", desc: "Status/error banner container." },
@@ -48,8 +70,27 @@ pub const EMPTY_STATE_SPEC: ComponentDocSpec = ComponentDocSpec {
     title: "Empty State",
     description: "Semantic zero-data placeholder displaying optional icon, title, description, CTA button, and compact density variant.",
     badge: Some("Status"),
-    styled_code: "use adoreka_kit::ui::empty_state::EmptyState;\nrsx! { EmptyState { title: \"No results\".into(), description: \"Try another filter.\".into(), compact: false } }",
-    headless_code: "// Emits role=\"status\" with zero CSS.",
+    styled_code: r#"use adoreka_kit::ui::empty_state::EmptyState;
+use dioxus::prelude::*;
+
+#[component]
+pub fn DatasetsEmptyState() -> Element {
+    rsx! {
+        EmptyState {
+            title: "No datasets yet".to_owned(),
+            description: "Upload a CSV or JSON file to start exploring.".to_owned(),
+            compact: false,
+            action: rsx! { button { "Upload dataset" } },
+        }
+    }
+}"#,
+    headless_code: r#"use adoreka_kit::ui::empty_state::EmptyState;
+use dioxus::prelude::*;
+
+#[component]
+pub fn HeadlessEmptyState() -> Element {
+    rsx! { EmptyState { title: "No results".to_owned(), description: "Try another filter.".to_owned(), compact: false } }
+}"#,
     anatomy: "EmptyState { title, description?, icon?, action?, compact }",
     parts: &[PartRow { name: "EmptyState", role: "status", desc: "Centered status container." }],
     props: &[PropRow {
@@ -74,8 +115,26 @@ pub const LOADING_STATE_SPEC: ComponentDocSpec = ComponentDocSpec {
     title: "Loading & Skeleton",
     description: "Polite aria-busy LoadingState announcement paired with decorative animated Skeleton placeholders honoring prefers-reduced-motion.",
     badge: Some("Busy"),
-    styled_code: "use adoreka_kit::ui::loading_state::*;\nrsx! { LoadingState { label: \"Loading…\".into() } Skeleton { width: \"100%\".into(), height: \"1rem\".into() } }",
-    headless_code: "// Pure semantic aria-busy status + aria-hidden placeholders.",
+    styled_code: r#"use adoreka_kit::ui::loading_state::{LoadingState, Skeleton};
+use dioxus::prelude::*;
+
+#[component]
+pub fn TelemetryLoading() -> Element {
+    rsx! {
+        LoadingState { label: "Syncing telemetry…".to_owned(), compact: false }
+        Skeleton { width: "100%".to_owned(), height: "1rem".to_owned(), rounded: true }
+    }
+}"#,
+    headless_code: r#"use adoreka_kit::ui::loading_state::{LoadingState, Skeleton};
+use dioxus::prelude::*;
+
+#[component]
+pub fn HeadlessLoading() -> Element {
+    rsx! {
+        LoadingState { label: "Loading…".to_owned() }
+        Skeleton { width: "100%".to_owned(), height: "1rem".to_owned() }
+    }
+}"#,
     anatomy: "LoadingState { label, compact }  |  Skeleton { width?, height?, rounded }",
     parts: &[
         PartRow { name: "LoadingState", role: "status", desc: "Polite live loading readout." },
@@ -96,113 +155,4 @@ pub const LOADING_STATE_SPEC: ComponentDocSpec = ComponentDocSpec {
     }],
     keys: &[],
     a11y_notes: "Skeleton animation stops under prefers-reduced-motion: reduce (WCAG 2.3.3).",
-};
-
-pub const METER_SPEC: ComponentDocSpec = ComponentDocSpec {
-    category: "Feedback & Status · adoreka-headless",
-    title: "Meter",
-    description: "Scalar measurement indicator exposing WAI-ARIA role=\"meter\" with clamped min/max bounds and formatted percentage readout.",
-    badge: Some("Scalar"),
-    styled_code: "use adoreka_kit::ui::meter;\nrsx! { meter::Root { value: 64.0, min: 0.0, max: 100.0, meter::Label { \"Disk\" } meter::Value {} meter::Track { meter::Indicator {} } } }",
-    headless_code: "// Works with zero CSS.",
-    anatomy: "meter::Root { Label {} Value {} Track { Indicator {} } }",
-    parts: &[
-        PartRow {
-            name: "meter::Root",
-            role: "meter",
-            desc: "Clamps value and computes percentage.",
-        },
-        PartRow {
-            name: "meter::Label / Value / Track / Indicator",
-            role: "span/div",
-            desc: "Linked label and scaled fill bar.",
-        },
-    ],
-    props: &[PropRow {
-        name: "value / min / max",
-        ty: "f64",
-        default: "required / 0 / 100",
-        desc: "Scalar reading and bounds.",
-    }],
-    variants_info: &[],
-    data_attrs: &[DataAttrRow {
-        attr: "data-slot",
-        values: "meter | -label | -value | -track | -indicator",
-        target: "all parts",
-        desc: "Meter slots.",
-    }],
-    keys: &[],
-    a11y_notes: "Automatically links Label to Root via aria-labelledby and sets aria-value* bounds.",
-};
-
-pub const NOTIFICATIONS_SPEC: ComponentDocSpec = ComponentDocSpec {
-    category: "Feedback & Status · adoreka-headless",
-    title: "Notifications",
-    description: "Accessible notification bell popover with unread count badge, Info/Success/Warning/Error kinds, mark-all-read, and footer CTA.",
-    badge: Some("4 kinds"),
-    styled_code: "use adoreka_kit::ui::notifications::*;\nrsx! { NotificationPopover { items, on_mark_all_read, on_select } }",
-    headless_code: "// Same API without AdorekaStyles.",
-    anatomy: "NotificationPopover { items: Vec<NotificationItem>, default_open, footer_label, on_mark_all_read, on_select }",
-    parts: &[PartRow {
-        name: "NotificationPopover",
-        role: "button/region",
-        desc: "Bell trigger with live unread count and list.",
-    }],
-    props: &[PropRow {
-        name: "items",
-        ty: "Vec<NotificationItem>",
-        default: "required",
-        desc: "Records with id, title, time, kind, unread.",
-    }],
-    variants_info: &[PropRow {
-        name: "NotificationKind",
-        ty: "enum",
-        default: "Info",
-        desc: "Info | Success | Warning | Error",
-    }],
-    data_attrs: &[DataAttrRow {
-        attr: "data-kind / data-unread",
-        values: "info | success | warning | error",
-        target: "notification-item",
-        desc: "Kind and unread markers.",
-    }],
-    keys: &[KeyRow {
-        key: "Escape",
-        scope: "notification-popover",
-        behavior: "Closes notification panel.",
-    }],
-    a11y_notes: "Trigger aria-label dynamically announces the exact unread notification count.",
-};
-
-pub const PROGRESS_SPEC: ComponentDocSpec = ComponentDocSpec {
-    category: "Feedback & Status · adoreka-headless",
-    title: "Progress",
-    description: "Determinate, complete, and indeterminate progress bar exposing role=\"progressbar\", state tokens, and scaled indicator.",
-    badge: Some("Det/Indet"),
-    styled_code: "use adoreka_kit::ui::progress;\nrsx! { progress::Root { value: Some(64.0), max: 100.0, progress::Indicator {} } }",
-    headless_code: "// Omit AdorekaStyles for raw role=\"progressbar\".",
-    anatomy: "progress::Root { value: Option<f64>, max, Indicator {} }",
-    parts: &[
-        PartRow {
-            name: "progress::Root",
-            role: "progressbar",
-            desc: "Manages loading/complete/indeterminate state.",
-        },
-        PartRow { name: "progress::Indicator", role: "div", desc: "Width-scaled fill element." },
-    ],
-    props: &[PropRow {
-        name: "value",
-        ty: "Option<f64>",
-        default: "None",
-        desc: "None renders indeterminate state.",
-    }],
-    variants_info: &[],
-    data_attrs: &[DataAttrRow {
-        attr: "data-state",
-        values: "indeterminate | loading | complete",
-        target: "progress/indicator",
-        desc: "Progress phase.",
-    }],
-    keys: &[],
-    a11y_notes: "Omits aria-valuenow when indeterminate per WAI-ARIA specification.",
 };

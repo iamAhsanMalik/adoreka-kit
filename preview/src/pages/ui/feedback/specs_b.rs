@@ -10,8 +10,25 @@ pub const SOUND_SPEC: ComponentDocSpec = ComponentDocSpec {
     title: "Sound Feedback",
     description: "Zero-eval UI sound cue context supporting Subtle, Crisp, and Muted presets, sanitized SoundTuner bounds, and accessible mute toggle.",
     badge: Some("Audio"),
-    styled_code: "use adoreka_kit::ui::sound::{self, SoundEvent, SoundProfile};\nrsx! { sound::Provider { default_profile: SoundProfile::Subtle, sound::Toggle { \"Sound\" } } }",
-    headless_code: "// Pure Rust state context (zero document::eval).",
+    styled_code: r#"use adoreka_kit::ui::sound::{self, SoundEvent, SoundProfile};
+use dioxus::prelude::*;
+
+#[component]
+pub fn SoundFeedbackDemo() -> Element {
+    rsx! {
+        sound::Provider { default_profile: SoundProfile::Subtle,
+            sound::Toggle { "Sound" }
+            sound::Region { "Audio cues active" }
+        }
+    }
+}"#,
+    headless_code: r#"use adoreka_kit::ui::sound::{self, SoundProfile};
+use dioxus::prelude::*;
+
+#[component]
+pub fn HeadlessSound() -> Element {
+    rsx! { sound::Provider { default_profile: SoundProfile::Subtle, sound::Toggle { "Sound" } } }
+}"#,
     anatomy: "sound::Provider { Region { Toggle {} } }  // use_sound().play(SoundEvent::Click)",
     parts: &[
         PartRow {
@@ -64,8 +81,20 @@ pub const SPINNER_SPEC: ComponentDocSpec = ComponentDocSpec {
     title: "Spinner",
     description: "Accessible indeterminate loading spinner exposing role=\"status\" and honoring prefers-reduced-motion.",
     badge: Some("Status"),
-    styled_code: "use adoreka_kit::ui::spinner;\nrsx! { spinner::Root { label: \"Loading\" } }",
-    headless_code: "// Emits role=\"status\" span with zero CSS.",
+    styled_code: r#"use adoreka_kit::ui::spinner;
+use dioxus::prelude::*;
+
+#[component]
+pub fn LoadingSpinner() -> Element {
+    rsx! { spinner::Root { label: "Loading workspace…".to_owned() } }
+}"#,
+    headless_code: r#"use adoreka_kit::ui::spinner;
+use dioxus::prelude::*;
+
+#[component]
+pub fn HeadlessSpinner() -> Element {
+    rsx! { spinner::Root { label: "Loading".to_owned() } }
+}"#,
     anatomy: "spinner::Root { label }",
     parts: &[PartRow {
         name: "spinner::Root",
@@ -94,8 +123,24 @@ pub const THEME_SPEC: ComponentDocSpec = ComponentDocSpec {
     title: "Theme Provider",
     description: "Headless theme context managing Light, Dark, and System color modes via data-theme and use_theme().",
     badge: Some("3 modes"),
-    styled_code: "use adoreka_kit::ui::theme::{self, ThemeMode};\nrsx! { theme::Provider { default_mode: ThemeMode::System, theme::Toggle { cycle: true, \"Theme\" } } }",
-    headless_code: "// Pure data-theme state provider.",
+    styled_code: r#"use adoreka_kit::ui::theme::{self, ThemeMode};
+use dioxus::prelude::*;
+
+#[component]
+pub fn AppThemeProvider() -> Element {
+    rsx! {
+        theme::Provider { default_mode: ThemeMode::System,
+            theme::Toggle { cycle: true, "Switch Theme" }
+        }
+    }
+}"#,
+    headless_code: r#"use adoreka_kit::ui::theme::{self, ThemeMode};
+use dioxus::prelude::*;
+
+#[component]
+pub fn HeadlessTheme() -> Element {
+    rsx! { theme::Provider { default_mode: ThemeMode::System, theme::Toggle { cycle: true, "Theme" } } }
+}"#,
     anatomy: "theme::Provider { default_mode, Toggle { cycle } }",
     parts: &[
         PartRow {
@@ -133,111 +178,4 @@ pub const THEME_SPEC: ComponentDocSpec = ComponentDocSpec {
         behavior: "Switches active theme mode.",
     }],
     a11y_notes: "Default aria-label describes color theme switching clearly.",
-};
-
-pub const THEME_TOGGLE_SPEC: ComponentDocSpec = ComponentDocSpec {
-    category: "Feedback & Status · adoreka-headless",
-    title: "Theme Toggle",
-    description: "Controlled or uncontrolled color-scheme switcher offering Icon, Pill, and 3-option Segmented variants.",
-    badge: Some("3 vars"),
-    styled_code: "use adoreka_kit::ui::theme_toggle::*;\nrsx! { ThemeToggle { toggle_variant: ThemeToggleVariant::Segmented, on_change } }",
-    headless_code: "// Works unstyled or with AdorekaStyles.",
-    anatomy: "ThemeToggle { mode?, default_mode, toggle_variant, show_label, on_change }",
-    parts: &[PartRow {
-        name: "ThemeToggle",
-        role: "button|group",
-        desc: "Single button or 3-option mode group.",
-    }],
-    props: &[PropRow {
-        name: "toggle_variant",
-        ty: "ThemeToggleVariant",
-        default: "Icon",
-        desc: "Icon, Pill, or Segmented.",
-    }],
-    variants_info: &[PropRow {
-        name: "ThemeToggleVariant",
-        ty: "enum",
-        default: "Icon",
-        desc: "Icon | Pill | Segmented",
-    }],
-    data_attrs: &[DataAttrRow {
-        attr: "data-variant / data-mode / data-active",
-        values: "icon | pill | segmented",
-        target: "theme-toggle",
-        desc: "Layout and active mode.",
-    }],
-    keys: &[KeyRow {
-        key: "Enter / Space",
-        scope: "theme-toggle",
-        behavior: "Selects or cycles color mode.",
-    }],
-    a11y_notes: "Segmented mode uses role=\"group\" with aria-pressed on each candidate option.",
-};
-
-pub const TOAST_SPEC: ComponentDocSpec = ComponentDocSpec {
-    category: "Feedback & Status · adoreka-headless",
-    title: "Toast",
-    description: "Live-region toast notification system supporting 5 severities, 3 emphasis variants, 6 viewport positions, and use_toast() queue.",
-    badge: Some("5 types"),
-    styled_code: "use adoreka_kit::ui::toast::{self, ToastPosition, ToastType, ToastVariant};\nrsx! { toast::Provider { position: ToastPosition::BottomRight, toast::List { toast::Root { toast_type: ToastType::Success, variant: ToastVariant::Subtle, toast::Title { \"Saved\" } } } } }",
-    headless_code: "// Omit AdorekaStyles for raw role=\"status\"/\"alert\" toasts.",
-    anatomy: "toast::Provider { List { Root { Title {} Description {} Action {} Close {} } } }",
-    parts: &[
-        PartRow {
-            name: "toast::Provider / List",
-            role: "region",
-            desc: "Toast queue context and polite live region.",
-        },
-        PartRow {
-            name: "toast::Root / Title / Description / Action / Close",
-            role: "status|alert/button",
-            desc: "Notification surface and actions.",
-        },
-    ],
-    props: &[
-        PropRow {
-            name: "toast_type / variant",
-            ty: "ToastType / ToastVariant",
-            default: "Info / Default",
-            desc: "Severity and emphasis.",
-        },
-        PropRow {
-            name: "position",
-            ty: "ToastPosition",
-            default: "BottomRight",
-            desc: "Viewport anchor corner.",
-        },
-    ],
-    variants_info: &[
-        PropRow {
-            name: "ToastType",
-            ty: "enum",
-            default: "Info",
-            desc: "Success | Error | Warning | Info | Loading",
-        },
-        PropRow {
-            name: "ToastVariant",
-            ty: "enum",
-            default: "Default",
-            desc: "Default | Solid | Subtle",
-        },
-        PropRow {
-            name: "ToastPosition",
-            ty: "enum",
-            default: "BottomRight",
-            desc: "TopLeft | TopCenter | TopRight | BottomLeft | BottomCenter | BottomRight",
-        },
-    ],
-    data_attrs: &[DataAttrRow {
-        attr: "data-type / data-variant / data-position",
-        values: "success|error|warning|info|loading",
-        target: "toast/provider",
-        desc: "Style and placement tokens.",
-    }],
-    keys: &[KeyRow {
-        key: "Enter / Space",
-        scope: "toast-action / toast-close",
-        behavior: "Invokes action or dismisses toast.",
-    }],
-    a11y_notes: "Automatically upgrades ToastType::Error to role=\"alert\" and uses role=\"status\" for all other types.",
 };
