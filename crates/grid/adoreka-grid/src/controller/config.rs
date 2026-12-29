@@ -9,7 +9,8 @@ use crate::column::{KeyedValueFn, SortKeyFn, SortNumFn};
 /// Configuration passed to [`crate::use_data_grid`].
 #[derive(Clone)]
 pub struct HeadlessGridConfig<T: Clone + PartialEq + 'static> {
-    /// Backing row slice wrapped in `Rc<[T]>` for O(1) change detection.
+    /// Backing row slice wrapped in `Rc<[T]>` with O(1) pointer-equality fast path
+    /// (prefer `use_memo`/`Signal` for large datasets) and value-equality fallback.
     pub rows: Rc<[T]>,
     /// Extracts a stable string identifier per row.
     pub row_id: fn(&T) -> String,
@@ -33,7 +34,7 @@ pub struct HeadlessGridConfig<T: Clone + PartialEq + 'static> {
 
 impl<T: Clone + PartialEq + 'static> PartialEq for HeadlessGridConfig<T> {
     fn eq(&self, other: &Self) -> bool {
-        Rc::ptr_eq(&self.rows, &other.rows)
+        (Rc::ptr_eq(&self.rows, &other.rows) || self.rows.as_ref() == other.rows.as_ref())
             && std::ptr::fn_addr_eq(self.row_id, other.row_id)
             && crate::column::opt_fn_addr_eq(self.search_text, other.search_text)
             && self.keyed_values.len() == other.keyed_values.len()

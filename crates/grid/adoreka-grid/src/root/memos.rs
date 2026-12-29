@@ -8,9 +8,13 @@ use dioxus::prelude::*;
 use super::query::{build_grid_query, engine_columns};
 use crate::column::{GridColumn, SortKeyFn, opt_fn_addr_eq};
 
-pub(super) fn sync_rows_prop<T: 'static>(rows: &Rc<[T]>) -> Signal<Rc<[T]>> {
+pub(super) fn sync_rows_prop<T: PartialEq + 'static>(rows: &Rc<[T]>) -> Signal<Rc<[T]>> {
     let mut sig = use_signal(|| Rc::clone(rows));
-    if !Rc::ptr_eq(&sig.peek(), rows) {
+    let changed = {
+        let cur = sig.peek();
+        !Rc::ptr_eq(&cur, rows) && cur.as_ref() != rows.as_ref()
+    };
+    if changed {
         sig.set(Rc::clone(rows));
     }
     sig

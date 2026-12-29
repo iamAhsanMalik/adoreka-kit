@@ -3,8 +3,8 @@
 use std::rc::Rc;
 
 use adoreka_grid::{
-    CellValue, Filter, FilterChips, GridColumn, GridDensity, Pagination, Root,
-    use_data_grid_context,
+    CellValue, DataGridProps, Filter, FilterChips, GridColumn, GridDensity, HeadlessGridConfig,
+    Pagination, Root, RootProps, use_data_grid_context,
 };
 use dioxus::core::NoOpMutations;
 use dioxus::prelude::*;
@@ -108,4 +108,108 @@ fn grid_column_implements_debug() {
     assert!(formatted.contains("GridColumn"));
     assert!(formatted.contains("name"));
     assert!(formatted.contains("<fn>"));
+}
+
+fn row_id_fn(r: &Row) -> String {
+    r.id.to_string()
+}
+
+fn check_root_eq() -> Element {
+    let rows_a = sample_rows();
+    let rows_b = sample_rows();
+    assert!(!Rc::ptr_eq(&rows_a, &rows_b));
+
+    let mut modified_vec = rows_a.to_vec();
+    modified_vec[0].name = "Updated".into();
+    let rows_modified: Rc<[Row]> = Rc::from(modified_vec);
+    let rows_shorter: Rc<[Row]> = Rc::from(&rows_a[..3]);
+
+    let cols = sample_cols();
+    let selectable = ReadSignal::from(use_signal(|| false));
+    let loading = ReadSignal::from(use_signal(|| false));
+    let children = VNode::empty();
+    let make_root = |rows: Rc<[Row]>| RootProps {
+        rows,
+        columns: cols.clone(),
+        row_id: row_id_fn,
+        page_size: 25,
+        density: GridDensity::default(),
+        selectable,
+        loading,
+        search_text: None,
+        persist_key: None,
+        remote_page: None,
+        on_query: None,
+        attributes: Vec::new(),
+        children: children.clone(),
+    };
+    let root_a = make_root(Rc::clone(&rows_a));
+    let root_b = make_root(Rc::clone(&rows_b));
+    let root_mod = make_root(rows_modified);
+    let root_short = make_root(rows_shorter);
+    assert!(root_a == root_b);
+    assert!(root_a != root_mod);
+    assert!(root_a != root_short);
+    rsx! {}
+}
+
+#[test]
+fn rows_prop_uses_value_equality_fallback_for_fresh_rc_allocations() {
+    let rows_a = sample_rows();
+    let rows_b = sample_rows();
+    assert!(!Rc::ptr_eq(&rows_a, &rows_b));
+
+    let mut modified_vec = rows_a.to_vec();
+    modified_vec[0].name = "Updated".into();
+    let rows_modified: Rc<[Row]> = Rc::from(modified_vec);
+    let rows_shorter: Rc<[Row]> = Rc::from(&rows_a[..3]);
+
+    let cfg_a = HeadlessGridConfig::new(Rc::clone(&rows_a), row_id_fn);
+    let cfg_b = HeadlessGridConfig::new(Rc::clone(&rows_b), row_id_fn);
+    let cfg_mod = HeadlessGridConfig::new(Rc::clone(&rows_modified), row_id_fn);
+    let cfg_short = HeadlessGridConfig::new(Rc::clone(&rows_shorter), row_id_fn);
+    assert!(cfg_a == cfg_b);
+    assert!(cfg_a != cfg_mod);
+    assert!(cfg_a != cfg_short);
+
+    let cols = sample_cols();
+    let make_grid = |rows: Rc<[Row]>| DataGridProps {
+        rows,
+        columns: cols.clone(),
+        row_id: row_id_fn,
+        page_size: 25,
+        density: GridDensity::default(),
+        selectable: false,
+        loading: false,
+        virtualize: false,
+        row_height: 40.0,
+        viewport_height: 420.0,
+        persist_key: None,
+        export_csv_filename: None,
+        show_totals: true,
+        on_cell_edit: None,
+        on_row_click: None,
+        on_selection: None,
+        empty: None,
+        loading_slot: None,
+        footer: None,
+        toolbar: None,
+        render_detail: None,
+        search_text: None,
+        search_placeholder: "Search...".to_string(),
+        empty_message: "No rows found.".to_string(),
+        remote_page: None,
+        on_query: None,
+        attributes: Vec::new(),
+    };
+    let grid_a = make_grid(rows_a);
+    let grid_b = make_grid(rows_b);
+    let grid_mod = make_grid(rows_modified);
+    let grid_short = make_grid(rows_shorter);
+    assert!(grid_a == grid_b);
+    assert!(grid_a != grid_mod);
+    assert!(grid_a != grid_short);
+
+    let mut dom = VirtualDom::new(check_root_eq);
+    dom.rebuild_in_place();
 }
