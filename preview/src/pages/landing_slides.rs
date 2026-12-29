@@ -36,7 +36,7 @@ const UI_SNIPPET: &str = r#"# Headless only (zero CSS bytes)
 adoreka-kit = { version = "0.1", default-features = false, features = ["ui"] }
 
 # Opt-in Adoreka Design System (@layer adoreka.components)
-adoreka-kit = { version = "0.1", default-features = false, features = ["ui-styled"] }"#;
+adoreka-kit = { version = "0.1", default-features = false, features = ["ui-core", "ui-forms"] }"#;
 
 const GRID_SNIPPET: &str = r#"# Virtualized 100K-row pure-Rust Data Grid
 adoreka-kit = { version = "0.1", default-features = false, features = ["data-grid"] }"#;
@@ -165,7 +165,7 @@ fn PillarSlidePanel(active: &'static str, on_navigate: EventHandler<&'static str
                 CodeBlock { title: "Cargo.toml", code: UI_SNIPPET }
                 div { class: "ak-slide-copy",
                     h3 { "Headless-First UI with Opt-In Layered Styling" }
-                    p { "Base ui ships zero CSS so Tailwind and custom design systems never fight specificity. Opt into ui-styled for @layer adoreka.components." }
+                    p { "Every pillar ships zero CSS so Tailwind and custom design systems never fight specificity. Demo styles live strictly in the preview docs app." }
                     button {
                         r#type: "button",
                         class: "ak-slide-cta",

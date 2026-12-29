@@ -18,6 +18,7 @@ use dx_docs_kit::browser;
 use dx_docs_kit::prelude::*;
 
 const FAVICON: Asset = asset!("/assets/favicon.svg");
+const CHARTS_CSS: Asset = asset!("/assets/adoreka-charts.css");
 const GRID_CSS: Asset = asset!("/assets/adoreka-grid.css");
 const LANDING_CSS: Asset = asset!("/assets/landing.css");
 static FAVICON_HREF: OnceLock<String> = OnceLock::new();
@@ -99,7 +100,7 @@ fn App() -> Element {
     let favicon_href = FAVICON_HREF.get_or_init(|| FAVICON.to_string()).as_str();
 
     rsx! {
-        style { {adoreka_kit::styled::CHARTS_CSS} }
+        document::Stylesheet { href: CHARTS_CSS }
         document::Stylesheet { href: GRID_CSS }
         document::Stylesheet { href: LANDING_CSS }
         DocsShell {
@@ -178,8 +179,8 @@ fn App() -> Element {
 
 fn quick_install_for(pkg: &str) -> &'static str {
     match pkg {
-        "ui" => "cargo add adoreka-kit -F ui-styled",
-        "data-grid" => "cargo add adoreka-kit -F data-grid-styled",
+        "ui" => "cargo add adoreka-kit -F ui-full",
+        "data-grid" => "cargo add adoreka-kit -F data-grid-full",
         "charts" => "cargo add adoreka-kit -F charts-full",
         _ => "cargo add adoreka-kit",
     }

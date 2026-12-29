@@ -21,44 +21,6 @@ fn render_with_effects(root: fn() -> Element) -> String {
 }
 
 #[test]
-fn css_enforces_world_map_touch_action_bottom_left_card_and_callout_contrast() {
-    let css = include_str!("../assets/adoreka-charts.css");
-    assert!(css.contains("@layer adoreka.tokens, adoreka.components;"));
-    assert!(!css.to_ascii_lowercase().contains("!important"));
-    assert!(css.contains("@media (prefers-reduced-motion: reduce)"));
-
-    let canvas_rule = css
-        .split(".adoreka-styled [data-world-map-canvas] {")
-        .nth(1)
-        .and_then(|s| s.split('}').next())
-        .unwrap_or_default();
-    assert!(
-        canvas_rule.contains("touch-action: none;"),
-        "world map canvas CSS must disable browser pan/zoom gestures: {canvas_rule}"
-    );
-
-    let bl_rule = css
-        .split(r#".adoreka-styled [data-world-map-card][data-placement="bottom-left"] {"#)
-        .nth(1)
-        .and_then(|s| s.split('}').next())
-        .unwrap_or_default();
-    assert!(bl_rule.contains("top: auto;"), "bottom-left must clear top: {bl_rule}");
-    assert!(
-        bl_rule.contains("inset-inline-end: auto;"),
-        "bottom-left must clear inset-inline-end: {bl_rule}"
-    );
-    assert!(bl_rule.contains("bottom: 16px;"), "bottom-left must anchor bottom: {bl_rule}");
-    assert!(
-        bl_rule.contains("inset-inline-start: 16px;"),
-        "bottom-left must anchor start: {bl_rule}"
-    );
-
-    assert!(css.contains(".adoreka-styled [data-world-map-overlay-svg]"));
-    assert!(css.contains(".adoreka-styled [data-world-map-callout] rect"));
-    assert!(css.contains(".adoreka-styled [data-world-map-callout] text"));
-}
-
-#[test]
 fn world_map_defaults_auto_rotate_off_sets_touch_action_and_wires_a11y_table() {
     #[component]
     fn Host() -> Element {

@@ -1,6 +1,6 @@
 //! UI Pillar Page 3: Enterprise widgets & app-shell overlays.
 
-use adoreka_kit::styled::{AdorekaStyles, AdorekaTheme, Button, ButtonVariant, UiDensity};
+use adoreka_components::{AdorekaStyles, AdorekaTheme, Button, ButtonVariant, UiDensity};
 use adoreka_kit::ui::{
     ThemeMode, code_block, command_palette, confirm_dialog, notifications, page_header, pricing,
     stat_card, switcher, timeline, user_menu,

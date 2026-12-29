@@ -4,10 +4,10 @@ This file is the **single canonical source of truth** for every human contributo
 
 ## 1. Headless-First & Vertical-Slice Architecture
 
-1. **Headless-First Feature Contract (Opt-In Styling):**
-   - Base pillar features (`ui`, `charts`, `data-grid`, `charts-full`) are **headless-first** — zero CSS, zero theme assets, zero styling opinions.
-   - Design-system styling is strictly opt-in via `styled` (or per-pillar `ui-styled`, `charts-styled`, `data-grid-styled`) using layered CSS (`@layer adoreka.tokens, adoreka.components`).
-   - Headless builds (`cargo check --no-default-features --features ui`) MUST compile with zero CSS/theme crate overhead.
+1. **100% Pure-Headless Library Contract (Demo Styling in `preview/` Only):**
+   - Publishable library crates (`adoreka-kit`, `adoreka-headless`, `adoreka-charts`, `adoreka-charts-core`, `adoreka-grid`, `adoreka-grid-core`, `adoreka-attributes`) are **100% pure headless** — zero CSS files, zero theme assets, zero `styled` features.
+   - Reference/demo stylesheets (`preview/assets/adoreka-*.css`) and the internal theme crate (`adoreka-components`, `publish = false`) live strictly for `preview/` and visual/Axe testing; `xtask` blocks any publishable crate from shipping `.css` files or declaring `styled*` features.
+   - Root `adoreka-kit` uses `default = []` so consumers opt into only the exact pillars and fine-grained modules they need (`ui-core`, `ui-forms`, `ui-data`, `ui-media`, `ui-sound`, `ui-enterprise`, `charts-*`, `data-grid`, `data-grid-serde`).
 2. **Canonical Directory Layout:**
    - In this umbrella crate (`adoreka-kit`), every pillar lives in its own module directory (`src/charts/mod.rs`, `src/ui/mod.rs`, `src/data_grid/mod.rs`, `src/styled/mod.rs`). Never dump pillar code into `src/lib.rs`.
    - In standalone component crates (`adoreka-headless`, `adoreka-components`, `adoreka-charts`, `adoreka-grid`), every component/feature MUST be an independent **vertical slice** (`src/<slice>/{mod.rs, context.rs, root.rs, trigger.rs, content.rs, tests.rs}`).

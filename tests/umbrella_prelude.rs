@@ -10,25 +10,21 @@ fn umbrella_prelude_exports_metadata() {
     assert_eq!(pillars().len(), 3);
 }
 
-#[cfg(feature = "ui")]
+#[cfg(any(
+    feature = "ui",
+    feature = "ui-core",
+    feature = "ui-forms",
+    feature = "ui-data",
+    feature = "ui-media",
+    feature = "ui-sound",
+    feature = "ui-enterprise",
+    feature = "ui-full",
+))]
 #[test]
 fn umbrella_prelude_includes_ui_headless() {
     assert_eq!(aria_bool(true), "true");
     assert_eq!(data_flag(true), Some(""));
     assert_eq!(roving_next_index(0, 3, 1, true), 1);
-}
-
-#[cfg(feature = "ui-styled")]
-#[test]
-fn umbrella_prelude_includes_ui_styled_and_css() {
-    assert_ne!(TOKENS_CSS, "");
-    assert_ne!(CORE_CSS, "");
-    assert_ne!(DATA_CSS, "");
-    assert_ne!(NAVIGATION_CSS, "");
-    assert_ne!(ENTERPRISE_CSS, "");
-    assert_eq!(adoreka_kit::styled::DATA_CSS, DATA_CSS);
-    assert_eq!(adoreka_kit::styled::NAVIGATION_CSS, NAVIGATION_CSS);
-    let _variant = ButtonVariant::default();
 }
 
 #[cfg(feature = "data-grid")]

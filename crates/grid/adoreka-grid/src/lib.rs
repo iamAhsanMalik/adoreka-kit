@@ -8,7 +8,7 @@
 //! - **`use_data_grid` controller hook** for 100% custom consumer-owned layouts.
 //! - **Batteries-included [`DataGrid`] component** wired over those exact compound parts.
 //! - **Zero `document::eval`** — all browser integrations use typed `wasm32` `web_sys` APIs.
-//! - **Opt-in layered CSS** ([`STYLED_CSS`] behind `feature = "styled"`).
+//! - **100% pure headless** — zero bundled CSS; style emitted `data-slot` attributes freely.
 
 #![forbid(unsafe_code)]
 
@@ -44,10 +44,6 @@ pub use parts::{
 pub use root::{Root, RootProps};
 pub use styled::{DataGrid, DataGridProps};
 pub use virtualize::virtual_window;
-
-/// Opt-in Adoreka Design System stylesheet (`@layer adoreka.tokens, adoreka.components;`).
-#[cfg(feature = "styled")]
-pub const STYLED_CSS: &str = include_str!("../assets/adoreka-grid.css");
 
 /// Non-colliding prelude re-exporting high-level Data Grid types, hooks, and helpers.
 ///

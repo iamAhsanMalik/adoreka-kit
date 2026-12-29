@@ -56,25 +56,25 @@ const FEATURE_ROWS: &[PropRow] = &[
         name: "ui",
         ty: "feature",
         default: "OFF",
-        desc: "Headless Dioxus 0.8 UI primitives (wired to adoreka-headless; opt-in styling via ui-styled).",
+        desc: "Headless Dioxus 0.8 UI primitives (backed by adoreka-headless; zero bundled CSS).",
     },
     PropRow {
         name: "data-grid",
         ty: "feature",
         default: "OFF",
-        desc: "Virtualized high-throughput Data Grid (wired to adoreka-grid; opt-in styling via data-grid-styled).",
+        desc: "Virtualized high-throughput Data Grid (backed by adoreka-grid; zero bundled CSS).",
     },
     PropRow {
-        name: "styled",
+        name: "ui-*",
         ty: "feature",
         default: "OFF",
-        desc: "Opt-in Adoreka Design System CSS layers (or per-pillar ui-styled, charts-styled, data-grid-styled).",
+        desc: "Granular pure-headless UI groups (ui-core, ui-forms, ui-data, ui-media, ui-sound, ui-enterprise, ui-full).",
     },
     PropRow {
         name: "full",
         ty: "feature",
         default: "OFF",
-        desc: "Enables every pillar and opt-in styled layer available in the current adoreka-kit release.",
+        desc: "Enables all pure-headless pillars (charts-full, ui-full, data-grid-full) with zero bundled CSS.",
     },
 ];
 

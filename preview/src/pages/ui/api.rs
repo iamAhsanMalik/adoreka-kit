@@ -14,7 +14,7 @@ pub fn UiApiPage() -> Element {
             DocHeader {
                 eyebrow: "UI Pillar · Reference",
                 title: "105-Primitive API & Accessibility",
-                description: "Complete family index for adoreka_kit::ui (adoreka-headless) and opt-in layered tokens for adoreka_kit::styled (adoreka-components).",
+                description: "Complete family index for adoreka_kit::ui (adoreka-headless) and preview-only reference tokens.",
             }
         }
 

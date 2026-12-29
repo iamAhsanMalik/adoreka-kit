@@ -2,7 +2,7 @@
 
 use std::collections::HashSet;
 
-use adoreka_kit::styled::Input;
+use adoreka_components::Input;
 use adoreka_kit::ui::{
     CalendarDate, HsvColor, accordion, avatar, calendar, checkbox, collapsible, color_picker,
     combobox, radio_group, select, slider, switch, tabs, tag_group, toggle, toggle_group, toolbar,

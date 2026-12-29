@@ -1,6 +1,6 @@
 //! Live interactive variant demos for all 5 styled primitives in `adoreka-components`.
 
-use adoreka_kit::styled::{
+use adoreka_components::{
     AdorekaTheme, Badge, BadgeSize, BadgeVariant, Button, ButtonSize, ButtonVariant, Card,
     CardContent, CardDescription, CardFooter, CardHeader, CardTitle, CardVariant, IconButton,
     Input, InputSize, Textarea, UiDensity,

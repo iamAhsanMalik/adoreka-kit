@@ -13,10 +13,6 @@ pub mod card;
 pub mod input;
 pub mod theme;
 
-#[cfg(feature = "charts")]
-pub use adoreka_charts;
-#[cfg(feature = "data-grid")]
-pub use adoreka_grid;
 pub use adoreka_headless;
 
 pub use badge::{Badge, BadgeSize, BadgeVariant};

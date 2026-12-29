@@ -1,6 +1,7 @@
 //! URL and XML attribute sanitization helpers shared by headless primitives.
 
 /// Returns `true` when `url` matches an explicitly allowlisted safe scheme or relative path.
+#[cfg(any(feature = "core", feature = "data", feature = "media", feature = "enterprise"))]
 pub(crate) fn is_safe_url(
     url: &str,
     allow_blob: bool,
@@ -33,18 +34,21 @@ pub(crate) fn is_safe_url(
 }
 
 /// Validates a resource, media, or PDF URL, permitting `http(s)`, safe `blob:`, and relative paths.
+#[cfg(any(feature = "media", feature = "enterprise"))]
 pub(crate) fn sanitize_resource_url(url: &str) -> Option<String> {
     let trimmed = url.trim();
     is_safe_url(trimmed, true, false, false).then(|| trimmed.to_owned())
 }
 
 /// Validates a navigation hyperlink URL, permitting `http(s)`, `mailto:`, `#`, and relative paths.
+#[cfg(any(feature = "core", feature = "enterprise"))]
 pub(crate) fn sanitize_href(url: &str) -> Option<String> {
     let trimmed = url.trim();
     is_safe_url(trimmed, false, true, true).then(|| trimmed.to_owned())
 }
 
 /// Escapes special characters for safe interpolation inside quoted XML/SVG attribute values.
+#[cfg(feature = "data")]
 pub(crate) fn escape_xml_attr(value: &str) -> String {
     let mut out = String::with_capacity(value.len());
     for ch in value.chars() {

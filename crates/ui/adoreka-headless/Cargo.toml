@@ -18,7 +18,34 @@ include = ["src/**", "tests/**", "Cargo.toml"]
 workspace = true
 
 [features]
-default = []
+default = ["core", "forms"]
+full = ["core", "forms", "data", "media", "sound", "enterprise"]
+# Upstream Base-UI/Radix-class WAI-ARIA primitives & foundational core helpers.
+core = []
+# Form inputs, validation wrappers, OTP, password, search, rating, and questionnaires.
+forms = []
+# Data display, markdown parser, line diff, QR/Code-128B encoders, and tree view.
+data = []
+# Audio/video/PDF viewers, carousel, lightbox, and image primitives (enables media DOM bindings).
+media = [
+    "web-sys/HtmlAudioElement",
+    "web-sys/HtmlMediaElement",
+    "web-sys/HtmlVideoElement",
+]
+# WebAudio synthesis helper (enables 8 WebAudio web-sys bindings only when opted in).
+sound = [
+    "web-sys/AudioContext",
+    "web-sys/AudioContextState",
+    "web-sys/AudioDestinationNode",
+    "web-sys/AudioNode",
+    "web-sys/AudioParam",
+    "web-sys/BaseAudioContext",
+    "web-sys/GainNode",
+    "web-sys/OscillatorNode",
+    "web-sys/OscillatorType",
+]
+# Enterprise shells, chat UI, command palettes, notifications, settings, and user menus.
+enterprise = []
 
 [dependencies]
 adoreka-attributes = { workspace = true }
@@ -30,12 +57,6 @@ js-sys = "0.3"
 wasm-bindgen = "0.2"
 web-sys = { version = "0.3", features = [
     "AddEventListenerOptions",
-    "AudioContext",
-    "AudioContextState",
-    "AudioDestinationNode",
-    "AudioNode",
-    "AudioParam",
-    "BaseAudioContext",
     "Blob",
     "BlobPropertyBag",
     "Clipboard",
@@ -47,21 +68,15 @@ web-sys = { version = "0.3", features = [
     "Element",
     "Event",
     "EventTarget",
-    "GainNode",
     "HtmlAnchorElement",
-    "HtmlAudioElement",
     "HtmlElement",
     "HtmlImageElement",
     "HtmlInputElement",
-    "HtmlMediaElement",
     "HtmlTextAreaElement",
-    "HtmlVideoElement",
     "KeyboardEvent",
     "Navigator",
     "Node",
     "NodeList",
-    "OscillatorNode",
-    "OscillatorType",
     "Storage",
     "Url",
     "VisualViewport",
@@ -70,6 +85,110 @@ web-sys = { version = "0.3", features = [
 
 [dev-dependencies]
 dioxus-ssr.workspace = true
+
+[[test]]
+name = "pr1_security_and_panics"
+required-features = ["full"]
+
+[[test]]
+name = "pr47_regressions"
+required-features = ["full"]
+
+[[test]]
+name = "pr50_reactivity_and_a11y"
+required-features = ["full"]
+
+[[test]]
+name = "pr6_upstream_parity_batch_d"
+required-features = ["full"]
+
+[[test]]
+name = "pr61_content_display"
+required-features = ["full"]
+
+[[test]]
+name = "pr61_forms_inputs"
+required-features = ["full"]
+
+[[test]]
+name = "pr61_media_workspace"
+required-features = ["full"]
+
+[[test]]
+name = "pr61_overlays_enterprise"
+required-features = ["full"]
+
+[[test]]
+name = "pr7_wave3_media_qr_and_audio"
+required-features = ["full"]
+
+[[test]]
+name = "pr8_wave3_interactive_widgets"
+required-features = ["full"]
+
+[[test]]
+name = "review_qr_barcode"
+required-features = ["full"]
+
+[[test]]
+name = "ssr_enterprise_primitives"
+required-features = ["full"]
+
+[[test]]
+name = "ssr_media_and_chat"
+required-features = ["full"]
+
+[[test]]
+name = "ssr_pr42"
+required-features = ["full"]
+
+[[test]]
+name = "ssr_primitives"
+required-features = ["full"]
+
+[[test]]
+name = "ssr_workspace_widgets"
+required-features = ["full"]
+
+[[test]]
+name = "wave1_regressions"
+required-features = ["full"]
+
+[[test]]
+name = "wave1_security"
+required-features = ["full"]
+
+[[test]]
+name = "wave2_widgets"
+required-features = ["full"]
+
+[[test]]
+name = "wave3_content_selection"
+required-features = ["full"]
+
+[[test]]
+name = "wave3_forms_feedback"
+required-features = ["full"]
+
+[[test]]
+name = "wave3_nav_command"
+required-features = ["full"]
+
+[[test]]
+name = "wave4_forms_inputs"
+required-features = ["full"]
+
+[[test]]
+name = "wave4_layout_display"
+required-features = ["full"]
+
+[[test]]
+name = "wave4_media_diff"
+required-features = ["full"]
+
+[[test]]
+name = "wave4_workspace_chat"
+required-features = ["full"]
 
 [package.metadata.docs.rs]
 all-features = true
