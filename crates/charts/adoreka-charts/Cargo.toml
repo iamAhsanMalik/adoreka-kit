@@ -9,6 +9,7 @@ repository.workspace = true
 homepage.workspace = true
 documentation = "https://docs.rs/adoreka-charts"
 readme = "../../../README.md"
+authors.workspace = true
 keywords = ["dioxus", "charts", "data-visualization", "world-map", "wasm"]
 categories = ["gui", "visualization", "wasm", "web-programming"]
 include = ["src/**", "tests/**", "Cargo.toml"]

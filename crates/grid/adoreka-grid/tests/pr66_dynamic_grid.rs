@@ -5,9 +5,9 @@
 use std::rc::Rc;
 
 use adoreka_grid::{
-    Aggregate, Body, Cell, CellValue, DataGrid, DynamicRow, GridAlign, GridColumn, Header,
-    HeaderCell, Root, Row, Table, dynamic_cell_render, dynamic_cell_text, dynamic_cell_value,
-    dynamic_row_id, dynamic_search_text,
+    Aggregate, Body, Cell, CellValue, DYNAMIC_ROW_ID, DYNAMIC_SEARCH_TEXT, DataGrid, DynamicRow,
+    GridAlign, GridColumn, Header, HeaderCell, HeadlessGridConfig, Root, Row, Table,
+    dynamic_cell_render, dynamic_cell_text, dynamic_cell_value, dynamic_search_text, use_data_grid,
 };
 use dioxus::prelude::*;
 
@@ -43,8 +43,8 @@ fn data_grid_dynamic_row_ssr_renders_headers_cells_totals_and_chrome() {
             DataGrid::<DynamicRow> {
                 rows,
                 columns: cols,
-                row_id: dynamic_row_id,
-                search_text: Some(dynamic_search_text as fn(&DynamicRow) -> String),
+                row_id: DYNAMIC_ROW_ID,
+                search_text: DYNAMIC_SEARCH_TEXT,
                 export_csv_filename: Some("invoices.csv"),
                 on_cell_edit: move |(_, _, _)| {},
             }
@@ -76,7 +76,7 @@ fn headless_root_dynamic_row_ssr_renders_compound_parts() {
             Root::<DynamicRow> {
                 rows: rows.clone(),
                 columns: cols,
-                row_id: dynamic_row_id,
+                row_id: DYNAMIC_ROW_ID,
                 Table {
                     Header {
                         tr { role: "row",
@@ -147,4 +147,29 @@ fn grid_column_dynamic_partial_eq_and_to_column_def() {
     let row = DynamicRow::new("r1", [("amount", CellValue::Number(99.5))]);
     assert_eq!(def.project(&row), dynamic_cell_value(&row, "amount"));
     assert_eq!(base.initial_edit_value(&row), Some(dynamic_cell_text(&row, "amount")));
+}
+
+#[test]
+fn use_data_grid_supports_dynamic_row_and_export_csv_dynamic() {
+    #[component]
+    fn App() -> Element {
+        let cfg = HeadlessGridConfig::<DynamicRow>::new(dynamic_dataset(), DYNAMIC_ROW_ID)
+            .dynamic_columns(["customer", "amount"])
+            .search_text(dynamic_search_text)
+            .aggregate("amount", Aggregate::Sum);
+        let grid = use_data_grid(cfg);
+        let csv = grid.export_csv_dynamic(&[("Customer", "customer"), ("Amount", "amount")]);
+        let total_sum = grid.aggregate_for("amount").map_or_else(String::new, |v| v.display());
+        rsx! {
+            div { "data-total": "{grid.total()}", "data-sum": "{total_sum}", "{csv}" }
+        }
+    }
+
+    let mut vdom = VirtualDom::new(App);
+    vdom.rebuild_in_place();
+    let html = dioxus_ssr::render(&vdom);
+    assert!(html.contains("data-total=\"2\""), "expected 2 rows in controller: {html}");
+    assert!(html.contains("data-sum=\"2000\""), "expected sum=2000 in controller: {html}");
+    assert!(html.contains("Customer,Amount"), "missing CSV header: {html}");
+    assert!(html.contains("Acme Corp,1200.5"), "missing Acme CSV row: {html}");
 }

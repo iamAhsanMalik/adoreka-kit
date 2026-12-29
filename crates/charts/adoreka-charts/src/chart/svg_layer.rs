@@ -14,10 +14,10 @@ fn scoped_paint<'a>(paint: &'a Paint, sid: &str) -> std::borrow::Cow<'a, str> {
         // Embed default grid alpha inside the fallback color so CSS rgba tokens are never
         // double-multiplied by a separate `stroke-opacity` attribute.
         Paint::Grid => std::borrow::Cow::Borrowed(
-            "var(--dx-chart-grid, var(--kit-chart-grid, rgba(113, 113, 122, 0.14)))",
+            "var(--kit-chart-grid, var(--dx-chart-grid, rgba(113, 113, 122, 0.14)))",
         ),
         Paint::GridStrong => std::borrow::Cow::Borrowed(
-            "var(--dx-chart-grid-strong, var(--kit-chart-grid-strong, rgba(113, 113, 122, 0.26)))",
+            "var(--kit-chart-grid-strong, var(--dx-chart-grid-strong, rgba(113, 113, 122, 0.26)))",
         ),
         other => other.as_svg(),
     }

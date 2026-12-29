@@ -2,6 +2,13 @@
 
 use dioxus::prelude::*;
 use dioxus_vdom::AttributeValue::Text;
+#[cfg(any(
+    feature = "core",
+    feature = "forms",
+    feature = "data",
+    feature = "media",
+    feature = "enterprise",
+))]
 use dioxus_vdom::use_drop;
 
 /// Converts a boolean state into a Base UI presence attribute (`""` when true, omitted when false).
@@ -121,6 +128,13 @@ fn insert_or_merge_attr(by_namespace: &mut Vec<Attribute>, attr: Attribute) {
 }
 
 /// Returns the last non-empty text value assigned to the HTML `"id"` attribute in `attrs`.
+#[cfg(any(
+    feature = "core",
+    feature = "forms",
+    feature = "data",
+    feature = "media",
+    feature = "enterprise",
+))]
 pub(crate) fn extract_id_attr(attrs: &[Attribute]) -> Option<String> {
     attrs.iter().rev().find_map(|a| match &a.value {
         Text(s) if a.name == "id" && a.namespace.is_none() && !s.is_empty() => Some(s.clone()),
@@ -130,6 +144,13 @@ pub(crate) fn extract_id_attr(attrs: &[Attribute]) -> Option<String> {
 
 /// Synchronizes `id_sig` with an explicit `"id"` attribute in `attrs` and restores the
 /// generated ID on unmount so peer ARIA references (`aria-controls`, `aria-labelledby`) stay valid.
+#[cfg(any(
+    feature = "core",
+    feature = "forms",
+    feature = "data",
+    feature = "media",
+    feature = "enterprise",
+))]
 pub(crate) fn use_sync_explicit_id(mut id_sig: Signal<String>, attrs: &[Attribute]) {
     let custom_id = extract_id_attr(attrs);
     let orig_id = use_hook(|| id_sig.peek().clone());

@@ -7,15 +7,14 @@ use std::collections::HashMap;
 use std::rc::Rc;
 
 use adoreka_grid_core::{
-    AggValue, Aggregate, DataProvider, ExportData, FilterOp, GridPage, GridQuery, GridState, Key,
-    LocalProvider, ViewMode, to_csv,
+    AggValue, Aggregate, DataProvider, FilterOp, GridPage, GridState, Key, LocalProvider, ViewMode,
 };
 use dioxus::prelude::*;
 
 pub use config::HeadlessGridConfig;
-use query::{build_column_defs, build_controller_query, same_fn_pairs};
+use query::{build_column_defs, build_controller_query, same_fn_pairs, same_keyed_fn_pairs};
 
-use crate::column::{SortKeyFn, SortNumFn, opt_fn_addr_eq};
+use crate::column::{KeyedValueFn, SortKeyFn, SortNumFn, opt_fn_addr_eq};
 
 /// Reactive controller returned by [`use_data_grid`].
 #[derive(Clone, Copy)]
@@ -26,6 +25,7 @@ pub struct DataGridController<T: Clone + PartialEq + 'static> {
     group_by: Signal<Option<Key>>,
     rows_sig: Signal<Rc<[T]>>,
     search_text: Signal<Option<SortKeyFn<T>>>,
+    keyed_values: Signal<Vec<(Key, KeyedValueFn<T>)>>,
     sort_keys: Signal<Vec<(Key, SortKeyFn<T>)>>,
     sort_nums: Signal<Vec<(Key, SortNumFn<T>)>>,
     aggregates_cfg: Signal<Vec<(Key, Aggregate)>>,
@@ -238,37 +238,6 @@ impl<T: Clone + PartialEq + 'static> DataGridController<T> {
         self.state.write().set_view(next);
     }
 
-    /// Builds the transport-agnostic [`GridQuery`] matching the current controller state.
-    pub fn current_query(&self) -> GridQuery {
-        let gb = self.group_by.read();
-        build_controller_query(
-            self.state.read().model(),
-            &self.filters.read(),
-            &self.extra_sorts.read(),
-            &self.aggregates_cfg.read(),
-            gb.as_deref(),
-        )
-    }
-
-    /// Exports **all matching rows** across every page as RFC 4180 CSV without cloning off-page rows.
-    pub fn export_csv(&self, columns: &[(&str, SortKeyFn<T>)]) -> String {
-        let rows_rc = Rc::clone(&self.rows_sig.read());
-        let cols = build_column_defs(&self.sort_keys.read(), &self.sort_nums.read());
-        let indices = LocalProvider::new(Rc::clone(&rows_rc), &cols)
-            .search_opt(*self.search_text.read())
-            .filtered_indices(&self.current_query());
-        let data = ExportData {
-            headers: columns.iter().map(|(h, _)| (*h).to_string()).collect(),
-            rows: indices
-                .into_iter()
-                .filter_map(|i| rows_rc.get(i))
-                .map(|row| columns.iter().map(|(_, f)| f(row)).collect())
-                .collect(),
-            title: String::new(),
-        };
-        to_csv(&data)
-    }
-
     /// Returns direct access to the underlying [`GridState`] signal.
     pub const fn state(&self) -> Signal<GridState> {
         self.state
@@ -291,6 +260,10 @@ pub fn use_data_grid<T: Clone + PartialEq + 'static>(
     let mut rows_sig = use_signal(|| Rc::clone(&config.rows));
     if !Rc::ptr_eq(&rows_sig.peek(), &config.rows) {
         rows_sig.set(Rc::clone(&config.rows));
+    }
+    let mut keyed_values = use_signal(|| config.keyed_values.clone());
+    if !same_keyed_fn_pairs(&keyed_values.peek(), &config.keyed_values) {
+        keyed_values.set(config.keyed_values.clone());
     }
     let mut sort_keys = use_signal(|| config.sort_keys.clone());
     if !same_fn_pairs(&sort_keys.peek(), &config.sort_keys) {
@@ -318,7 +291,7 @@ pub fn use_data_grid<T: Clone + PartialEq + 'static>(
         if let Some(rp) = remote_sig.read().clone() {
             return rp;
         }
-        let cols = build_column_defs(&sort_keys.read(), &sort_nums.read());
+        let cols = build_column_defs(&keyed_values.read(), &sort_keys.read(), &sort_nums.read());
         let gb = group_by.read();
         let q = build_controller_query(
             &query_model.read(),
@@ -339,6 +312,7 @@ pub fn use_data_grid<T: Clone + PartialEq + 'static>(
         group_by,
         rows_sig,
         search_text,
+        keyed_values,
         sort_keys,
         sort_nums,
         aggregates_cfg,

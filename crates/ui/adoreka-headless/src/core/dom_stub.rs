@@ -1,5 +1,6 @@
 //! Zero-cost non-WASM no-op stubs matching `dom_web.rs` signatures (zero `document::eval`).
 
+#[cfg(any(feature = "core", feature = "media"))]
 use super::ImageLoadStatus;
 
 pub(crate) struct EventListenerGuard;
@@ -48,12 +49,15 @@ pub(crate) fn add_outside_scroll_lock(_root_id: &str) -> Option<ListenerGroup> {
     None
 }
 
+#[cfg(feature = "core")]
 pub(crate) fn sync_checkbox_input(_id: &str, _checked: bool, _indeterminate: bool) {}
 
+#[cfg(any(feature = "core", feature = "media"))]
 pub(crate) fn check_image_complete(_id: &str, _expected_src: &str) -> ImageLoadStatus {
     ImageLoadStatus::Unsupported
 }
 
+#[cfg(feature = "core")]
 pub(crate) fn add_document_drag_drop_listener(
     _on_drop: impl FnMut() + 'static,
     _on_end: impl FnMut() + 'static,
@@ -71,17 +75,21 @@ pub(crate) fn release_pointer_capture(_el_id: &str, _pointer_id: i32) {}
 
 pub(crate) fn focus_element_by_id(_id: &str) {}
 
+#[cfg(any(feature = "core", feature = "media", feature = "enterprise"))]
 pub(crate) fn get_element_rect(_id: &str) -> Option<(f64, f64, f64, f64)> {
     None
 }
 
+#[cfg(feature = "core")]
 pub(crate) fn get_scroll_top(_id: &str) -> Option<f64> {
     None
 }
 
+#[cfg(any(feature = "core", feature = "data", feature = "enterprise"))]
 pub(crate) struct TimeoutGuard(
     #[expect(dead_code, reason = "keeps stub non-ZST to match wasm32 TimeoutGuard handle")] i32,
 );
+#[cfg(feature = "core")]
 impl TimeoutGuard {
     // Signature mirrors wasm32 TimeoutGuard::is_fired(&self) on non-WASM stubs.
     #[allow(clippy::unused_self)]
@@ -89,10 +97,12 @@ impl TimeoutGuard {
         false
     }
 }
+#[cfg(any(feature = "core", feature = "data", feature = "enterprise"))]
 impl Drop for TimeoutGuard {
     fn drop(&mut self) {}
 }
 
+#[cfg(any(feature = "core", feature = "data", feature = "enterprise"))]
 pub(crate) fn schedule_timeout(
     _ms: u32,
     _on_fire: impl FnOnce() + 'static,

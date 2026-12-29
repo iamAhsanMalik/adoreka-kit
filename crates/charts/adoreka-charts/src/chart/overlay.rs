@@ -59,9 +59,9 @@ fn render_brush_window(scene: &SceneIr, bx0: f64, bx1: f64) -> Element {
                 y: "{scene.plot_box.y}",
                 width: "{width}",
                 height: "{scene.plot_box.h}",
-                fill: "var(--dx-accent, #6366f1)",
+                fill: "var(--kit-accent, var(--dx-accent, #6366f1))",
                 fill_opacity: "0.2",
-                stroke: "var(--dx-accent, #6366f1)",
+                stroke: "var(--kit-accent, var(--dx-accent, #6366f1))",
                 stroke_width: "1.4",
                 stroke_dasharray: "4 2",
             }
@@ -97,7 +97,7 @@ fn render_cartesian_x_sel(scene: &SceneIr, sel: &HitBucket, band_w: f64) -> Elem
                 width: "{band_w.min(scene.plot_box.w)}",
                 height: "{scene.plot_box.h}",
                 rx: "4",
-                fill: "var(--dx-accent, #6366f1)",
+                fill: "var(--kit-accent, var(--dx-accent, #6366f1))",
                 fill_opacity: "0.14",
             }
             line {
@@ -106,7 +106,7 @@ fn render_cartesian_x_sel(scene: &SceneIr, sel: &HitBucket, band_w: f64) -> Elem
                 y1: "{scene.plot_box.y}",
                 x2: "{bx}",
                 y2: "{scene.plot_box.y + scene.plot_box.h}",
-                stroke: "var(--dx-accent, #6366f1)",
+                stroke: "var(--kit-accent, var(--dx-accent, #6366f1))",
                 stroke_opacity: "0.75",
                 stroke_width: "1.6",
             }
@@ -140,7 +140,7 @@ fn render_cartesian_y_sel(scene: &SceneIr, sel: &HitBucket, band_h: f64) -> Elem
                 width: "{scene.plot_box.w}",
                 height: "{band_h.min(scene.plot_box.h)}",
                 rx: "4",
-                fill: "var(--dx-accent, #6366f1)",
+                fill: "var(--kit-accent, var(--dx-accent, #6366f1))",
                 fill_opacity: "0.14",
             }
         }
@@ -214,7 +214,7 @@ fn render_polar_radar_sel(scene: &SceneIr, sel: &HitBucket) -> Element {
                 y1: "{scene.height * 0.5}",
                 x2: "{ax}",
                 y2: "{ay}",
-                stroke: "var(--dx-accent, #6366f1)",
+                stroke: "var(--kit-accent, var(--dx-accent, #6366f1))",
                 stroke_width: "2.0",
             }
             circle {
@@ -222,7 +222,7 @@ fn render_polar_radar_sel(scene: &SceneIr, sel: &HitBucket) -> Element {
                 cx: "{ax}",
                 cy: "{ay}",
                 r: "6.0",
-                fill: "var(--dx-accent, #6366f1)",
+                fill: "var(--kit-accent, var(--dx-accent, #6366f1))",
                 stroke: "#ffffff",
                 stroke_width: "2.0",
             }
@@ -270,7 +270,7 @@ fn render_polar_hover(scene: &SceneIr, bucket: &HitBucket) -> Element {
                 rsx! {
                     path {
                         "data-part": "hover-slice", d: "{d}", fill: "{col}", fill_opacity: "0.95",
-                        stroke: "var(--dx-chart-surface, #ffffff)", stroke_width: "2.0",
+                        stroke: "var(--kit-surface, var(--dx-chart-surface, #ffffff))", stroke_width: "2.0",
                     }
                 }
             } else {
@@ -281,7 +281,7 @@ fn render_polar_hover(scene: &SceneIr, bucket: &HitBucket) -> Element {
             if let Some((d, col)) = polar_arc_d(scene, bucket, true, 1.5) {
                 path {
                     "data-part": "hover-ring", d: "{d}", fill: "{col}", fill_opacity: "0.95",
-                    stroke: "var(--dx-chart-surface, #ffffff)", stroke_width: "1.6",
+                    stroke: "var(--kit-surface, var(--dx-chart-surface, #ffffff))", stroke_width: "1.6",
                 }
             }
             {render_hover_dots(bucket, 5.2, "hp")}
@@ -305,7 +305,7 @@ fn render_hover_dots(bucket: &HitBucket, radius: f64, prefix: &str) -> Element {
             if let (Some(px), Some(py)) = (row.px, row.py) {
                 circle {
                     key: "{prefix}-{ri}", "data-part": "hover-dot", cx: "{px}", cy: "{py}", r: "{radius}",
-                    fill: "{row.color}", stroke: "var(--dx-chart-surface, #ffffff)", stroke_width: "2",
+                    fill: "{row.color}", stroke: "var(--kit-surface, var(--dx-chart-surface, #ffffff))", stroke_width: "2",
                 }
             }
         }
@@ -329,12 +329,12 @@ fn render_peak_callout(c: &PeakCallout) -> Element {
             }
             rect {
                 x: "{c.tx}", y: "{c.ty}", width: "{c.box_w}", height: "22", rx: "7",
-                fill: "var(--dx-chart-callout-bg, var(--dx-chart-surface, #ffffff))",
+                fill: "var(--kit-surface-elevated, var(--dx-chart-callout-bg, var(--dx-chart-surface, #ffffff)))",
                 stroke: "{c.color}", stroke_width: "1.1",
             }
             text {
                 x: "{c.tx + c.box_w * 0.5}", y: "{c.ty + 14.5}", text_anchor: "middle",
-                fill: "var(--dx-chart-callout-fg, var(--chart-text, #09090b))",
+                fill: "var(--kit-text, var(--dx-chart-callout-fg, var(--chart-text, #09090b)))",
                 font_size: "10", font_weight: "600",
                 "{c.text}"
             }

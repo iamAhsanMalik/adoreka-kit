@@ -46,6 +46,17 @@ impl CellValue {
         }
     }
 
+    /// Formats this cell value as display text (`""` for [`CellValue::Empty`]).
+    pub fn display_text(&self) -> String {
+        match self {
+            Self::Empty => String::new(),
+            Self::Text(s) => s.clone(),
+            Self::Int(i) => i.to_string(),
+            Self::Number(n) => n.to_string(),
+            Self::Bool(b) => b.to_string(),
+        }
+    }
+
     /// Fixed precedence rank used when comparing incompatible variants.
     const fn rank(&self) -> u8 {
         match self {
