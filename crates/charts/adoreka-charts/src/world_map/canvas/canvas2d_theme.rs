@@ -92,8 +92,8 @@ pub(super) fn resolve_label_colors(
     } else {
         ("rgba(248,250,252,0.94)", "rgba(15,23,42,0.86)")
     };
-    let fg_expr = format!("var(--dx-map-label-fg, {default_fg})");
-    let halo_expr = format!("var(--dx-map-label-halo, {default_halo})");
+    let fg_expr = format!("var(--kit-map-label-fg, var(--dx-map-label-fg, {default_fg}))");
+    let halo_expr = format!("var(--kit-map-label-halo, var(--dx-map-label-halo, {default_halo}))");
     let fg = resolve_css_color(&fg_expr, anchor, light_mode).into_owned();
     let halo = resolve_css_color(&halo_expr, anchor, light_mode).into_owned();
     (fg, halo)

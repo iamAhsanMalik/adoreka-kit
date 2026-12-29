@@ -28,8 +28,8 @@ pub(super) fn check_publishable_pure_headless(
             }
         }
     }
-    let dir = if member == "." { root.to_path_buf() } else { root.join(member) };
-    if member != "." && has_css_file(&dir) {
+    let dir = if member == "." { root.join("src") } else { root.join(member) };
+    if has_css_file(&dir) {
         errors.push(format!(
             "Publishable crate '{member}' must not ship `.css` assets; keep demo styles under `preview/assets/` or internal `publish = false` crates."
         ));

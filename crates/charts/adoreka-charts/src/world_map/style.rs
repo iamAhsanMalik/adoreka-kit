@@ -3,16 +3,19 @@
 
 use adoreka_charts_core::world_map::{ChoroplethScale, MapTheme};
 
-pub(crate) const CHOROPLETH_FILL_VAR: &str = "var(--dx-accent, var(--chart-accent, #6366f1))";
-pub(crate) const CHOROPLETH_NEGATIVE_VAR: &str = "var(--dx-map-negative, #ef4444)";
+pub(crate) const CHOROPLETH_FILL_VAR: &str =
+    "var(--kit-accent, var(--dx-accent, var(--chart-accent, #6366f1)))";
+pub(crate) const CHOROPLETH_NEGATIVE_VAR: &str =
+    "var(--kit-danger, var(--dx-map-negative, #ef4444))";
 pub(crate) const CHOROPLETH_MIN_INTENSITY: f64 = 0.12;
 pub(crate) const CHOROPLETH_BASE_OPACITY: f64 = 0.36;
 pub(crate) const CHOROPLETH_OPACITY_SPAN: f64 = 0.60;
 pub(crate) const CHOROPLETH_NEGATIVE_OPACITY: f64 = 0.42;
 
 pub(crate) const CALLOUT_BG_VAR: &str =
-    "var(--dx-chart-callout-bg, var(--dx-chart-surface, #ffffff))";
-pub(crate) const CALLOUT_FG_VAR: &str = "var(--dx-chart-callout-fg, var(--chart-text, #09090b))";
+    "var(--kit-surface-elevated, var(--dx-chart-callout-bg, var(--dx-chart-surface, #ffffff)))";
+pub(crate) const CALLOUT_FG_VAR: &str =
+    "var(--kit-text, var(--dx-chart-callout-fg, var(--chart-text, #09090b)))";
 
 /// Visual fill classification for a country polygon based on its optional choropleth datum.
 #[derive(Debug, Clone, Copy, PartialEq)]
@@ -103,15 +106,17 @@ pub(crate) const fn country_label_font_size(tier: u8) -> &'static str {
 #[inline]
 pub(crate) const fn country_label_colors(theme: MapTheme) -> (&'static str, &'static str) {
     match theme {
-        MapTheme::AppleLight | MapTheme::Atlas => {
-            ("var(--dx-map-label-fg, #0f172a)", "var(--dx-map-label-halo, rgba(255,255,255,0.88))")
-        }
-        MapTheme::AppleDark | MapTheme::Political => {
-            ("var(--dx-map-label-fg, #f8fafc)", "var(--dx-map-label-halo, rgba(15,23,42,0.86))")
-        }
+        MapTheme::AppleLight | MapTheme::Atlas => (
+            "var(--kit-map-label-fg, var(--dx-map-label-fg, #0f172a))",
+            "var(--kit-map-label-halo, var(--dx-map-label-halo, rgba(255,255,255,0.88)))",
+        ),
+        MapTheme::AppleDark | MapTheme::Political => (
+            "var(--kit-map-label-fg, var(--dx-map-label-fg, #f8fafc))",
+            "var(--kit-map-label-halo, var(--dx-map-label-halo, rgba(15,23,42,0.86)))",
+        ),
         MapTheme::Monochrome | _ => (
-            "var(--dx-map-label-fg, currentColor)",
-            "var(--dx-map-label-halo, var(--dx-map-ocean, #0b1220))",
+            "var(--kit-map-label-fg, var(--dx-map-label-fg, currentColor))",
+            "var(--kit-map-label-halo, var(--dx-map-label-halo, var(--kit-map-ocean, var(--dx-map-ocean, #0b1220))))",
         ),
     }
 }

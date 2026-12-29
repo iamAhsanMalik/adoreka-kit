@@ -134,6 +134,27 @@ fn dynamic_row_accessors_handle_missing_and_empty_cells() {
     assert_eq!(row.search_string(), "7");
 }
 
+#[test]
+fn dynamic_row_deduplicates_keys_last_write_wins_and_display_text_matches() {
+    let row = DynamicRow::new(
+        "dup-1",
+        [
+            ("name", CellValue::Text("First".into())),
+            ("score", CellValue::Int(10)),
+            ("name", CellValue::Text("Second".into())),
+            ("flag", CellValue::Bool(true)),
+            ("blank", CellValue::Empty),
+        ],
+    );
+    assert_eq!(row.cells().len(), 4);
+    assert_eq!(row.text("name"), "Second");
+    assert_eq!(row.get("name"), Some(&CellValue::Text("Second".into())));
+    assert_eq!(row.search_string(), "Second 10 true");
+    assert_eq!(CellValue::Empty.display_text(), "");
+    assert_eq!(CellValue::Int(10).display_text(), "10");
+    assert_eq!(CellValue::Bool(true).display_text(), "true");
+}
+
 #[cfg(feature = "serde")]
 #[test]
 fn dynamic_row_serde_roundtrip() {

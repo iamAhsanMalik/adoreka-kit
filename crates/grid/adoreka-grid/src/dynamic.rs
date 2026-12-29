@@ -10,6 +10,9 @@ pub fn dynamic_row_id(row: &DynamicRow) -> String {
     row.id().to_owned()
 }
 
+/// Coerced `fn` pointer constant for [`dynamic_row_id`] so RSX props need no `as` cast.
+pub const DYNAMIC_ROW_ID: fn(&DynamicRow) -> String = dynamic_row_id;
+
 /// Non-capturing keyed cell text formatter for [`DynamicRow`].
 pub fn dynamic_cell_text(row: &DynamicRow, key: &str) -> String {
     row.text(key)

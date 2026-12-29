@@ -62,30 +62,38 @@ impl ResolvedTheme {
                 .map(|s| s.trim().to_string())
                 .filter(|s| !s.is_empty())
         };
-        let read_or = |name: &str, def: &str| read_opt(name).unwrap_or_else(|| def.to_string());
-        let fg_color = read_or("color", "#e4e4e7");
-        let font_family = read_or("font-family", "system-ui, sans-serif");
-        let explicit_surface = read_opt("--dx-chart-surface");
+        let read_or_pair = |primary: &str, legacy: &str, def: &str| {
+            read_opt(primary).or_else(|| read_opt(legacy)).unwrap_or_else(|| def.to_string())
+        };
+        let fg_color = read_opt("color").unwrap_or_else(|| "#e4e4e7".to_string());
+        let font_family =
+            read_opt("font-family").unwrap_or_else(|| "system-ui, sans-serif".to_string());
+        let explicit_surface = read_opt("--kit-surface").or_else(|| read_opt("--dx-chart-surface"));
         let bg_color = read_opt("background-color");
         let surface_color = pick_contrasting_surface_color(
             explicit_surface.as_deref(),
             bg_color.as_deref(),
             &fg_color,
         );
-        let grid_color = read_opt("--dx-chart-grid")
-            .or_else(|| read_opt("--kit-chart-grid"))
-            .unwrap_or_else(|| "rgba(113, 113, 122, 0.14)".to_string());
-        let grid_strong_color = read_opt("--dx-chart-grid-strong")
-            .or_else(|| read_opt("--kit-chart-grid-strong"))
-            .unwrap_or_else(|| "rgba(113, 113, 122, 0.26)".to_string());
+        let grid_color =
+            read_or_pair("--kit-chart-grid", "--dx-chart-grid", "rgba(113, 113, 122, 0.14)");
+        let grid_strong_color = read_or_pair(
+            "--kit-chart-grid-strong",
+            "--dx-chart-grid-strong",
+            "rgba(113, 113, 122, 0.26)",
+        );
         Self {
             tick,
             fg_color,
             surface_color,
             grid_color,
             grid_strong_color,
-            candle_up: read_or("--dx-chart-candle-up", "#22c55e"),
-            candle_down: read_or("--dx-chart-candle-down", "#f43f5e"),
+            candle_up: read_or_pair("--kit-chart-candle-up", "--dx-chart-candle-up", "#22c55e"),
+            candle_down: read_or_pair(
+                "--kit-chart-candle-down",
+                "--dx-chart-candle-down",
+                "#f43f5e",
+            ),
             kpi_font: format!("700 24px {font_family}"),
             val_font: format!("600 11px {font_family}"),
             axis_font: format!("500 10.5px {font_family}"),

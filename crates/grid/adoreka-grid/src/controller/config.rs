@@ -2,9 +2,9 @@
 
 use std::rc::Rc;
 
-use adoreka_grid_core::{Aggregate, GridPage, Key, ViewMode};
+use adoreka_grid_core::{Aggregate, DynamicRow, GridPage, Key, ViewMode, dynamic_cell_value};
 
-use crate::column::{SortKeyFn, SortNumFn};
+use crate::column::{KeyedValueFn, SortKeyFn, SortNumFn};
 
 /// Configuration passed to [`crate::use_data_grid`].
 #[derive(Clone)]
@@ -15,6 +15,8 @@ pub struct HeadlessGridConfig<T: Clone + PartialEq + 'static> {
     pub row_id: fn(&T) -> String,
     /// Optional global search projection function.
     pub search_text: Option<fn(&T) -> String>,
+    /// Keyed typed projections enabling monomorphic rows such as [`DynamicRow`].
+    pub keyed_values: Vec<(Key, KeyedValueFn<T>)>,
     /// String sort/filter projections keyed by column identifier.
     pub sort_keys: Vec<(Key, SortKeyFn<T>)>,
     /// Numeric sort/filter/aggregate projections keyed by column identifier.
@@ -34,6 +36,12 @@ impl<T: Clone + PartialEq + 'static> PartialEq for HeadlessGridConfig<T> {
         Rc::ptr_eq(&self.rows, &other.rows)
             && std::ptr::fn_addr_eq(self.row_id, other.row_id)
             && crate::column::opt_fn_addr_eq(self.search_text, other.search_text)
+            && self.keyed_values.len() == other.keyed_values.len()
+            && self
+                .keyed_values
+                .iter()
+                .zip(&other.keyed_values)
+                .all(|((k1, f1), (k2, f2))| k1 == k2 && std::ptr::fn_addr_eq(*f1, *f2))
             && self.sort_keys.len() == other.sort_keys.len()
             && self
                 .sort_keys
@@ -60,6 +68,7 @@ impl<T: Clone + PartialEq + 'static> HeadlessGridConfig<T> {
             rows,
             row_id,
             search_text: None,
+            keyed_values: Vec::new(),
             sort_keys: Vec::new(),
             sort_nums: Vec::new(),
             aggregates: Vec::new(),
@@ -73,6 +82,13 @@ impl<T: Clone + PartialEq + 'static> HeadlessGridConfig<T> {
     #[must_use]
     pub const fn search_text(mut self, f: fn(&T) -> String) -> Self {
         self.search_text = Some(f);
+        self
+    }
+
+    /// Registers a keyed typed projection receiving `(row, column_key)`.
+    #[must_use]
+    pub fn keyed_value(mut self, key: impl Into<Key>, f: KeyedValueFn<T>) -> Self {
+        self.keyed_values.push((key.into(), f));
         self
     }
 
@@ -115,6 +131,23 @@ impl<T: Clone + PartialEq + 'static> HeadlessGridConfig<T> {
     #[must_use]
     pub fn remote_page(mut self, page: Option<GridPage<T>>) -> Self {
         self.remote_page = page;
+        self
+    }
+}
+
+impl HeadlessGridConfig<DynamicRow> {
+    /// Registers a single [`DynamicRow`] column backed by [`dynamic_cell_value`].
+    #[must_use]
+    pub fn dynamic_column(self, key: impl Into<Key>) -> Self {
+        self.keyed_value(key, dynamic_cell_value)
+    }
+
+    /// Registers multiple [`DynamicRow`] columns backed by [`dynamic_cell_value`].
+    #[must_use]
+    pub fn dynamic_columns(mut self, keys: impl IntoIterator<Item = impl Into<Key>>) -> Self {
+        for key in keys {
+            self = self.dynamic_column(key);
+        }
         self
     }
 }

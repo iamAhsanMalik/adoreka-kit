@@ -5,11 +5,16 @@ use std::rc::Rc;
 
 use wasm_bindgen::JsCast;
 use wasm_bindgen::closure::Closure;
+#[cfg(any(feature = "core", feature = "media"))]
+use web_sys::HtmlImageElement;
 use web_sys::{
-    AddEventListenerOptions, Document, DragEvent, Element, Event, EventTarget, HtmlElement,
-    HtmlImageElement, HtmlInputElement, KeyboardEvent, Node, Window,
+    AddEventListenerOptions, Document, Element, Event, EventTarget, HtmlElement, KeyboardEvent,
+    Node, Window,
 };
+#[cfg(feature = "core")]
+use web_sys::{DragEvent, HtmlInputElement};
 
+#[cfg(any(feature = "core", feature = "media"))]
 use super::ImageLoadStatus;
 
 #[path = "dom_anim.rs"]
@@ -17,9 +22,9 @@ mod dom_anim;
 #[path = "dom_focus.rs"]
 mod dom_focus;
 use dom_anim::focus_element_deferred;
-pub(crate) use dom_anim::{
-    ExitAnimationGuard, TimeoutGuard, await_element_exit_animation, schedule_timeout,
-};
+pub(crate) use dom_anim::{ExitAnimationGuard, await_element_exit_animation};
+#[cfg(any(feature = "core", feature = "data", feature = "enterprise"))]
+pub(crate) use dom_anim::{TimeoutGuard, schedule_timeout};
 pub(crate) use dom_focus::FocusTrapGuard;
 
 pub(super) fn window() -> Option<Window> {
@@ -177,6 +182,7 @@ pub(crate) fn add_outside_scroll_lock(root_id: &str) -> Option<ListenerGroup> {
 }
 
 /// Syncs a hidden `<input type="checkbox">` element's `checked` and `indeterminate` flags.
+#[cfg(feature = "core")]
 pub(crate) fn sync_checkbox_input(id: &str, checked: bool, indeterminate: bool) {
     if let Some(el) = document().and_then(|d| d.get_element_by_id(id))
         && let Ok(input) = el.dyn_into::<HtmlInputElement>()
@@ -187,6 +193,7 @@ pub(crate) fn sync_checkbox_input(id: &str, checked: bool, indeterminate: bool) 
 }
 
 /// Inspects whether an `<img>` element already finished loading from cache.
+#[cfg(any(feature = "core", feature = "media"))]
 pub(crate) fn check_image_complete(id: &str, expected_src: &str) -> ImageLoadStatus {
     let Some(img) = document()
         .and_then(|d| d.get_element_by_id(id))
@@ -207,6 +214,7 @@ pub(crate) fn check_image_complete(id: &str, expected_src: &str) -> ImageLoadSta
 }
 
 /// Attaches document-level dragover/drop/dragend listeners for drag-and-drop lists.
+#[cfg(feature = "core")]
 pub(crate) fn add_document_drag_drop_listener(
     mut on_drop: impl FnMut() + 'static,
     mut on_end: impl FnMut() + 'static,
@@ -257,12 +265,14 @@ pub(crate) fn focus_element_by_id(id: &str) {
 }
 
 /// Returns `(left, top, width, height)` in viewport coordinates for the element matching `id`.
+#[cfg(any(feature = "core", feature = "media", feature = "enterprise"))]
 pub(crate) fn get_element_rect(id: &str) -> Option<(f64, f64, f64, f64)> {
     let rect = document()?.get_element_by_id(id)?.get_bounding_client_rect();
     Some((rect.left(), rect.top(), rect.width(), rect.height()))
 }
 
 /// Returns the current vertical scroll offset (`scrollTop`) of the element matching `id`.
+#[cfg(feature = "core")]
 pub(crate) fn get_scroll_top(id: &str) -> Option<f64> {
     Some(f64::from(document()?.get_element_by_id(id)?.scroll_top()))
 }

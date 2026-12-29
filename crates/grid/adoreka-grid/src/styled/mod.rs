@@ -129,7 +129,7 @@ impl<T: Clone + PartialEq + 'static> PartialEq for DataGridProps<T> {
     }
 }
 
-/// High-level accessible Data Grid working headlessly or with opt-in `styled` CSS.
+/// High-level accessible Data Grid built from headless compound parts with zero bundled CSS.
 #[component]
 pub fn DataGrid<T: Clone + PartialEq + 'static>(props: DataGridProps<T>) -> Element {
     let show_search = props.search_text.is_some();

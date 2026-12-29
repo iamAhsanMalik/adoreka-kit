@@ -171,7 +171,7 @@ impl<'c, T: Clone + 'static> LocalProvider<'c, T> {
         let mut positions: HashMap<String, usize> = HashMap::new();
         for i in idx {
             let Some(row) = self.rows.get(i) else { continue };
-            let label = cell_label(&proj(row));
+            let label = proj(row).display_text();
             let key_norm = label.to_lowercase();
             if let Some(&pos) = positions.get(&key_norm) {
                 if let Some((_, list)) = groups.get_mut(pos) {
@@ -212,7 +212,7 @@ impl<'c, T: Clone + 'static> LocalProvider<'c, T> {
                 min = Some(min.map_or(n, |cur| cur.min(n)));
                 max = Some(max.map_or(n, |cur| cur.max(n)));
             }
-            *counts.entry(cell_label(&val)).or_insert(0) += 1;
+            *counts.entry(val.display_text()).or_insert(0) += 1;
         }
         let mut unique_values: Vec<(String, usize)> = counts.into_iter().collect();
         unique_values.sort_by(|a, b| b.1.cmp(&a.1).then_with(|| a.0.cmp(&b.0)));
@@ -292,16 +292,6 @@ fn cmp_key_vecs<T>(
         }
     }
     Ordering::Equal
-}
-
-fn cell_label(v: &CellValue) -> String {
-    match v {
-        CellValue::Empty => String::new(),
-        CellValue::Text(s) => s.clone(),
-        CellValue::Int(n) => n.to_string(),
-        CellValue::Number(f) => f.to_string(),
-        CellValue::Bool(b) => b.to_string(),
-    }
 }
 
 impl<T: Clone + 'static> DataProvider<T> for LocalProvider<'_, T> {

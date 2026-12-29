@@ -1,6 +1,6 @@
 [package]
 name = "adoreka-grid"
-description = "Headless-first virtualized Data Grid for Dioxus 0.8 with 19 compound RSX parts, roving-tabindex ARIA, use_data_grid hook, CSV export, and zero bundled CSS."
+description = "Headless-first virtualized Data Grid for Dioxus 0.8 with 21 compound RSX parts, roving-tabindex ARIA, use_data_grid hook, CSV export, and zero bundled CSS."
 version.workspace = true
 edition.workspace = true
 rust-version.workspace = true

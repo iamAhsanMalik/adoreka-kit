@@ -18,12 +18,23 @@ pub struct DynamicRow {
 
 impl DynamicRow {
     /// Creates a new dynamic row from a stable row ID and `(column_key, CellValue)` pairs.
+    ///
+    /// Duplicate keys are deduplicated with **last-write-wins** semantics while preserving
+    /// first-seen key order, keeping `get`, `cells`, and `search_string` consistent.
     pub fn new(
         id: impl Into<String>,
         cells: impl IntoIterator<Item = (impl Into<Key>, CellValue)>,
     ) -> Self {
-        let collected: Vec<(Key, CellValue)> =
-            cells.into_iter().map(|(k, v)| (k.into(), v)).collect();
+        let mut collected: Vec<(Key, CellValue)> = Vec::new();
+        for (raw_key, val) in cells {
+            let key: Key = raw_key.into();
+            if let Some((_, slot)) = collected.iter_mut().find(|(k, _)| k.as_ref() == key.as_ref())
+            {
+                *slot = val;
+            } else {
+                collected.push((key, val));
+            }
+        }
         Self { id: id.into(), cells: Arc::from(collected) }
     }
 
@@ -49,7 +60,7 @@ impl DynamicRow {
 
     /// Formats the cell value for `key` as display text (`""` when empty or absent).
     pub fn text(&self, key: &str) -> String {
-        self.get(key).map_or_else(String::new, format_cell_value)
+        self.get(key).map_or_else(String::new, CellValue::display_text)
     }
 
     /// Extracts a numeric `f64` value for `key` when present and numeric.
@@ -90,16 +101,6 @@ fn push_cell_value(out: &mut String, value: &CellValue) {
     }
 }
 
-fn format_cell_value(value: &CellValue) -> String {
-    match value {
-        CellValue::Empty => String::new(),
-        CellValue::Text(s) => s.clone(),
-        CellValue::Int(i) => i.to_string(),
-        CellValue::Number(n) => n.to_string(),
-        CellValue::Bool(b) => b.to_string(),
-    }
-}
-
 /// Non-capturing keyed projection extracting `row.value(key)` for [`DynamicRow`].
 pub fn dynamic_cell_value(row: &DynamicRow, key: &str) -> CellValue {
     row.value(key)
@@ -109,6 +110,9 @@ pub fn dynamic_cell_value(row: &DynamicRow, key: &str) -> CellValue {
 pub fn dynamic_search_text(row: &DynamicRow) -> String {
     row.search_string()
 }
+
+/// Coerced `fn` pointer constant for [`dynamic_search_text`] so RSX props need no `as` cast.
+pub const DYNAMIC_SEARCH_TEXT: fn(&DynamicRow) -> String = dynamic_search_text;
 
 /// Builds a [`ColumnDef<DynamicRow>`] backed by [`dynamic_cell_value`].
 pub fn dynamic_column_def(key: impl Into<Key>) -> ColumnDef<DynamicRow> {

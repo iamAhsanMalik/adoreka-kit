@@ -47,7 +47,7 @@ fn svg_layer_uses_grid_token_without_double_alpha_and_user_space_gradients() {
 
     assert!(html.contains("id=\"dx-chart-svg-p63-svg\""), "missing SVG surface id: {html}");
     assert!(
-        html.contains("var(--dx-chart-grid, var(--kit-chart-grid, rgba(113, 113, 122, 0.14)))"),
+        html.contains("var(--kit-chart-grid, var(--dx-chart-grid, rgba(113, 113, 122, 0.14)))"),
         "missing unified grid var fallback: {html}"
     );
     assert!(

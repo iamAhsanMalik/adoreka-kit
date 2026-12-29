@@ -36,6 +36,7 @@ pub(crate) struct TimeoutGuard {
     closure: Option<Closure<dyn FnMut()>>,
 }
 
+#[cfg(feature = "core")]
 impl TimeoutGuard {
     /// Returns `true` after the scheduled timeout callback has started firing.
     pub(crate) fn is_fired(&self) -> bool {
