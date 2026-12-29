@@ -108,12 +108,16 @@ pub fn layout_callouts(
 }
 
 /// Compact display name for on-map country labels so long official titles stay readable.
-fn short_country_label(name: &'static str) -> &'static str {
+#[must_use]
+pub fn short_country_label(name: &'static str) -> &'static str {
     match name {
         "United States of America" => "United States",
         "United Kingdom" => "UK",
         "United Arab Emirates" => "UAE",
-        "Dem. Rep. Congo" => "DR Congo",
+        "Democratic Republic of the Congo" | "Dem. Rep. Congo" => "DR Congo",
+        "Republic of the Congo" => "Congo",
+        "United Republic of Tanzania" => "Tanzania",
+        "French Southern and Antarctic Lands" => "Fr. S. Lands",
         "Central African Republic" => "CAR",
         "Bosnia and Herzegovina" => "Bosnia",
         "Dominican Republic" => "Dominican Rep.",
@@ -162,15 +166,15 @@ pub(super) fn layout_country_labels(
         }
         let area = country_meta_by_geom_index(c.index).map_or(0, |m| m.area_km2);
         let tier = if area >= 1_200_000 {
-            1
+            0
         } else if area >= 250_000 {
-            2
+            1
         } else {
-            3
+            2
         };
         let min_zoom = match tier {
-            1 => config.major_min_zoom,
-            2 => config.medium_min_zoom,
+            0 => config.major_min_zoom,
+            1 => config.medium_min_zoom,
             _ => config.small_min_zoom,
         };
         if zoom + 1e-6 < min_zoom {

@@ -18,21 +18,29 @@ pub use projected::{
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 pub enum ChoroplethScale {
     /// Linear ratio against the maximum positive country value (default).
+    /// Automatically switches to diverging mode when negative values are present.
     #[default]
     Linear,
-    /// Logarithmic scaling (`ln`) for heavily skewed distributions (guards `<= 0.0`, `NaN`, `inf`).
+    /// Logarithmic scaling (`ln`) for heavily skewed positive distributions (guards `<= 0.0`, `NaN`, `inf`).
     Log,
     /// Rank/quantile scaling mapping countries evenly across percentile bands (handles ties cleanly).
+    /// Automatically splits negative and positive bands when negative values are present.
     Quantile,
+    /// Symmetric diverging scale centered at `0.0` for negative / neutral / positive datasets.
+    Diverging,
 }
 
 impl ChoroplethScale {
+    /// All built-in choropleth scale modes in display order.
+    pub const ALL: &'static [Self] = &[Self::Linear, Self::Log, Self::Quantile, Self::Diverging];
+
     /// Stable kebab-case identifier for `data-*` attributes.
     pub const fn as_str(self) -> &'static str {
         match self {
             Self::Linear => "linear",
             Self::Log => "log",
             Self::Quantile => "quantile",
+            Self::Diverging => "diverging",
         }
     }
 
@@ -42,6 +50,46 @@ impl ChoroplethScale {
             Self::Linear => "Linear",
             Self::Log => "Log",
             Self::Quantile => "Quantile",
+            Self::Diverging => "Diverging",
+        }
+    }
+}
+
+/// Semantic sign classification of a country's choropleth metric so non-positive (`<= 0.0`)
+/// values are never painted with the positive sequential accent color.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Default)]
+#[non_exhaustive]
+#[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
+pub enum ChoroplethTone {
+    /// No valid finite metric assigned (render with base theme land fill).
+    #[default]
+    None,
+    /// Negative metric value (`< 0.0`, diverging negative hue).
+    Negative,
+    /// Exact zero metric value (`== 0.0`, neutral slate hue).
+    Neutral,
+    /// Positive metric value (`> 0.0`, positive accent hue).
+    Positive,
+}
+
+impl ChoroplethTone {
+    /// Stable kebab-case tone identifier for `data-*` attributes.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::None => "none",
+            Self::Negative => "negative",
+            Self::Neutral => "neutral",
+            Self::Positive => "positive",
+        }
+    }
+
+    /// Default CSS fill color for this tone (`None` when the country has no metric).
+    pub const fn default_color(self) -> Option<&'static str> {
+        match self {
+            Self::None => None,
+            Self::Negative => Some("#ef4444"),
+            Self::Neutral => Some("#64748b"),
+            Self::Positive => Some("#6366f1"),
         }
     }
 }

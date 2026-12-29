@@ -7,14 +7,14 @@ use adoreka_charts_core::world_map::{MapCamera, MapProjection, MapTheme, interpo
 use dioxus::prelude::*;
 use wasm_bindgen::JsCast;
 
-use super::super::context::FlyToState;
+use super::super::context::{FlyToState, wrap_lon};
 
 type RafCallbackSlot = Rc<RefCell<Option<wasm_bindgen::closure::Closure<dyn FnMut(f64)>>>>;
 
 struct RafGuard {
     active: Rc<Cell<bool>>,
     raf_id: Rc<Cell<Option<i32>>>,
-    _cb: RafCallbackSlot,
+    cb_slot: RafCallbackSlot,
 }
 
 impl Drop for RafGuard {
@@ -25,7 +25,7 @@ impl Drop for RafGuard {
         {
             let _ = window.cancel_animation_frame(id);
         }
-        *self._cb.borrow_mut() = None;
+        *self.cb_slot.borrow_mut() = None;
     }
 }
 
@@ -58,21 +58,26 @@ fn prefers_reduced_motion(window: &web_sys::Window) -> bool {
         .is_some_and(|mql| mql.matches())
 }
 
-pub(super) fn use_doc_theme_sync(auto_follow: bool, mut theme_sig: Signal<MapTheme>) {
+pub(super) fn use_doc_theme_sync(
+    auto_follow: bool,
+    mut theme_sig: Signal<MapTheme>,
+    theme_user_overridden: Signal<bool>,
+) {
     let theme_tick = use_signal(|| 0u32);
     let _theme_guard = use_hook(move || {
         auto_follow.then(|| Rc::new(crate::chart::theme_bus::subscribe(theme_tick)))
     });
     let mut last_doc_theme = use_signal(read_document_theme_attr);
     use_effect(move || {
-        if !auto_follow {
+        if !auto_follow || *theme_user_overridden.read() {
             return;
         }
         let _ = *theme_tick.read();
         let current = read_document_theme_attr();
         if *last_doc_theme.peek() != current {
             last_doc_theme.set(current.clone());
-            if let Some(ref attr) = current
+            if !*theme_user_overridden.peek()
+                && let Some(ref attr) = current
                 && let Some(mapped) = map_theme_for_doc_attr(attr)
                 && *theme_sig.peek() != mapped
             {
@@ -131,12 +136,11 @@ pub(super) fn use_fly_to_effect(
                 }
                 return;
             }
-            let t0 = match start_ts.get() {
-                Some(v) => v,
-                None => {
-                    start_ts.set(Some(ts));
-                    ts
-                }
+            let t0 = if let Some(v) = start_ts.get() {
+                v
+            } else {
+                start_ts.set(Some(ts));
+                ts
             };
             let elapsed = (ts - t0).max(0.0);
             let progress = (elapsed / req.duration_ms).clamp(0.0, 1.0);
@@ -158,7 +162,7 @@ pub(super) fn use_fly_to_effect(
         });
         raf_id.set(window.request_animation_frame(cb.as_ref().unchecked_ref()).ok());
         *cb_slot.borrow_mut() = Some(cb);
-        *fly_eff.borrow_mut() = Some(RafGuard { active: running, raf_id, _cb: cb_slot });
+        *fly_eff.borrow_mut() = Some(RafGuard { active: running, raf_id, cb_slot });
     });
 }
 
@@ -219,7 +223,7 @@ pub(super) fn use_auto_rotate_effect(
                 let dt = if prev == 0.0 { 0.033 } else { ((ts - prev) / 1000.0).clamp(0.016, 0.1) };
                 last_ts.set(ts);
                 let mut c = *cam_rot.peek();
-                c.lon = (c.lon + 9.0 * dt + 180.0).rem_euclid(360.0) - 180.0;
+                c.lon = wrap_lon(c.lon + 9.0 * dt);
                 cam_rot.set(c);
             }
             if let Some(win) = web_sys::window()
@@ -230,6 +234,6 @@ pub(super) fn use_auto_rotate_effect(
         });
         raf_id.set(window.request_animation_frame(cb.as_ref().unchecked_ref()).ok());
         *cb_slot.borrow_mut() = Some(cb);
-        *raf_eff.borrow_mut() = Some(RafGuard { active: running, raf_id, _cb: cb_slot });
+        *raf_eff.borrow_mut() = Some(RafGuard { active: running, raf_id, cb_slot });
     });
 }

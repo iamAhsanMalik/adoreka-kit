@@ -1,7 +1,7 @@
 //! Pure-Rust 177-country Natural Earth 1:110m geospatial engine:
 //! - Exact orthographic 3D Globe circular horizon arc clipping (`cos_c = 0` limb intersection)
 //! - Exact inverse projection (`unproject_point`) for clicking anywhere on ocean or land
-//! - Equirectangular Flat projection with Sutherland–Hodgman antimeridian ring splitting
+//! - Equirectangular Flat, Natural Earth I, and Web Mercator projections with antimeridian ring splitting
 //! - O(1) case-insensitive country reference metadata (`CountryMeta`, `CountryInfo`, `iso2_to_flag`)
 //! - Built-in color themes (`MapTheme::AppleDark`, `AppleLight`, `Political`, `Atlas`, `Monochrome`)
 //! - Spherical SLERP great-circle routes, Haversine distance (`km` / `nm` / `mi`),
@@ -31,8 +31,9 @@ pub use projection::{
     interpolate_camera, project_point, project_polyline_path, unproject_point,
 };
 pub use scene::{
-    ChoroplethScale, CountryLabelConfig, MapMarker, MarkerStatus, PinnedCountryCallout,
-    PlacedCallout, PlacedCountryLabel, ProjectedCountry, ProjectedMarker, ProjectedRoute,
-    ProjectedWorldScene, WorldMapConfig, build_world_map_scene, build_world_map_scene_full,
-    build_world_map_scene_with_config, layout_callouts,
+    ChoroplethScale, ChoroplethTone, CountryLabelConfig, MapMarker, MarkerStatus,
+    PinnedCountryCallout, PlacedCallout, PlacedCountryLabel, ProjectedCountry, ProjectedMarker,
+    ProjectedRoute, ProjectedWorldScene, WorldMapConfig, build_world_map_scene,
+    build_world_map_scene_full, build_world_map_scene_with_config, layout_callouts,
+    short_country_label,
 };

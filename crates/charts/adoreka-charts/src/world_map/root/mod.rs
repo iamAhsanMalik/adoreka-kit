@@ -96,7 +96,7 @@ pub fn Root(
     let surface_id = use_signal(|| resolved_id.clone());
     let local_projection = use_signal(|| initial_projection);
     let proj_sig = projection.unwrap_or(local_projection);
-    let theme_sig = init_theme_sig(initial_theme, theme);
+    let (theme_sig, theme_user_overridden) = init_theme_sig(initial_theme, theme);
     let resolved_cam = resolve_initial_camera(initial_projection, initial_camera);
     let local_camera = use_signal(|| resolved_cam);
     let cam_sig = camera.unwrap_or(local_camera);
@@ -179,6 +179,7 @@ pub fn Root(
         on_map_click,
         on_marker_click,
         on_context_menu,
+        theme_user_overridden,
         fly_to_state,
         scene,
         width,
@@ -198,10 +199,14 @@ pub fn Root(
     }
 }
 
-fn init_theme_sig(initial_theme: MapTheme, theme: Option<Signal<MapTheme>>) -> Signal<MapTheme> {
+fn init_theme_sig(
+    initial_theme: MapTheme,
+    theme: Option<Signal<MapTheme>>,
+) -> (Signal<MapTheme>, Signal<bool>) {
     #[cfg(target_arch = "wasm32")]
     let auto_follow =
         theme.is_none() && matches!(initial_theme, MapTheme::AppleDark | MapTheme::AppleLight);
+    let theme_user_overridden = use_signal(|| false);
     let local_theme = use_signal(|| {
         #[cfg(target_arch = "wasm32")]
         if auto_follow
@@ -214,6 +219,6 @@ fn init_theme_sig(initial_theme: MapTheme, theme: Option<Signal<MapTheme>>) -> S
     });
     let theme_sig = theme.unwrap_or(local_theme);
     #[cfg(target_arch = "wasm32")]
-    animation::use_doc_theme_sync(auto_follow, theme_sig);
-    theme_sig
+    animation::use_doc_theme_sync(auto_follow, theme_sig, theme_user_overridden);
+    (theme_sig, theme_user_overridden)
 }

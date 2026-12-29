@@ -1,6 +1,26 @@
-//! Structured event payloads, hover targets, and inspector placement types for `world_map`.
+//! Structured event payloads, hover targets, camera clamps, and inspector placement types for `world_map`.
 
 use adoreka_charts_core::world_map::{CountryInfo, MapCamera, MarkerStatus};
+
+pub(crate) const MAP_MIN_ZOOM: f64 = 0.6;
+pub(crate) const MAP_MAX_ZOOM: f64 = 5.0;
+pub(crate) const MAP_MIN_LAT: f64 = -75.0;
+pub(crate) const MAP_MAX_LAT: f64 = 75.0;
+
+#[inline]
+pub(crate) fn wrap_lon(lon: f64) -> f64 {
+    (lon + 180.0).rem_euclid(360.0) - 180.0
+}
+
+#[inline]
+pub(crate) fn clamp_lat(lat: f64) -> f64 {
+    lat.clamp(MAP_MIN_LAT, MAP_MAX_LAT)
+}
+
+#[inline]
+pub(crate) fn clamp_zoom(zoom: f64) -> f64 {
+    zoom.clamp(MAP_MIN_ZOOM, MAP_MAX_ZOOM)
+}
 
 /// Structured target describing what the user is currently hovering or focusing on the map.
 #[derive(Debug, Clone, PartialEq)]

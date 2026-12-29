@@ -11,7 +11,7 @@ use crate::world_map::geodesy::{
 use crate::world_map::meta::{country_geom_index, country_meta_by_geom_index, infer_continent};
 use crate::world_map::projection::{ProjectionFrame, RingScratch};
 
-use super::types::{MapMarker, ProjectedCountry, ProjectedMarker, ProjectedRoute};
+use super::types::{ChoroplethTone, MapMarker, ProjectedCountry, ProjectedMarker, ProjectedRoute};
 
 pub(super) fn build_graticule(frame: &ProjectionFrame) -> Vec<String> {
     let mut graticule = Vec::with_capacity(10);
@@ -65,6 +65,7 @@ pub(super) fn project_countries(
     frame: &ProjectionFrame,
     country_val_by_idx: &[Option<f64>],
     intensities: &[f64],
+    tones: &[ChoroplethTone],
 ) -> Vec<ProjectedCountry> {
     let mut countries = Vec::with_capacity(COUNTRIES.len());
     let mut clip_scratch = RingScratch::with_capacity(256);
@@ -87,6 +88,7 @@ pub(super) fn project_countries(
         );
         let value = country_val_by_idx[index].filter(|v| v.is_finite());
         let intensity = intensities[index];
+        let tone = tones[index];
         countries.push(ProjectedCountry {
             index,
             name: country.name,
@@ -98,6 +100,7 @@ pub(super) fn project_countries(
             centroid_visible: c_pt.visible,
             value,
             intensity,
+            tone,
         });
     }
     countries

@@ -5,8 +5,14 @@ mod callouts;
 #[cfg(target_arch = "wasm32")]
 mod canvas2d;
 #[cfg(target_arch = "wasm32")]
+mod canvas2d_anim;
+#[cfg(target_arch = "wasm32")]
+mod canvas2d_layers;
+#[cfg(target_arch = "wasm32")]
 mod canvas2d_theme;
+mod capture;
 mod hit_test;
+mod hover;
 mod keyboard;
 mod layers;
 mod pointer;
@@ -16,12 +22,12 @@ use std::rc::Rc;
 use adoreka_charts_core::world_map::MapProjection;
 use dioxus::prelude::*;
 
-use super::a11y::{WorldMapA11yTable, scene_has_a11y_table};
+use super::a11y::{WorldMapA11yTable, map_has_a11y_table};
 use super::context::use_world_map;
 use super::overlay::WorldMapSelectionOverlay;
 
 use callouts::render_callouts;
-use keyboard::handle_map_keydown;
+use keyboard::{ActiveNavKey, handle_map_keydown};
 use layers::{render_countries, render_country_labels, render_markers, render_routes};
 use pointer::MapPointerState;
 
@@ -58,18 +64,19 @@ pub fn Canvas(
     let active_theme = *ctx.theme.read();
     let is_canvas = ctx.active_renderer() == "canvas";
     #[cfg(target_arch = "wasm32")]
-    canvas2d::use_world_map_canvas_effect(ctx);
+    canvas2d::use_world_map_canvas_effect(&ctx);
     let sid = ctx.surface_id.read().clone();
     let (w, h) = (scene.width, scene.height);
     let view_box = format!("0 0 {w} {h}");
     let a11y_table_id = format!("dx-map-{sid}-a11y");
-    let described_by = scene_has_a11y_table(&scene).then(|| a11y_table_id.clone());
+    let described_by = map_has_a11y_table().then(|| a11y_table_id.clone());
 
-    let mut drag_anchor = use_signal(|| None::<(f64, f64, f64, f64)>);
+    let drag_anchor = use_signal(|| None::<(f64, f64, f64, f64)>);
     let last_drag_px = use_signal(|| (0.0_f64, 0.0_f64));
     let did_drag = use_signal(|| false);
-    let active_pin_idx = use_signal(|| None::<usize>);
-    let mut active_overlay_key = use_signal(|| None::<String>);
+    let captured_pointer = use_signal(|| None::<i32>);
+    let active_nav_key = use_signal(|| None::<ActiveNavKey>);
+    let active_overlay_key = use_signal(|| None::<String>);
     let svg_rect = use_signal(|| None::<(f64, f64, f64, f64)>);
     let wheel_rect_in_flight = use_hook(|| Rc::new(std::cell::Cell::new(false)));
     let mut mounted_svg = use_signal(|| None::<Rc<MountedData>>);
@@ -78,6 +85,7 @@ pub fn Canvas(
         drag_anchor,
         last_drag_px,
         did_drag,
+        captured_pointer,
         active_overlay_key,
         svg_rect,
         mounted_svg,
@@ -94,15 +102,12 @@ pub fn Canvas(
             refresh_svg_rect(&data, svg_rect).await;
         }
     };
-    let on_up = move |_| {
-        drag_anchor.set(None);
-        ctx.is_dragging.set(false);
-    };
+    let on_up = move |_| pointer::handle_pointer_up(ptr);
     let on_leave = move |_| {
-        drag_anchor.set(None);
-        active_overlay_key.set(None);
-        ctx.is_dragging.set(false);
-        ctx.clear_hover();
+        pointer::handle_pointer_up(ptr);
+        if active_overlay_key.peek().is_none() {
+            ctx.clear_hover();
+        }
     };
     let on_click = move |evt: MouseEvent| {
         let (client, coords) = (evt.client_coordinates(), evt.element_coordinates());
@@ -120,15 +125,15 @@ pub fn Canvas(
                     id: "{ctx.canvas_element_id()}", "data-world-map-canvas": "", "data-renderer": "canvas",
                     tabindex: "0", role: "group", "aria-roledescription": "interactive world map",
                     "aria-label": "{label}", "aria-describedby": described_by.clone(),
-                    style: format!("display:block;width:100%;height:auto;aspect-ratio:{w} / {h};"),
+                    style: format!("display:block;width:100%;height:auto;aspect-ratio:{w} / {h};touch-action:none;"),
                     onmounted: move |evt: MountedEvent| async move {
                         let data = evt.data();
                         mounted_svg.set(Some(data.clone()));
                         refresh_svg_rect(&data, svg_rect).await;
                         #[cfg(target_arch = "wasm32")]
-                        canvas2d::draw_world_map_canvas_initial(ctx);
+                        canvas2d::draw_world_map_canvas_initial(&ctx);
                     }, onpointerenter: on_enter,
-                    onkeydown: move |evt| handle_map_keydown(&evt, ctx, active_pin_idx),
+                    onkeydown: move |evt| handle_map_keydown(&evt, ctx, active_nav_key),
                     onwheel: move |evt| pointer::handle_wheel(&evt, ptr, &wheel_rect_in_flight),
                     oncontextmenu: move |evt| pointer::handle_context_menu(&evt, &ptr),
                     onpointerdown: move |evt| pointer::handle_pointer_down(&evt, ptr),
@@ -138,19 +143,19 @@ pub fn Canvas(
                 svg {
                     "data-world-map-overlay-svg": "", "aria-hidden": "true",
                     view_box: "{view_box}", width: "{w}", height: "{h}",
-                    style: "position:absolute;inset:0;width:100%;height:100%;pointer-events:none;",
+                    style: "position:absolute;inset:0;width:100%;height:100%;pointer-events:none;z-index:1;",
                     WorldMapSelectionOverlay { show_callout: show_selection_callout }
                     {callouts_layer}
                     if let Some(annotations) = children { {annotations} }
                 }
             } else {
                 svg {
-                    "data-world-map-canvas": "", "data-renderer": "svg",
+                    id: "dx-map-svg-{sid}", "data-world-map-canvas": "", "data-renderer": "svg",
                     tabindex: "0", role: "group", "aria-roledescription": "interactive world map",
                     "aria-label": "{label}", "aria-describedby": described_by,
-                    view_box: "{view_box}", width: "{w}", height: "{h}", style: "display:block;width:100%;height:auto;",
+                    view_box: "{view_box}", width: "{w}", height: "{h}", style: "display:block;width:100%;height:auto;touch-action:none;",
                     onmounted: on_mounted, onpointerenter: on_enter,
-                    onkeydown: move |evt| handle_map_keydown(&evt, ctx, active_pin_idx),
+                    onkeydown: move |evt| handle_map_keydown(&evt, ctx, active_nav_key),
                     onwheel: move |evt| pointer::handle_wheel(&evt, ptr, &wheel_rect_in_flight),
                     oncontextmenu: move |evt| pointer::handle_context_menu(&evt, &ptr),
                     onpointerdown: move |evt| pointer::handle_pointer_down(&evt, ptr),
@@ -161,12 +166,12 @@ pub fn Canvas(
                     WorldMapSelectionOverlay { show_callout: show_selection_callout }
                     {render_routes(&scene.routes, &sid, ctx, active_overlay_key)}
                     {render_markers(&scene.markers, &sid)}
-                    {render_country_labels(&scene.country_labels)}
+                    {render_country_labels(&scene.country_labels, active_theme)}
                     {callouts_layer}
                     if let Some(annotations) = children { {annotations} }
                 }
             }
-            WorldMapA11yTable { scene, table_id: a11y_table_id }
+            WorldMapA11yTable { table_id: a11y_table_id }
         }
     }
 }

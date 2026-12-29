@@ -9,6 +9,10 @@ use adoreka_charts_core::world_map::{
 use dioxus::prelude::*;
 
 use super::super::context::{HoveredMapTarget, WorldMapContext};
+use super::super::style::{
+    CHOROPLETH_FILL_VAR, CHOROPLETH_NEGATIVE_OPACITY, CHOROPLETH_NEGATIVE_VAR, CountryFillKind,
+    choropleth_opacity, country_fill_kind, country_label_colors, country_label_font_size,
+};
 
 pub(super) fn render_countries(
     countries: &[ProjectedCountry],
@@ -19,16 +23,18 @@ pub(super) fn render_countries(
         g { "data-world-map-land": "",
             for country in countries.iter() {
                 {
-                    let has_val = country.value.is_some();
-                    let fill = if has_val {
-                        "var(--dx-accent, #6366f1)"
-                    } else {
-                        active_theme.country_fill(country.continent, country.index)
-                    };
-                    let fill_opacity = if has_val {
-                        format!("{:.2}", 0.36 + country.intensity * 0.60)
-                    } else {
-                        "1".to_string()
+                    let kind = country_fill_kind(country.value, country.intensity);
+                    let has_val = country.value.is_some_and(f64::is_finite);
+                    let (fill, fill_opacity) = match kind {
+                        CountryFillKind::Positive { intensity } => {
+                            (CHOROPLETH_FILL_VAR, format!("{:.2}", choropleth_opacity(intensity)))
+                        }
+                        CountryFillKind::Negative => {
+                            (CHOROPLETH_NEGATIVE_VAR, format!("{CHOROPLETH_NEGATIVE_OPACITY:.2}"))
+                        }
+                        CountryFillKind::Zero | CountryFillKind::Base => {
+                            (active_theme.country_fill(country.continent, country.index), "1".to_string())
+                        }
                     };
                     rsx! {
                         path {
@@ -38,6 +44,7 @@ pub(super) fn render_countries(
                             "data-iso2": "{country.iso2}",
                             "data-continent": "{country.continent.slug()}",
                             "data-has-value": if has_val { "true" } else { "false" },
+                            "data-choropleth-state": kind.state_attr(),
                             d: "{country.d}",
                             fill: "{fill}",
                             fill_opacity: "{fill_opacity}",
@@ -211,10 +218,16 @@ pub(super) fn render_markers(markers: &[ProjectedMarker], sid: &str) -> Element 
     }
 }
 
-pub(super) fn render_country_labels(labels: &[PlacedCountryLabel]) -> Element {
+pub(super) fn render_country_labels(
+    labels: &[PlacedCountryLabel],
+    active_theme: MapTheme,
+) -> Element {
     if labels.is_empty() {
         return rsx! {};
     }
+    let (label_fg, label_halo) = country_label_colors(active_theme);
+    let label_style =
+        format!("paint-order:stroke;stroke:{label_halo};stroke-width:2.6px;stroke-linejoin:round;");
     rsx! {
         g {
             "data-world-map-labels": "",
@@ -222,11 +235,7 @@ pub(super) fn render_country_labels(labels: &[PlacedCountryLabel]) -> Element {
             style: "pointer-events:none;user-select:none;",
             for lbl in labels.iter() {
                 {
-                    let font_size = match lbl.tier {
-                        0 => "10.0",
-                        1 => "9.0",
-                        _ => "8.2",
-                    };
+                    let font_size = country_label_font_size(lbl.tier);
                     rsx! {
                         text {
                             key: "clbl-{lbl.iso2}-{lbl.name}",
@@ -240,9 +249,9 @@ pub(super) fn render_country_labels(labels: &[PlacedCountryLabel]) -> Element {
                             dominant_baseline: "central",
                             font_size: "{font_size}",
                             font_weight: "600",
-                            fill: "var(--dx-map-label-fg, currentColor)",
-                            fill_opacity: "0.88",
-                            style: "paint-order:stroke;stroke:var(--dx-map-label-halo, var(--dx-chart-surface, #111114));stroke-width:2.6px;stroke-linejoin:round;",
+                            fill: "{label_fg}",
+                            fill_opacity: "0.92",
+                            style: "{label_style}",
                             "{lbl.display_name}"
                         }
                     }

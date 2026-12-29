@@ -1,20 +1,24 @@
 //! Optional `wasm32` HTML5 `Canvas2D` renderer for `world_map::Canvas`.
 //!
-//! Draws ocean gradients, graticules, 177-country Natural Earth polygons, great-circle routes,
-//! proportional markers, and progressive country labels onto a HiDPI `<canvas>`, keeping the
-//! lightweight selection/callout overlay in SVG for crisp text & DOM accessibility.
+//! Draws ocean gradients, graticules, 177-country Natural Earth polygons, great-circle routes
+//! (with dash-flow animation), proportional markers (with pulse rings), and haloed country labels
+//! onto a `HiDPI` `<canvas>`, caching the base layer so hover redraws are O(1) blits.
 
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::rc::{Rc, Weak};
 
-use adoreka_charts_core::world_map::{MapProjection, MapTheme, ProjectedWorldScene, RouteMode};
+use adoreka_charts_core::world_map::{MapTheme, ProjectedWorldScene};
 use dioxus::prelude::*;
 use wasm_bindgen::JsCast;
 use web_sys::{CanvasRenderingContext2d, HtmlCanvasElement, Path2d};
 
 use super::super::context::{HoveredMapTarget, WorldMapContext};
-use super::canvas2d_theme::{is_light_document_theme, is_light_map_theme, resolve_css_color};
+use super::canvas2d_anim::{scene_has_animations, use_canvas_anim_effect};
+use super::canvas2d_layers::{
+    draw_countries, draw_country_labels, draw_ocean_and_graticule, draw_routes_and_markers,
+};
+use super::canvas2d_theme::{is_light_document_theme, is_light_map_theme};
 
 #[derive(Default)]
 struct WorldPathCache {
@@ -22,6 +26,8 @@ struct WorldPathCache {
     graticule: Vec<Path2d>,
     countries: Vec<Option<Path2d>>,
     routes: Vec<Option<Path2d>>,
+    base_canvas: Option<HtmlCanvasElement>,
+    base_key: Option<(MapTheme, Option<String>, bool, u32, u32)>,
 }
 
 impl WorldPathCache {
@@ -31,6 +37,7 @@ impl WorldPathCache {
             return;
         }
         self.scene_ref = Some(weak);
+        self.base_key = None;
         self.graticule =
             scene.graticule.iter().filter_map(|d| Path2d::new_with_path_string(d).ok()).collect();
         self.countries =
@@ -38,190 +45,34 @@ impl WorldPathCache {
         self.routes =
             scene.routes.iter().map(|r| Path2d::new_with_path_string(&r.d).ok()).collect();
     }
+
+    fn ensure_base_canvas(
+        &mut self,
+        doc: &web_sys::Document,
+        w: u32,
+        h: u32,
+    ) -> Option<HtmlCanvasElement> {
+        let canvas = if let Some(c) = self.base_canvas.as_ref() {
+            c.clone()
+        } else {
+            let c = doc.create_element("canvas").ok()?.dyn_into::<HtmlCanvasElement>().ok()?;
+            self.base_canvas = Some(c.clone());
+            c
+        };
+        if canvas.width() != w {
+            canvas.set_width(w);
+        }
+        if canvas.height() != h {
+            canvas.set_height(h);
+        }
+        Some(canvas)
+    }
 }
 
 const MAX_CACHED_MAPS: usize = 8;
 
 thread_local! {
     static PATH_CACHE: RefCell<HashMap<String, WorldPathCache>> = RefCell::new(HashMap::new());
-    static SEA_DASH_ARRAY: js_sys::Array = {
-        let arr = js_sys::Array::new();
-        arr.push(&4.0.into());
-        arr.push(&3.0.into());
-        arr
-    };
-}
-
-fn draw_ocean_and_graticule(
-    ctx: &CanvasRenderingContext2d,
-    scene: &ProjectedWorldScene,
-    graticule_paths: &[Path2d],
-    theme: MapTheme,
-    light_mode: bool,
-) {
-    let w = scene.width;
-    let h = scene.height;
-    let (inner_raw, outer_raw) = theme.ocean_colors();
-    let ocean_inner = resolve_css_color(inner_raw, light_mode);
-    let ocean_outer = resolve_css_color(outer_raw, light_mode);
-
-    if scene.projection == MapProjection::Globe {
-        let (cx, cy, r) = (w * 0.5, h * 0.5, scene.globe_radius);
-        if let Ok(atmo) = ctx.create_radial_gradient(cx, cy, r * 0.86, cx, cy, r + 4.0) {
-            let _ = atmo.add_color_stop(0.0, "rgba(56,189,248,0)");
-            let _ = atmo.add_color_stop(1.0, "rgba(96,165,250,0.26)");
-            ctx.set_fill_style_canvas_gradient(&atmo);
-            ctx.begin_path();
-            let _ = ctx.arc(cx, cy, r + 4.0, 0.0, std::f64::consts::TAU);
-            ctx.fill();
-        }
-        ctx.begin_path();
-        let _ = ctx.arc(cx, cy, r, 0.0, std::f64::consts::TAU);
-        if let Ok(grad) =
-            ctx.create_radial_gradient(w * 0.4, h * 0.36, 0.0, cx, cy, r.max(1.0) * 1.1)
-        {
-            let _ = grad.add_color_stop(0.0, &ocean_inner);
-            let _ = grad.add_color_stop(1.0, &ocean_outer);
-            ctx.set_fill_style_canvas_gradient(&grad);
-        } else {
-            ctx.set_fill_style_str(&ocean_inner);
-        }
-        ctx.fill();
-        ctx.set_stroke_style_str("rgba(96,165,250,0.35)");
-        ctx.set_line_width(1.4);
-        ctx.stroke();
-    } else {
-        if let Ok(grad) = ctx.create_radial_gradient(w * 0.4, h * 0.36, 0.0, w * 0.5, h * 0.5, w) {
-            let _ = grad.add_color_stop(0.0, &ocean_inner);
-            let _ = grad.add_color_stop(1.0, &ocean_outer);
-            ctx.set_fill_style_canvas_gradient(&grad);
-        } else {
-            ctx.set_fill_style_str(&ocean_inner);
-        }
-        ctx.fill_rect(0.0, 0.0, w, h);
-    }
-
-    ctx.save();
-    ctx.set_stroke_style_str("rgba(148,163,184,0.24)");
-    ctx.set_line_width(0.55);
-    for path in graticule_paths {
-        ctx.stroke_with_path(path);
-    }
-    ctx.restore();
-}
-
-fn draw_countries(
-    ctx: &CanvasRenderingContext2d,
-    scene: &ProjectedWorldScene,
-    country_paths: &[Option<Path2d>],
-    theme: MapTheme,
-    light_mode: bool,
-    selected: Option<&str>,
-    hovered: Option<&str>,
-) {
-    let base_stroke = resolve_css_color(theme.land_stroke(), light_mode);
-    let hover_stroke = if is_light_map_theme(theme, light_mode) { "#334155" } else { "#e2e8f0" };
-    let mut fill_cache: HashMap<&'static str, String> = HashMap::new();
-    for (country, maybe_path) in scene.countries.iter().zip(country_paths) {
-        let Some(path) = maybe_path else { continue };
-        let is_selected = selected == Some(country.name);
-        let is_hovered = hovered == Some(country.name);
-        ctx.save();
-        if country.value.is_some() {
-            ctx.set_global_alpha(0.36 + country.intensity * 0.60);
-            ctx.set_fill_style_str("#6366f1");
-        } else {
-            ctx.set_global_alpha(1.0);
-            let raw_fill = theme.country_fill(country.continent, country.index);
-            let fill = fill_cache
-                .entry(raw_fill)
-                .or_insert_with(|| resolve_css_color(raw_fill, light_mode).into_owned());
-            ctx.set_fill_style_str(fill);
-        }
-        ctx.fill_with_path_2d(path);
-        ctx.set_global_alpha(1.0);
-        if is_selected {
-            ctx.set_stroke_style_str("#38bdf8");
-            ctx.set_line_width(1.8);
-        } else if is_hovered {
-            ctx.set_stroke_style_str(hover_stroke);
-            ctx.set_line_width(1.2);
-        } else {
-            ctx.set_stroke_style_str(&base_stroke);
-            ctx.set_line_width(0.55);
-        }
-        ctx.stroke_with_path(path);
-        ctx.restore();
-    }
-}
-
-fn draw_routes_markers_labels(
-    ctx: &CanvasRenderingContext2d,
-    scene: &ProjectedWorldScene,
-    route_paths: &[Option<Path2d>],
-    is_light_map: bool,
-) {
-    SEA_DASH_ARRAY.with(|dash| {
-        for (route, maybe_path) in scene.routes.iter().zip(route_paths) {
-            let Some(path) = maybe_path else { continue };
-            ctx.save();
-            ctx.set_stroke_style_str(&route.color);
-            ctx.set_line_width(route.stroke_width);
-            if route.mode == RouteMode::Sea {
-                let _ = ctx.set_line_dash(dash);
-            }
-            ctx.stroke_with_path(path);
-            ctx.set_fill_style_str(&route.color);
-            for pt in [route.start, route.end] {
-                if pt.visible {
-                    ctx.begin_path();
-                    let _ = ctx.arc(pt.x, pt.y, 3.6, 0.0, std::f64::consts::TAU);
-                    ctx.fill();
-                }
-            }
-            ctx.restore();
-        }
-    });
-
-    let marker_stroke = if is_light_map { "#ffffff" } else { "#0f172a" };
-    for marker in &scene.markers {
-        ctx.save();
-        if marker.pulse {
-            ctx.begin_path();
-            let _ = ctx.arc(marker.x, marker.y, marker.radius * 1.7, 0.0, std::f64::consts::TAU);
-            ctx.set_stroke_style_str(&marker.color);
-            ctx.set_global_alpha(0.45);
-            ctx.set_line_width(1.6);
-            ctx.stroke();
-            ctx.set_global_alpha(1.0);
-        }
-        ctx.begin_path();
-        let _ = ctx.arc(marker.x, marker.y, marker.radius, 0.0, std::f64::consts::TAU);
-        ctx.set_fill_style_str(&marker.color);
-        ctx.set_global_alpha(0.88);
-        ctx.fill();
-        ctx.set_global_alpha(1.0);
-        ctx.set_stroke_style_str(marker_stroke);
-        ctx.set_line_width(1.2);
-        ctx.stroke();
-        ctx.restore();
-    }
-
-    if !scene.country_labels.is_empty() {
-        ctx.save();
-        ctx.set_font("600 10px ui-sans-serif, system-ui, sans-serif");
-        ctx.set_text_align("center");
-        ctx.set_text_baseline("middle");
-        ctx.set_fill_style_str(if is_light_map {
-            "rgba(15,23,42,0.85)"
-        } else {
-            "rgba(241,245,249,0.85)"
-        });
-        for lbl in &scene.country_labels {
-            let _ = ctx.fill_text(lbl.display_name, lbl.x, lbl.y);
-        }
-        ctx.restore();
-    }
 }
 
 pub(super) fn draw_world_map_canvas(
@@ -230,28 +81,27 @@ pub(super) fn draw_world_map_canvas(
     theme: MapTheme,
     selected_country: Option<&str>,
     hovered_country: Option<&str>,
+    anim_phase: f64,
 ) {
     let Some(win) = web_sys::window() else { return };
     let Some(doc) = win.document() else { return };
     let Some(el) = doc.get_element_by_id(canvas_id) else { return };
-    let Ok(canvas) = el.dyn_into::<HtmlCanvasElement>() else { return };
-
+    let Ok(canvas) = el.clone().dyn_into::<HtmlCanvasElement>() else { return };
     let dpr = win.device_pixel_ratio().clamp(1.0, 3.0);
-    let target_w = (scene.width * dpr).round().max(1.0) as u32;
-    let target_h = (scene.height * dpr).round().max(1.0) as u32;
-    if canvas.width() != target_w {
-        canvas.set_width(target_w);
+    let (tw, th) =
+        ((scene.width * dpr).round().max(1.0) as u32, (scene.height * dpr).round().max(1.0) as u32);
+    if canvas.width() != tw {
+        canvas.set_width(tw);
     }
-    if canvas.height() != target_h {
-        canvas.set_height(target_h);
+    if canvas.height() != th {
+        canvas.set_height(th);
     }
     let Ok(Some(raw_ctx)) = canvas.get_context("2d") else { return };
     let Ok(ctx) = raw_ctx.dyn_into::<CanvasRenderingContext2d>() else { return };
-    ctx.set_transform(1.0, 0.0, 0.0, 1.0, 0.0, 0.0).ok();
-    ctx.clear_rect(0.0, 0.0, f64::from(target_w), f64::from(target_h));
-    let _ = ctx.scale(dpr, dpr);
+    let light_mode = is_light_document_theme(Some(&el));
+    let light_map = is_light_map_theme(theme, light_mode);
+    let has_anim = scene_has_animations(scene);
 
-    let light_mode = is_light_document_theme();
     PATH_CACHE.with(|cell| {
         let mut map = cell.borrow_mut();
         if map.len() >= MAX_CACHED_MAPS && !map.contains_key(canvas_id) {
@@ -264,26 +114,57 @@ pub(super) fn draw_world_map_canvas(
         }
         let cache = map.entry(canvas_id.to_owned()).or_default();
         cache.sync(scene);
-        draw_ocean_and_graticule(&ctx, scene, &cache.graticule, theme, light_mode);
-        draw_countries(
-            &ctx,
-            scene,
-            &cache.countries,
-            theme,
-            light_mode,
-            selected_country,
-            hovered_country,
-        );
-        draw_routes_markers_labels(
-            &ctx,
-            scene,
-            &cache.routes,
-            is_light_map_theme(theme, light_mode),
-        );
+        let key = (theme, selected_country.map(str::to_owned), light_mode, tw, th);
+        let base_ok = cache.base_key.as_ref() == Some(&key) && cache.base_canvas.is_some();
+        if !base_ok
+            && let Some(base) = cache.ensure_base_canvas(&doc, tw, th)
+            && let Ok(Some(braw)) = base.get_context("2d")
+            && let Ok(bctx) = braw.dyn_into::<CanvasRenderingContext2d>()
+        {
+            let _ = bctx.set_transform(1.0, 0.0, 0.0, 1.0, 0.0, 0.0);
+            bctx.clear_rect(0.0, 0.0, f64::from(tw), f64::from(th));
+            let _ = bctx.scale(dpr, dpr);
+            draw_ocean_and_graticule(&bctx, scene, &cache.graticule, theme, &el, light_mode);
+            draw_countries(
+                &bctx,
+                scene,
+                &cache.countries,
+                theme,
+                &el,
+                light_mode,
+                selected_country,
+            );
+            if !has_anim {
+                draw_routes_and_markers(&bctx, scene, &cache.routes, light_map, 0.0);
+            }
+            draw_country_labels(&bctx, scene, theme, &el, light_mode);
+            cache.base_key = Some(key);
+        }
+        let _ = ctx.set_transform(1.0, 0.0, 0.0, 1.0, 0.0, 0.0);
+        ctx.clear_rect(0.0, 0.0, f64::from(tw), f64::from(th));
+        if let Some(ref base) = cache.base_canvas {
+            let _ = ctx.draw_image_with_html_canvas_element(base, 0.0, 0.0);
+        }
+        let _ = ctx.scale(dpr, dpr);
+        if has_anim {
+            draw_routes_and_markers(&ctx, scene, &cache.routes, light_map, anim_phase);
+        }
+        if let Some(hov_name) = hovered_country
+            && selected_country != Some(hov_name)
+            && let Some((idx, _)) =
+                scene.countries.iter().enumerate().find(|(_, c)| c.name == hov_name)
+            && let Some(Some(path)) = cache.countries.get(idx)
+        {
+            ctx.save();
+            ctx.set_stroke_style_str(if light_map { "#334155" } else { "#e2e8f0" });
+            ctx.set_line_width(1.2);
+            ctx.stroke_with_path(path);
+            ctx.restore();
+        }
     });
 }
 
-pub(super) fn draw_world_map_canvas_initial(ctx: WorldMapContext) {
+pub(super) fn draw_world_map_canvas_initial(ctx: &WorldMapContext) {
     let cid = ctx.canvas_element_id();
     let sc = Rc::clone(&ctx.scene.peek());
     let theme = *ctx.theme.peek();
@@ -292,12 +173,15 @@ pub(super) fn draw_world_map_canvas_initial(ctx: WorldMapContext) {
         Some(HoveredMapTarget::Country { name, .. }) => Some(name.clone()),
         _ => None,
     };
-    draw_world_map_canvas(&cid, &sc, theme, sel.as_deref(), hov.as_deref());
+    draw_world_map_canvas(&cid, &sc, theme, sel.as_deref(), hov.as_deref(), 0.0);
 }
 
-pub(super) fn use_world_map_canvas_effect(ctx: WorldMapContext) {
+pub(super) fn use_world_map_canvas_effect(ctx: &WorldMapContext) {
+    let ctx = *ctx;
     let theme_tick = use_signal(|| 0u32);
+    let anim_phase = use_signal(|| 0.0_f64);
     let _guard = use_hook(move || Rc::new(crate::chart::theme_bus::subscribe(theme_tick)));
+    use_canvas_anim_effect(ctx.active_renderer() == "canvas", ctx.scene, anim_phase);
     use_effect(move || {
         let _ = *theme_tick.read();
         if ctx.active_renderer() != "canvas" {
@@ -311,6 +195,7 @@ pub(super) fn use_world_map_canvas_effect(ctx: WorldMapContext) {
             Some(HoveredMapTarget::Country { name, .. }) => Some(name.clone()),
             _ => None,
         };
-        draw_world_map_canvas(&cid, &sc, theme, sel.as_deref(), hov.as_deref());
+        let phase = if scene_has_animations(&sc) { *anim_phase.read() } else { 0.0 };
+        draw_world_map_canvas(&cid, &sc, theme, sel.as_deref(), hov.as_deref(), phase);
     });
 }

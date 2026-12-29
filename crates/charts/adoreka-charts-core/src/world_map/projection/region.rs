@@ -4,8 +4,13 @@
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
 
+use std::f64::consts::TAU;
+
 use crate::world_map::geodesy::wrap_dlon;
 
+use super::formulas::{
+    MERCATOR_MAX_LAT, NE_MAX_X, NE_MAX_Y, mercator_inv_y, mercator_y, natural_earth_raw,
+};
 use super::{MapCamera, MapProjection};
 
 /// Built-in geographic region camera presets for quick regional focus.
@@ -103,8 +108,10 @@ impl MapRegion {
     pub fn camera(self, projection: MapProjection, width: f64, height: f64) -> MapCamera {
         if self == Self::World {
             return match projection {
-                MapProjection::Flat => MapCamera { lon: 5.0, lat: 12.0, zoom: 1.0 },
                 MapProjection::Globe => MapCamera::default(),
+                MapProjection::Flat | MapProjection::NaturalEarth | MapProjection::Mercator => {
+                    MapCamera { lon: 5.0, lat: 12.0, zoom: 1.0 }
+                }
             };
         }
         let (min_lon, max_lon, min_lat, max_lat) = self.bounds();
@@ -166,21 +173,48 @@ pub fn fit_bounds(
     let padded_lon = (lon_span * 1.18).max(8.0);
     let padded_lat = (lat_span * 1.18).max(6.0);
 
-    let zoom = match projection {
+    let (center_lat, zoom) = match projection {
         MapProjection::Flat => {
             let base_scale = (width / 360.0).min(height / 180.0);
-            if base_scale <= 1e-9 {
+            let z = if base_scale <= 1e-9 {
                 1.0
             } else {
-                let zx = width / (padded_lon * base_scale);
-                let zy = height / (padded_lat * base_scale);
-                zx.min(zy)
-            }
+                (width / (padded_lon * base_scale)).min(height / (padded_lat * base_scale))
+            };
+            (center_lat, z)
+        }
+        MapProjection::Mercator => {
+            let my_lo = mercator_y(lat_lo.clamp(-MERCATOR_MAX_LAT, MERCATOR_MAX_LAT));
+            let my_hi = mercator_y(lat_hi.clamp(-MERCATOR_MAX_LAT, MERCATOR_MAX_LAT));
+            let c_lat = mercator_inv_y(f64::midpoint(my_lo, my_hi)).unwrap_or(center_lat);
+            let my_span = ((my_hi - my_lo).abs() * 1.18).max(0.12);
+            let base_scale = (width / TAU).min(height / TAU);
+            let z = if base_scale <= 1e-9 {
+                1.0
+            } else {
+                (width / (padded_lon.to_radians() * base_scale))
+                    .min(height / (my_span * base_scale))
+            };
+            (c_lat.clamp(-75.0, 75.0), z)
+        }
+        MapProjection::NaturalEarth => {
+            let (rx_span, _) = natural_earth_raw(padded_lon.to_radians(), center_lat.to_radians());
+            let (_, ry_lo) = natural_earth_raw(0.0, lat_lo.to_radians());
+            let (_, ry_hi) = natural_earth_raw(0.0, lat_hi.to_radians());
+            let ry_span = ((ry_hi - ry_lo).abs() * 1.18).max(0.10);
+            let base_scale = (width / (2.0 * NE_MAX_X)).min(height / (2.0 * NE_MAX_Y));
+            let z = if base_scale <= 1e-9 {
+                1.0
+            } else {
+                (width / (rx_span.abs().max(0.12) * base_scale))
+                    .min(height / (ry_span * base_scale))
+            };
+            (center_lat, z)
         }
         MapProjection::Globe => {
             // Orthographic globe shows up to ~150° comfortably across diameter 2*r.
             let r_base = width.min(height) * 0.44;
-            if r_base <= 1e-9 {
+            let z = if r_base <= 1e-9 {
                 1.0
             } else {
                 let half_lon_rad = (padded_lon * 0.5).clamp(2.0, 82.0).to_radians();
@@ -191,7 +225,8 @@ pub fn fit_bounds(
                 let zx = (width * 0.46) / (r_base * need_x);
                 let zy = (height * 0.46) / (r_base * need_y);
                 zx.min(zy)
-            }
+            };
+            (center_lat, z)
         }
     };
 

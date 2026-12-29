@@ -1,9 +1,15 @@
-//! Forward/inverse map projections for orthographic 3D Globe and equirectangular Flat maps,
-//! with exact antimeridian polygon ring splitting (Flat) and circular horizon arc clipping (Globe).
+//! Forward/inverse map projections for orthographic 3D Globe, equirectangular Flat,
+//! Natural Earth I, and Web Mercator maps, with exact antimeridian polygon ring splitting,
+//! circular horizon arc clipping (Globe), and clipped SLERP route polylines.
 
 mod clip;
+mod formulas;
+mod frame;
 mod globe_clip;
+mod polyline;
 mod region;
+
+use std::fmt;
 
 #[cfg(feature = "serde")]
 use serde::{Deserialize, Serialize};
@@ -11,8 +17,9 @@ use serde::{Deserialize, Serialize};
 use crate::world_map::geodesy::wrap_dlon;
 
 pub(crate) use clip::RingScratch;
-use clip::{append_flat_ring, append_projected_ring_with_scratch, push_cmd_1};
-use globe_clip::append_globe_ring;
+use clip::append_projected_ring_with_scratch;
+use formulas::{mercator_inv_y, natural_earth_invert};
+pub(crate) use frame::ProjectionFrame;
 pub use region::{MapRegion, fit_bounds, interpolate_camera};
 
 /// Map projection mode.
@@ -20,11 +27,51 @@ pub use region::{MapRegion, fit_bounds, interpolate_camera};
 #[non_exhaustive]
 #[cfg_attr(feature = "serde", derive(Serialize, Deserialize))]
 pub enum MapProjection {
-    /// `Globe` variant.
+    /// Orthographic 3D sphere with exact `rz = 0` circular horizon arc clipping.
     #[default]
     Globe,
-    /// `Flat` variant.
+    /// Equirectangular plate carrée flat map with antimeridian ring splitting.
     Flat,
+    /// Natural Earth I pseudocylindrical compromise projection.
+    NaturalEarth,
+    /// Spherical Web Mercator (EPSG:3857) clamped to `±85.0511°` latitude.
+    Mercator,
+}
+
+impl MapProjection {
+    /// All built-in map projections in display order.
+    pub const ALL: &'static [Self] = &[Self::Globe, Self::Flat, Self::NaturalEarth, Self::Mercator];
+
+    /// Stable kebab-case identifier for `data-*` attributes and display formatting.
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Globe => "globe",
+            Self::Flat => "flat",
+            Self::NaturalEarth => "natural-earth",
+            Self::Mercator => "mercator",
+        }
+    }
+
+    /// Human-readable display label for toolbar controls.
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Globe => "Globe",
+            Self::Flat => "Flat",
+            Self::NaturalEarth => "Natural Earth",
+            Self::Mercator => "Mercator",
+        }
+    }
+
+    /// Returns `true` for 2D planar projections (`Flat`, `NaturalEarth`, `Mercator`).
+    pub const fn is_planar(self) -> bool {
+        !matches!(self, Self::Globe)
+    }
+}
+
+impl fmt::Display for MapProjection {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        f.write_str(self.as_str())
+    }
 }
 
 /// Interactive camera state in WGS84 degrees and zoom multiplier.
@@ -68,7 +115,7 @@ pub(super) fn camera_valid(cam: MapCamera, width: f64, height: f64) -> bool {
         && height > 0.0
 }
 
-/// Projects `(lon, lat)` in degrees to 2D SVG coordinates with hemisphere visibility.
+/// Projects `(lon, lat)` in degrees to 2D SVG coordinates with visibility flag.
 #[must_use]
 pub fn project_point(
     lon: f64,
@@ -78,41 +125,12 @@ pub fn project_point(
     width: f64,
     height: f64,
 ) -> ProjectedPoint {
-    if !lon.is_finite() || !lat.is_finite() || !camera_valid(cam, width, height) {
-        return ProjectedPoint { x: 0.0, y: 0.0, visible: false };
-    }
-    let zoom = cam.zoom.clamp(0.5, 12.0);
-    let lat = lat.clamp(-90.0, 90.0);
-    let cam_lat = cam.lat.clamp(-85.0, 85.0);
-
-    match projection {
-        MapProjection::Flat => {
-            let scale = (width / 360.0).min(height / 180.0) * zoom;
-            let dlon = wrap_dlon(lon - cam.lon);
-            let x = width * 0.5 + dlon * scale;
-            let y = height * 0.5 - (lat - cam_lat) * scale;
-            ProjectedPoint {
-                x,
-                y,
-                visible: x >= -40.0 && x <= width + 40.0 && y >= -40.0 && y <= height + 40.0,
-            }
-        }
-        MapProjection::Globe => {
-            let r = (width.min(height) * 0.44) * zoom;
-            let (sin_phi, cos_phi) = lat.to_radians().sin_cos();
-            let (sin_p0, cos_p0) = cam_lat.to_radians().sin_cos();
-            let (sin_d, cos_d) = (lon - cam.lon).to_radians().sin_cos();
-            let cos_c = sin_p0 * sin_phi + cos_p0 * cos_phi * cos_d;
-            let x = width * 0.5 + r * cos_phi * sin_d;
-            let y = height * 0.5 - r * (cos_p0 * sin_phi - sin_p0 * cos_phi * cos_d);
-            ProjectedPoint { x, y, visible: cos_c >= 0.0 }
-        }
-    }
+    ProjectionFrame::new(projection, cam, width, height).project(lon, lat)
 }
 
 /// Exact inverse projection from SVG viewBox `(x, y)` back to WGS84 `(lon, lat)` degrees.
-/// Returns `None` if inputs/camera are non-finite, `(x, y)` lies outside the 3D Globe disk,
-/// or latitude falls outside `[-90, 90]`.
+/// Returns `None` if inputs/camera are non-finite, `(x, y)` lies outside the projected globe
+/// disk or Natural Earth outline, or latitude falls outside valid projection bounds.
 #[must_use]
 pub fn unproject_point(
     x: f64,
@@ -125,186 +143,63 @@ pub fn unproject_point(
     if !x.is_finite() || !y.is_finite() || !camera_valid(cam, width, height) {
         return None;
     }
-    let zoom = cam.zoom.clamp(0.5, 12.0);
-    let cam_lat = cam.lat.clamp(-85.0, 85.0);
-
+    let frame = ProjectionFrame::new(projection, cam, width, height);
     match projection {
         MapProjection::Flat => {
-            let scale = (width / 360.0).min(height / 180.0) * zoom;
-            if scale <= 1e-9 || !scale.is_finite() {
+            if frame.scale <= 1e-9 || !frame.scale.is_finite() {
                 return None;
             }
-            let lon = wrap_dlon(cam.lon + (x - width * 0.5) / scale);
-            let lat = cam_lat - (y - height * 0.5) / scale;
+            let lon = wrap_dlon(frame.cam_lon + (x - frame.cx) / frame.scale);
+            let lat = frame.cam_lat - (y - frame.cy) / frame.scale;
             if (-90.0..=90.0).contains(&lat) { Some((lon, lat)) } else { None }
         }
+        MapProjection::Mercator => {
+            if frame.merc_scale <= 1e-9 || !frame.merc_scale.is_finite() {
+                return None;
+            }
+            let dlon_rad = (x - frame.cx) / frame.merc_scale;
+            let my = frame.cam_my - (y - frame.cy) / frame.merc_scale;
+            let lat = mercator_inv_y(my)?;
+            Some((wrap_dlon(frame.cam_lon + dlon_rad.to_degrees()), lat))
+        }
+        MapProjection::NaturalEarth => {
+            if frame.ne_scale <= 1e-9 || !frame.ne_scale.is_finite() {
+                return None;
+            }
+            let rx = (x - frame.cx) / frame.ne_scale;
+            let ry = frame.cam_ne_y - (y - frame.cy) / frame.ne_scale;
+            let (dlon_rad, phi) = natural_earth_invert(rx, ry)?;
+            Some((wrap_dlon(frame.cam_lon + dlon_rad.to_degrees()), phi.to_degrees()))
+        }
         MapProjection::Globe => {
-            let r = (width.min(height) * 0.44) * zoom;
+            let r = frame.r;
             if r <= 1e-9 || !r.is_finite() {
                 return None;
             }
-            let nx = (x - width * 0.5) / r;
-            let ny = (height * 0.5 - y) / r;
+            let nx = (x - frame.cx) / r;
+            let ny = (frame.cy - y) / r;
             let rho2 = nx * nx + ny * ny;
             if !rho2.is_finite() || rho2 > 1.0 {
                 return None;
             }
             let rho = rho2.sqrt();
             if rho < 1e-12 {
-                return Some((wrap_dlon(cam.lon), cam_lat));
+                return Some((frame.cam_lon, frame.cam_lat));
             }
             let c = rho.clamp(0.0, 1.0).asin();
             let (sin_c, cos_c) = c.sin_cos();
-            let (sin_p0, cos_p0) = cam_lat.to_radians().sin_cos();
-            let lat =
-                (cos_c * sin_p0 + (ny * sin_c * cos_p0) / rho).clamp(-1.0, 1.0).asin().to_degrees();
-            let dlon = (nx * sin_c).atan2(rho * cos_p0 * cos_c - ny * sin_p0 * sin_c);
-            let lon = wrap_dlon(cam.lon + dlon.to_degrees());
-            Some((lon, lat))
+            let lat = (cos_c * frame.sin_p0 + (ny * sin_c * frame.cos_p0) / rho)
+                .clamp(-1.0, 1.0)
+                .asin()
+                .to_degrees();
+            let dlon = (nx * sin_c).atan2(rho * frame.cos_p0 * cos_c - ny * frame.sin_p0 * sin_c);
+            Some((wrap_dlon(frame.cam_lon + dlon.to_degrees()), lat))
         }
-    }
-}
-
-/// Precomputed per-frame camera trigonometry and viewport constants so projecting
-/// 177 countries and graticules avoids recomputing `sin_cos()` / `to_radians()` per vertex.
-#[derive(Clone, Copy)]
-pub(crate) struct ProjectionFrame {
-    pub projection: MapProjection,
-    pub cam: MapCamera,
-    pub cam_lon: f64,
-    pub cam_lat: f64,
-    pub zoom: f64,
-    pub width: f64,
-    pub height: f64,
-    pub cx: f64,
-    pub cy: f64,
-    pub scale: f64,
-    pub r: f64,
-    pub lam0: f64,
-    pub sin_p0: f64,
-    pub cos_p0: f64,
-    pub valid: bool,
-}
-
-impl ProjectionFrame {
-    pub(crate) fn new(projection: MapProjection, cam: MapCamera, width: f64, height: f64) -> Self {
-        let valid = camera_valid(cam, width, height);
-        let zoom = if cam.zoom.is_finite() { cam.zoom.clamp(0.5, 12.0) } else { 1.0 };
-        let cam_lat = if cam.lat.is_finite() { cam.lat.clamp(-85.0, 85.0) } else { 0.0 };
-        let cam_lon = if cam.lon.is_finite() { wrap_dlon(cam.lon) } else { 0.0 };
-        let (sin_p0, cos_p0) = cam_lat.to_radians().sin_cos();
-        Self {
-            projection,
-            cam,
-            cam_lon,
-            cam_lat,
-            zoom,
-            width,
-            height,
-            cx: width * 0.5,
-            cy: height * 0.5,
-            scale: (width / 360.0).min(height / 180.0) * zoom,
-            r: (width.min(height) * 0.44) * zoom,
-            lam0: cam_lon.to_radians(),
-            sin_p0,
-            cos_p0,
-            valid,
-        }
-    }
-
-    #[inline]
-    pub(crate) fn project(&self, lon: f64, lat: f64) -> ProjectedPoint {
-        if !self.valid || !lon.is_finite() || !lat.is_finite() {
-            return ProjectedPoint { x: 0.0, y: 0.0, visible: false };
-        }
-        let lat = lat.clamp(-90.0, 90.0);
-        match self.projection {
-            MapProjection::Flat => {
-                let dlon = wrap_dlon(lon - self.cam_lon);
-                let x = self.cx + dlon * self.scale;
-                let y = self.cy - (lat - self.cam_lat) * self.scale;
-                ProjectedPoint {
-                    x,
-                    y,
-                    visible: x >= -40.0
-                        && x <= self.width + 40.0
-                        && y >= -40.0
-                        && y <= self.height + 40.0,
-                }
-            }
-            MapProjection::Globe => {
-                let (sin_phi, cos_phi) = lat.to_radians().sin_cos();
-                let (sin_d, cos_d) = (lon - self.cam_lon).to_radians().sin_cos();
-                let cos_c = self.sin_p0 * sin_phi + self.cos_p0 * cos_phi * cos_d;
-                let x = self.cx + self.r * cos_phi * sin_d;
-                let y = self.cy - self.r * (self.cos_p0 * sin_phi - self.sin_p0 * cos_phi * cos_d);
-                ProjectedPoint { x, y, visible: cos_c >= 0.0 }
-            }
-        }
-    }
-
-    #[inline]
-    pub(crate) fn append_ring(
-        &self,
-        d: &mut String,
-        ring: &[(f32, f32)],
-        scratch: &mut RingScratch,
-    ) {
-        if ring.len() < 3 || !self.valid {
-            return;
-        }
-        match self.projection {
-            MapProjection::Flat => {
-                append_flat_ring(
-                    d,
-                    ring,
-                    self.cam,
-                    self.cam_lat,
-                    self.zoom,
-                    self.width,
-                    self.height,
-                    scratch,
-                );
-            }
-            MapProjection::Globe => {
-                append_globe_ring(d, ring, self, scratch);
-            }
-        }
-    }
-
-    pub(crate) fn project_polyline(&self, pts: &[(f64, f64)]) -> String {
-        if pts.len() < 2 || !self.valid {
-            return String::new();
-        }
-        let mut d = String::with_capacity(pts.len() * 14);
-        let mut started = false;
-        let mut prev: Option<ProjectedPoint> = None;
-        for &(lon, lat) in pts {
-            let p = self.project(lon, lat);
-            if !p.visible {
-                started = false;
-                prev = None;
-                continue;
-            }
-            let jump_limit = match self.projection {
-                MapProjection::Flat => self.scale * 180.0,
-                MapProjection::Globe => self.r * 1.5,
-            };
-            let jump = prev.is_some_and(|pr| (p.x - pr.x).abs() > jump_limit);
-            if !started || jump {
-                push_cmd_1(&mut d, b'M', p.x, p.y);
-                started = true;
-            } else {
-                push_cmd_1(&mut d, b'L', p.x, p.y);
-            }
-            prev = Some(p);
-        }
-        d
     }
 }
 
 /// Appends a single closed polygon ring `(lon, lat)` to `d` with exact 3D orthographic
-/// horizon arc clipping (`rz = 0`) on Globe and antimeridian polygon splitting on Flat.
+/// horizon arc clipping (`rz = 0`) on Globe and antimeridian polygon splitting on planar maps.
 pub fn append_projected_ring(
     d: &mut String,
     ring: &[(f32, f32)],

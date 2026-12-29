@@ -1,15 +1,38 @@
 //! Keyboard navigation handler for `world_map::Canvas`:
 //! - `+`/`=` and `-`/`_`: zoom in/out
 //! - `Shift + Arrow`: pan camera longitude/latitude (`Shift + Home` resets view)
-//! - `Arrow` / `Home` / `End`: step pinned callouts (when present) or all visible countries
-//! - `Enter` / `Space`: select and focus the active callout or country
+//! - `Arrow` / `Home` / `End`: step seamlessly through pinned callouts (if any) and all
+//!   countries in deterministic name order using stable keys (no index drift on rotation/filter)
+//! - `Enter` / `Space`: select, focus, and emit `on_country_click` for the active item
 //! - `Escape`: clear hover and selection state
 
 use adoreka_charts_core::format_number;
-use adoreka_charts_core::world_map::iso2_to_flag;
+use adoreka_charts_core::world_map::{COUNTRIES, country_geom_index, iso2_to_flag};
 use dioxus::prelude::*;
 
-use super::super::context::{HoveredMapTarget, WorldMapContext};
+use super::super::context::{
+    CountryClickEvent, HoveredMapTarget, WorldMapContext, clamp_lat, wrap_lon,
+};
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(super) enum ActiveNavKey {
+    Callout(String),
+    Country(&'static str),
+}
+
+enum NavItem {
+    Callout { code: String, name: String, lon: f64, lat: f64, primary_metric: String },
+    Country { name: &'static str, iso2: &'static str, value: Option<f64> },
+}
+
+impl NavItem {
+    fn key(&self) -> ActiveNavKey {
+        match self {
+            Self::Callout { code, .. } => ActiveNavKey::Callout(code.clone()),
+            Self::Country { name, .. } => ActiveNavKey::Country(name),
+        }
+    }
+}
 
 fn step_index(cur: Option<usize>, len: usize, key: &Key) -> Option<usize> {
     if len == 0 {
@@ -33,16 +56,120 @@ fn is_activate_key(key: &Key) -> bool {
     matches!(key, Key::Named(NamedKey::Enter)) || matches!(key, Key::Character(s) if s == " ")
 }
 
-// Handles all keyboard zoom, pan, callout stepping, activation, and Escape shortcuts in one pass.
-#[allow(clippy::too_many_lines)]
+fn build_nav_items(ctx: &WorldMapContext) -> Vec<NavItem> {
+    let pins = ctx.pinned_callouts.peek();
+    let values = ctx.country_values.peek();
+    let mut items: Vec<NavItem> = Vec::with_capacity(pins.len() + COUNTRIES.len());
+    for pin in pins.iter() {
+        items.push(NavItem::Callout {
+            code: pin.code.clone(),
+            name: pin.name.clone(),
+            lon: pin.lon,
+            lat: pin.lat,
+            primary_metric: pin.primary_metric.clone(),
+        });
+    }
+    let mut countries: Vec<(&'static str, &'static str, Option<f64>)> = COUNTRIES
+        .iter()
+        .map(|c| {
+            let val = values.get(c.name).copied().or_else(|| {
+                let idx = country_geom_index(c.name)?;
+                values.iter().find_map(|(k, &v)| (country_geom_index(k) == Some(idx)).then_some(v))
+            });
+            let iso2 =
+                adoreka_charts_core::world_map::country_meta(c.name).map_or("—", |m| m.iso2);
+            (c.name, iso2, val)
+        })
+        .collect();
+    countries.sort_unstable_by(|a, b| a.0.cmp(b.0));
+    for (name, iso2, value) in countries {
+        items.push(NavItem::Country { name, iso2, value });
+    }
+    items
+}
+
+fn activate_country(ctx: &mut WorldMapContext, name: &str, lon_lat: Option<(f64, f64)>) {
+    ctx.selected_marker.set(None);
+    ctx.select_country(name.to_string());
+    if let Some(info) = ctx.country_info_peek(name) {
+        let (lon, lat) = lon_lat.unwrap_or((info.centroid_lon, info.centroid_lat));
+        ctx.focus_country(lon, lat);
+        if let Some(cb) = ctx.on_country_click {
+            cb.call(CountryClickEvent { info, client_x: 0.0, client_y: 0.0 });
+        }
+    }
+}
+
+fn handle_shift_pan(evt: &KeyboardEvent, ctx: &mut WorldMapContext, key: &Key) -> bool {
+    if !evt.modifiers().shift() {
+        return false;
+    }
+    let mut cam = *ctx.camera.peek();
+    match key {
+        Key::Named(NamedKey::ArrowLeft) => {
+            cam.lon = wrap_lon(cam.lon - 12.0);
+        }
+        Key::Named(NamedKey::ArrowRight) => {
+            cam.lon = wrap_lon(cam.lon + 12.0);
+        }
+        Key::Named(NamedKey::ArrowUp) => {
+            cam.lat = clamp_lat(cam.lat + 8.0);
+        }
+        Key::Named(NamedKey::ArrowDown) => {
+            cam.lat = clamp_lat(cam.lat - 8.0);
+        }
+        Key::Named(NamedKey::Home) => {
+            evt.prevent_default();
+            ctx.reset_view();
+            return true;
+        }
+        _ => return false,
+    }
+    evt.prevent_default();
+    ctx.cancel_fly_to();
+    ctx.set_camera(cam);
+    true
+}
+
+fn focus_nav_item(ctx: &mut WorldMapContext, item: &NavItem) {
+    match item {
+        NavItem::Callout { code, name, primary_metric, .. } => {
+            let lbl = format!("{} {name} ({code}) — {primary_metric}", iso2_to_flag(code));
+            ctx.set_hovered(
+                Some(HoveredMapTarget::Callout {
+                    name: name.clone(),
+                    code: code.clone(),
+                    primary_metric: primary_metric.clone(),
+                }),
+                Some(lbl),
+                None,
+            );
+        }
+        NavItem::Country { name, iso2, value } => {
+            let flag = iso2_to_flag(iso2);
+            let lbl = match value {
+                Some(v) => format!("{flag} {name} — {}", format_number(*v)),
+                None => format!("{flag} {name}"),
+            };
+            ctx.set_hovered(
+                Some(HoveredMapTarget::Country {
+                    name: (*name).to_string(),
+                    iso2: (*iso2).to_string(),
+                    value: *value,
+                }),
+                Some(lbl),
+                None,
+            );
+        }
+    }
+}
+
 pub(super) fn handle_map_keydown(
     evt: &KeyboardEvent,
     mut ctx: WorldMapContext,
-    mut active_idx: Signal<Option<usize>>,
+    mut active_key: Signal<Option<ActiveNavKey>>,
 ) {
     let key = evt.key();
-
-    // Global zoom shortcuts (`+`, `=`, `-`, `_`).
     match &key {
         Key::Character(s) if s == "+" || s == "=" => {
             evt.prevent_default();
@@ -55,12 +182,13 @@ pub(super) fn handle_map_keydown(
             return;
         }
         Key::Named(NamedKey::Escape) => {
-            let has_state = ctx.hovered_region.peek().is_some()
+            let has_state = active_key.peek().is_some()
+                || ctx.hovered_region.peek().is_some()
                 || ctx.selected_country.peek().is_some()
                 || ctx.selected_marker.peek().is_some();
             if has_state {
                 evt.prevent_default();
-                active_idx.set(None);
+                active_key.set(None);
                 ctx.clear_hover();
                 ctx.clear_selection();
             }
@@ -69,130 +197,46 @@ pub(super) fn handle_map_keydown(
         _ => {}
     }
 
-    // Shift + Arrow pans the camera (and Shift + Home resets view) even when pins/countries exist.
-    if evt.modifiers().shift() {
-        let mut cam = *ctx.camera.peek();
-        match key {
-            Key::Named(NamedKey::ArrowLeft) => {
-                evt.prevent_default();
-                ctx.cancel_fly_to();
-                cam.lon = (cam.lon - 12.0 + 180.0).rem_euclid(360.0) - 180.0;
-                ctx.set_camera(cam);
-                return;
-            }
-            Key::Named(NamedKey::ArrowRight) => {
-                evt.prevent_default();
-                ctx.cancel_fly_to();
-                cam.lon = (cam.lon + 12.0 + 180.0).rem_euclid(360.0) - 180.0;
-                ctx.set_camera(cam);
-                return;
-            }
-            Key::Named(NamedKey::ArrowUp) => {
-                evt.prevent_default();
-                ctx.cancel_fly_to();
-                cam.lat = (cam.lat + 8.0).clamp(-75.0, 75.0);
-                ctx.set_camera(cam);
-                return;
-            }
-            Key::Named(NamedKey::ArrowDown) => {
-                evt.prevent_default();
-                ctx.cancel_fly_to();
-                cam.lat = (cam.lat - 8.0).clamp(-75.0, 75.0);
-                ctx.set_camera(cam);
-                return;
-            }
-            Key::Named(NamedKey::Home) => {
-                evt.prevent_default();
-                ctx.reset_view();
-                return;
-            }
-            _ => {}
-        }
-    }
-
-    // When pinned callouts are present, step through them first.
-    let pins = ctx.pinned_callouts.peek().clone();
-    if !pins.is_empty() {
-        let cur = *active_idx.peek();
-        if is_activate_key(&key) {
-            if let Some(idx) = cur
-                && let Some(c) = pins.get(idx)
-            {
-                evt.prevent_default();
-                ctx.select_country(c.name.clone());
-                ctx.focus_country(c.lon, c.lat);
-            }
-            return;
-        }
-        if let Some(idx) = step_index(cur, pins.len(), &key) {
-            evt.prevent_default();
-            if let Some(c) = pins.get(idx) {
-                active_idx.set(Some(idx));
-                let lbl = format!(
-                    "{} {} ({}) — {}",
-                    iso2_to_flag(&c.code),
-                    c.name,
-                    c.code,
-                    c.primary_metric
-                );
-                ctx.set_hovered(
-                    Some(HoveredMapTarget::Callout {
-                        name: c.name.clone(),
-                        code: c.code.clone(),
-                        primary_metric: c.primary_metric.clone(),
-                    }),
-                    Some(lbl),
-                    None,
-                );
-            }
-        }
+    if handle_shift_pan(evt, &mut ctx, &key) {
         return;
     }
 
-    // Otherwise step through all countries in the active scene in deterministic name order,
-    // announcing each via the polite ARIA status region and selecting on Enter/Space.
-    let sc = ctx.scene.peek();
-    let mut countries: Vec<(&'static str, &'static str, Option<f64>)> =
-        sc.countries.iter().map(|c| (c.name, c.iso2, c.value)).collect();
-    drop(sc);
-    if countries.is_empty() {
+    let items = build_nav_items(&ctx);
+    if items.is_empty() {
         return;
     }
-    countries.sort_unstable_by(|a, b| a.0.cmp(b.0));
+    let cur_pos =
+        active_key.peek().as_ref().and_then(|k| items.iter().position(|item| item.key() == *k));
 
-    let cur = *active_idx.peek();
     if is_activate_key(&key) {
-        if let Some(idx) = cur
-            && let Some(&(name, _, _)) = countries.get(idx)
+        if let Some(pos) = cur_pos
+            && let Some(item) = items.get(pos)
         {
             evt.prevent_default();
-            ctx.selected_marker.set(None);
-            ctx.select_country(name);
-            if let Some(info) = ctx.country_info_peek(name) {
-                ctx.focus_country(info.centroid_lon, info.centroid_lat);
+            match item {
+                NavItem::Callout { name, lon, lat, .. } => {
+                    activate_country(&mut ctx, name, Some((*lon, *lat)));
+                }
+                NavItem::Country { name, .. } => activate_country(&mut ctx, name, None),
+            }
+        } else {
+            let hovered = ctx.hovered_target.peek().clone();
+            if let Some(
+                HoveredMapTarget::Country { name, .. } | HoveredMapTarget::Callout { name, .. },
+            ) = hovered
+            {
+                evt.prevent_default();
+                activate_country(&mut ctx, &name, None);
             }
         }
         return;
     }
 
-    if let Some(idx) = step_index(cur, countries.len(), &key) {
+    if let Some(idx) = step_index(cur_pos, items.len(), &key)
+        && let Some(item) = items.get(idx)
+    {
         evt.prevent_default();
-        if let Some(&(name, iso2, value)) = countries.get(idx) {
-            active_idx.set(Some(idx));
-            let flag = iso2_to_flag(iso2);
-            let lbl = match value {
-                Some(v) => format!("{flag} {name} — {}", format_number(v)),
-                None => format!("{flag} {name}"),
-            };
-            ctx.set_hovered(
-                Some(HoveredMapTarget::Country {
-                    name: name.to_string(),
-                    iso2: iso2.to_string(),
-                    value,
-                }),
-                Some(lbl),
-                None,
-            );
-        }
+        active_key.set(Some(item.key()));
+        focus_nav_item(&mut ctx, item);
     }
 }

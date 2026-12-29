@@ -1,21 +1,26 @@
-//! Pointer, wheel, context-menu, and click interaction handlers for `world_map::Canvas`.
+//! Pointer, capture, wheel, context-menu, and click interaction handlers for `world_map::Canvas`.
 
 use std::cell::Cell;
 use std::rc::Rc;
 
-use adoreka_charts_core::format_number;
 use adoreka_charts_core::world_map::{
-    country_index_at_lon_lat, iso2_to_flag, nearest_country, unproject_point,
+    MapCamera, country_index_at_lon_lat, nearest_country, unproject_point,
 };
+use dioxus::html::geometry::WheelDelta;
 use dioxus::prelude::*;
 
 use crate::viewbox::ViewBoxTransform;
 
 use super::super::context::{
-    CountryClickEvent, HoveredMapTarget, MapClickEvent, MapContextMenuEvent, MapContextTarget,
-    MarkerClickEvent, WorldMapContext,
+    CountryClickEvent, MapClickEvent, MapContextMenuEvent, MapContextTarget, MarkerClickEvent,
+    WorldMapContext, clamp_lat, wrap_lon,
 };
-use super::hit_test::{format_marker_hover_label, hit_test_marker, hit_test_route_endpoint};
+use super::capture::{
+    compute_cursor_zoom_camera, compute_drag_camera_delta, release_pointer_capture,
+    set_pointer_capture, surface_dom_id, wheel_zoom_factor,
+};
+use super::hit_test::{hit_test_marker, hit_test_route_endpoint};
+use super::hover::{update_hover_at, update_hover_client_if_moved};
 use super::refresh_svg_rect;
 
 #[derive(Clone, Copy)]
@@ -24,6 +29,7 @@ pub(super) struct MapPointerState {
     pub(super) drag_anchor: Signal<Option<(f64, f64, f64, f64)>>,
     pub(super) last_drag_px: Signal<(f64, f64)>,
     pub(super) did_drag: Signal<bool>,
+    pub(super) captured_pointer: Signal<Option<i32>>,
     pub(super) active_overlay_key: Signal<Option<String>>,
     pub(super) svg_rect: Signal<Option<(f64, f64, f64, f64)>>,
     pub(super) mounted_svg: Signal<Option<Rc<MountedData>>>,
@@ -51,20 +57,31 @@ pub(super) fn handle_wheel(
         }
         return;
     }
+    let dy_px = match evt.delta() {
+        WheelDelta::Pixels(v) => v.y,
+        WheelDelta::Lines(v) => v.y * 16.0,
+        WheelDelta::Pages(v) => v.y * 400.0,
+    };
+    if !dy_px.is_finite() || dy_px == 0.0 {
+        return;
+    }
     evt.prevent_default();
     st.ctx.cancel_fly_to();
-    let delta = evt.delta().strip_units().y;
-    if delta < 0.0 {
-        st.ctx.zoom_by(1.12);
-    } else if delta > 0.0 {
-        st.ctx.zoom_by(0.89);
-    }
+    let factor = wheel_zoom_factor(dy_px);
+    let sc = Rc::clone(&st.ctx.scene.peek());
+    let old_cam = *st.ctx.camera.peek();
+    let client = evt.client_coordinates();
+    let coords = evt.element_coordinates();
+    let tf = ViewBoxTransform::from_rect(*st.svg_rect.peek(), sc.width, sc.height);
+    let (vx, vy) =
+        if tf.valid { tf.client_to_viewbox(client.x, client.y) } else { (coords.x, coords.y) };
+    let next_cam =
+        compute_cursor_zoom_camera(old_cam, factor, vx, vy, sc.projection, sc.width, sc.height);
+    st.ctx.set_camera(next_cam);
 }
 
 pub(super) fn handle_context_menu(evt: &MouseEvent, st: &MapPointerState) {
-    let Some(cb) = st.ctx.on_context_menu else {
-        return;
-    };
+    let Some(cb) = st.ctx.on_context_menu else { return };
     evt.prevent_default();
     let client = evt.client_coordinates();
     let coords = evt.element_coordinates();
@@ -76,10 +93,10 @@ pub(super) fn handle_context_menu(evt: &MouseEvent, st: &MapPointerState) {
     let Some((lon, lat)) = unproject_point(vx, vy, sc.projection, cam, sc.width, sc.height) else {
         return;
     };
-    let active_ov = st.active_overlay_key.peek().clone();
     let target = if let Some(m) = hit_test_marker(vx, vy, &sc.markers) {
         MapContextTarget::Marker { id: m.id.clone(), label: m.label.clone() }
-    } else if let Some(route_id) = active_ov.as_deref().and_then(|k| k.strip_prefix("rt-"))
+    } else if let Some(route_id) =
+        st.active_overlay_key.peek().as_deref().and_then(|k| k.strip_prefix("rt-"))
         && let Some(r) = sc.routes.iter().find(|r| r.id == route_id)
     {
         MapContextTarget::Route { id: r.id.clone(), label: r.label.clone() }
@@ -101,12 +118,23 @@ pub(super) fn handle_pointer_down(evt: &PointerEvent, mut st: MapPointerState) {
     }
     st.ctx.cancel_fly_to();
     st.active_overlay_key.set(None);
+    let pid = evt.pointer_id();
+    set_pointer_capture(&surface_dom_id(&st.ctx), pid);
+    st.captured_pointer.set(Some(pid));
     let pt = evt.client_coordinates();
     let c = *st.ctx.camera.peek();
     st.drag_anchor.set(Some((pt.x, pt.y, c.lon, c.lat)));
     st.last_drag_px.set((pt.x, pt.y));
     st.did_drag.set(false);
     st.ctx.is_dragging.set(true);
+}
+
+pub(super) fn handle_pointer_up(mut st: MapPointerState) {
+    if let Some(pid) = st.captured_pointer.take() {
+        release_pointer_capture(&surface_dom_id(&st.ctx), pid);
+    }
+    st.drag_anchor.set(None);
+    st.ctx.is_dragging.set(false);
 }
 
 pub(super) fn handle_pointer_move(evt: &PointerEvent, mut st: MapPointerState) {
@@ -117,14 +145,18 @@ pub(super) fn handle_pointer_move(evt: &PointerEvent, mut st: MapPointerState) {
             return;
         }
         st.last_drag_px.set((pt.x, pt.y));
-        let dx = pt.x - sx;
-        let dy = pt.y - sy;
+        let (dx, dy) = (pt.x - sx, pt.y - sy);
         if dx.abs() > 3.0 || dy.abs() > 3.0 {
             st.did_drag.set(true);
         }
+        let sc = st.ctx.scene.peek();
+        let (proj, sw, sh) = (sc.projection, sc.width, sc.height);
+        drop(sc);
         let mut c = *st.ctx.camera.peek();
-        c.lon = (start_lon - dx * 0.35 + 180.0).rem_euclid(360.0) - 180.0;
-        c.lat = (start_lat + dy * 0.25).clamp(-75.0, 75.0);
+        let (dlon, dlat) =
+            compute_drag_camera_delta(dx, dy, start_lat, c.zoom, proj, sw, sh, *st.svg_rect.peek());
+        c.lon = wrap_lon(start_lon + dlon);
+        c.lat = clamp_lat(start_lat + dlat);
         st.ctx.set_camera(c);
         return;
     }
@@ -132,90 +164,38 @@ pub(super) fn handle_pointer_move(evt: &PointerEvent, mut st: MapPointerState) {
         return;
     }
     let sc = Rc::clone(&st.ctx.scene.peek());
-    let ov_key_opt = st.active_overlay_key.peek().clone();
-    if let Some(ov_key) = ov_key_opt {
-        let still_exists =
-            ov_key.strip_prefix("rt-").is_some_and(|id| sc.routes.iter().any(|r| r.id == id))
-                || ov_key
-                    .strip_prefix("pc-")
-                    .is_some_and(|code| sc.callouts.iter().any(|c| c.code == code));
-        if still_exists {
-            let moved = (*st.ctx.hover_client.peek())
-                .is_none_or(|(px, py)| (pt.x - px).abs() >= 1.0 || (pt.y - py).abs() >= 1.0);
-            if moved {
-                st.ctx.hover_client.set(Some((pt.x, pt.y)));
+    let clear_ov = {
+        let ov_ref = st.active_overlay_key.peek();
+        if let Some(ov_key) = ov_ref.as_deref() {
+            let exists =
+                ov_key.strip_prefix("rt-").is_some_and(|id| sc.routes.iter().any(|r| r.id == id))
+                    || ov_key
+                        .strip_prefix("pc-")
+                        .is_some_and(|code| sc.callouts.iter().any(|c| c.code == code));
+            if exists {
+                update_hover_client_if_moved(&mut st.ctx, pt.x, pt.y);
+                return;
             }
-            return;
+            true
+        } else {
+            false
         }
+    };
+    if clear_ov {
         st.active_overlay_key.set(None);
     }
     let coords = evt.element_coordinates();
     let cam = *st.ctx.camera.peek();
     let tf = ViewBoxTransform::from_rect(*st.svg_rect.peek(), sc.width, sc.height);
     let (vx, vy) = if tf.valid { tf.client_to_viewbox(pt.x, pt.y) } else { (coords.x, coords.y) };
-    if let Some(m) = hit_test_marker(vx, vy, &sc.markers) {
-        let lbl = format_marker_hover_label(m);
-        st.ctx.set_hovered(
-            Some(HoveredMapTarget::Marker {
-                id: m.id.clone(),
-                label: m.label.clone(),
-                value: m.value,
-                status: m.status,
-            }),
-            Some(lbl),
-            Some((pt.x, pt.y)),
-        );
-        return;
-    }
-    if let Some(r) = hit_test_route_endpoint(vx, vy, &sc.routes) {
-        let lbl = format!(
-            "{} · {} km · {}° {} · {:.0}h ({})",
-            r.label,
-            format_number(r.distance_km),
-            r.bearing_deg.round() as i64,
-            r.compass,
-            r.transit_hours,
-            r.mode.as_str()
-        );
-        st.ctx.set_hovered(
-            Some(HoveredMapTarget::Route {
-                id: r.id.clone(),
-                label: r.label.clone(),
-                distance_km: r.distance_km,
-            }),
-            Some(lbl),
-            Some((pt.x, pt.y)),
-        );
-        return;
-    }
-    if let Some((lon, lat)) = unproject_point(vx, vy, sc.projection, cam, sc.width, sc.height)
-        && let Some(gidx) = country_index_at_lon_lat(lon, lat)
-        && let Some(country) = sc.countries.iter().find(|c| c.index == gidx)
-    {
-        let flag = iso2_to_flag(country.iso2);
-        let lbl = match country.value {
-            Some(v) => format!("{flag} {} — {}", country.name, format_number(v)),
-            None => format!("{flag} {}", country.name),
-        };
-        st.ctx.set_hovered(
-            Some(HoveredMapTarget::Country {
-                name: country.name.to_string(),
-                iso2: country.iso2.to_string(),
-                value: country.value,
-            }),
-            Some(lbl),
-            Some((pt.x, pt.y)),
-        );
-    } else {
-        st.ctx.clear_hover();
-    }
+    update_hover_at(vx, vy, pt.x, pt.y, &sc, cam, &mut st.ctx);
 }
 
 pub(super) async fn handle_click_async(
     client: dioxus::html::geometry::ClientPoint,
     coords: dioxus::html::geometry::ElementPoint,
     click_sc: Rc<adoreka_charts_core::world_map::ProjectedWorldScene>,
-    click_cam: adoreka_charts_core::world_map::MapCamera,
+    click_cam: MapCamera,
     st: &MapPointerState,
 ) {
     let mut st = *st;

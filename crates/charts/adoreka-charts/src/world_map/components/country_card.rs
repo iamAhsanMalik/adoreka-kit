@@ -34,8 +34,12 @@ pub fn CountryCard(
     }
 
     let pos_style = match placement {
-        InspectorPlacement::TopRight => "position:absolute;top:12px;right:12px;z-index:20;",
-        InspectorPlacement::BottomLeft => "position:absolute;bottom:12px;left:12px;z-index:20;",
+        InspectorPlacement::TopRight => {
+            "position:absolute;top:12px;right:12px;bottom:auto;left:auto;z-index:20;"
+        }
+        InspectorPlacement::BottomLeft => {
+            "position:absolute;top:auto;right:auto;bottom:12px;left:12px;z-index:20;"
+        }
         InspectorPlacement::Inline | InspectorPlacement::Unstyled => "",
     };
 
