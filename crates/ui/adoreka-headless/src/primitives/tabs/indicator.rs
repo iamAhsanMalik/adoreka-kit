@@ -1,74 +1,74 @@
-//! `Tabs::Indicator` element exposing `--active-tab-*` CSS variables.
-//!
-//! Blitz-safe: never calls `document::eval`. When geometry metrics are unavailable,
-//! the indicator still renders with `data-hidden` so CSS fallbacks work cleanly.
+//! Active tab visual indicator component for `primitives::tabs`.
 
 use dioxus::prelude::*;
 
-use super::context::{ActiveTabMetrics, use_tabs_context};
-use super::{css_vars, data_attrs};
-use crate::core::events::push_flag_attr;
+use super::context::{TabsContext, css_vars, data_attrs};
 use crate::core::merge_attributes;
 
 /// Props for [`Indicator`].
 #[derive(Props, Clone, PartialEq)]
 pub struct IndicatorProps {
-    /// Additional global attributes merged onto the indicator element.
+    /// Optional active tab left offset in pixels.
+    #[props(default)]
+    pub left_px: ReadSignal<Option<f64>>,
+    /// Optional active tab right offset in pixels.
+    #[props(default)]
+    pub right_px: ReadSignal<Option<f64>>,
+    /// Optional active tab top offset in pixels.
+    #[props(default)]
+    pub top_px: ReadSignal<Option<f64>>,
+    /// Optional active tab bottom offset in pixels.
+    #[props(default)]
+    pub bottom_px: ReadSignal<Option<f64>>,
+    /// Optional active tab width in pixels.
+    #[props(default)]
+    pub width_px: ReadSignal<Option<f64>>,
+    /// Optional active tab height in pixels.
+    #[props(default)]
+    pub height_px: ReadSignal<Option<f64>>,
+    /// Additional HTML attributes forwarded to the indicator element.
     #[props(extends = GlobalAttributes)]
     pub attributes: Vec<Attribute>,
-    /// Optional inner content for custom indicator visuals.
-    #[props(default)]
-    pub children: Element,
 }
 
-/// Formats `--active-tab-*` inline CSS variable declarations from measured geometry.
-#[must_use]
-pub fn format_indicator_style(metrics: Option<ActiveTabMetrics>) -> String {
-    let Some(m) = metrics else {
-        return String::new();
-    };
-    format!(
-        "{}: {}px; {}: {}px; {}: {}px; {}: {}px; {}: {}px; {}: {}px;",
-        css_vars::ACTIVE_TAB_LEFT,
-        m.left,
-        css_vars::ACTIVE_TAB_RIGHT,
-        m.right,
-        css_vars::ACTIVE_TAB_TOP,
-        m.top,
-        css_vars::ACTIVE_TAB_BOTTOM,
-        m.bottom,
-        css_vars::ACTIVE_TAB_WIDTH,
-        m.width,
-        css_vars::ACTIVE_TAB_HEIGHT,
-        m.height,
-    )
+fn format_px(val: Option<f64>) -> String {
+    val.map_or_else(|| "0px".to_owned(), |px| format!("{px}px"))
 }
 
-/// Renders the active tab indicator inside [`super::List`].
+/// Decorative indicator exposing active tab geometry via CSS custom properties.
 #[component]
 pub fn Indicator(props: IndicatorProps) -> Element {
-    let ctx = use_tabs_context();
-    let metrics = *ctx.active_tab_metrics.read();
-    let orientation_attr = (ctx.orientation)().as_str();
-    let direction_attr = ctx.activation_direction.read().as_str();
-    let style_value = format_indicator_style(metrics);
-
-    let mut attrs = vec![
-        Attribute::new("role", "presentation", None, false),
+    let ctx = use_context::<TabsContext>();
+    let style = format!(
+        "{}: {}; {}: {}; {}: {}; {}: {}; {}: {}; {}: {};",
+        css_vars::ACTIVE_TAB_LEFT,
+        format_px((props.left_px)()),
+        css_vars::ACTIVE_TAB_RIGHT,
+        format_px((props.right_px)()),
+        css_vars::ACTIVE_TAB_TOP,
+        format_px((props.top_px)()),
+        css_vars::ACTIVE_TAB_BOTTOM,
+        format_px((props.bottom_px)()),
+        css_vars::ACTIVE_TAB_WIDTH,
+        format_px((props.width_px)()),
+        css_vars::ACTIVE_TAB_HEIGHT,
+        format_px((props.height_px)()),
+    );
+    let own = vec![
         Attribute::new("aria-hidden", "true", None, false),
-        Attribute::new(data_attrs::ORIENTATION, orientation_attr, None, false),
-        Attribute::new(data_attrs::ACTIVATION_DIRECTION, direction_attr, None, false),
+        Attribute::new("data-slot", "tabs-indicator", None, false),
+        Attribute::new(data_attrs::ORIENTATION, ctx.resolved_orientation().as_str(), None, false),
+        Attribute::new(
+            data_attrs::ACTIVATION_DIRECTION,
+            (ctx.activation_direction)().as_str(),
+            None,
+            false,
+        ),
+        Attribute::new("style", style, None, false),
     ];
-
-    if metrics.is_some() {
-        attrs.push(Attribute::new("style", style_value, None, false));
-    } else {
-        push_flag_attr(&mut attrs, data_attrs::HIDDEN, true);
-    }
-
-    let merged = merge_attributes(vec![attrs, props.attributes]);
+    let merged = merge_attributes(vec![own, props.attributes]);
 
     rsx! {
-        span { ..merged, {props.children} }
+        span { ..merged }
     }
 }

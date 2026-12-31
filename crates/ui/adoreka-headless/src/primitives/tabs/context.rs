@@ -1,54 +1,60 @@
-//! Shared context, state types, and pure-Rust helpers for `Tabs`.
+//! Shared reactive context, state types, and pure navigation helpers for `primitives::tabs`.
 
 use dioxus::prelude::*;
 
+use crate::core::Orientation;
 use crate::core::events::ChangeEventDetails;
-use crate::core::roving::{Orientation, RovingState};
+use crate::core::roving::RovingState;
 
-/// Reason a tab selection change was requested.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum TabsChangeReason {
-    /// Standard user or programmatic selection change.
-    #[default]
-    None,
-    /// Selection moved automatically because the active tab became disabled.
-    Disabled,
-    /// Selection moved because the active tab was unmounted.
-    Missing,
-    /// Implicit initial selection when no `value` or `default_value` was provided.
-    Initial,
+/// Data attribute names emitted by the tabs primitive.
+pub mod data_attrs {
+    /// Present on the currently active tab.
+    pub const ACTIVE: &str = "data-active";
+    /// Present on the currently selected tab.
+    pub const SELECTED: &str = "data-selected";
+    /// Present when the tabs root or an individual tab is disabled.
+    pub const DISABLED: &str = "data-disabled";
+    /// Present on inactive panels when kept mounted.
+    pub const HIDDEN: &str = "data-hidden";
+    /// Reflects `"horizontal"` or `"vertical"` orientation.
+    pub const ORIENTATION: &str = "data-orientation";
+    /// Reflects the directional transition of the latest tab activation.
+    pub const ACTIVATION_DIRECTION: &str = "data-activation-direction";
 }
 
-impl TabsChangeReason {
-    /// Returns the kebab-case string representation for this reason.
-    #[must_use]
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::None => "none",
-            Self::Disabled => "disabled",
-            Self::Missing => "missing",
-            Self::Initial => "initial",
-        }
-    }
+/// CSS custom property names emitted on [`super::Indicator`].
+pub mod css_vars {
+    /// Distance from the left edge of the tab list to the active tab.
+    pub const ACTIVE_TAB_LEFT: &str = "--active-tab-left";
+    /// Distance from the right edge of the tab list to the active tab.
+    pub const ACTIVE_TAB_RIGHT: &str = "--active-tab-right";
+    /// Distance from the top edge of the tab list to the active tab.
+    pub const ACTIVE_TAB_TOP: &str = "--active-tab-top";
+    /// Distance from the bottom edge of the tab list to the active tab.
+    pub const ACTIVE_TAB_BOTTOM: &str = "--active-tab-bottom";
+    /// Width of the active tab.
+    pub const ACTIVE_TAB_WIDTH: &str = "--active-tab-width";
+    /// Height of the active tab.
+    pub const ACTIVE_TAB_HEIGHT: &str = "--active-tab-height";
 }
 
-/// Direction of activation relative to the previously active tab.
+/// Direction from the previously active tab to the newly active tab.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum TabsActivationDirection {
-    /// Newly active tab is to the left of the previous tab.
+pub enum ActivationDirection {
+    /// Activated a tab to the left of the previous tab.
     Left,
-    /// Newly active tab is to the right of the previous tab.
+    /// Activated a tab to the right of the previous tab.
     Right,
-    /// Newly active tab is above the previous tab.
+    /// Activated a tab above the previous tab.
     Up,
-    /// Newly active tab is below the previous tab.
+    /// Activated a tab below the previous tab.
     Down,
-    /// No prior activation or identical position.
+    /// Initial render or unchanged tab.
     #[default]
     None,
 }
 
-impl TabsActivationDirection {
+impl ActivationDirection {
     /// Returns the `data-activation-direction` attribute value.
     #[must_use]
     pub const fn as_str(self) -> &'static str {
@@ -62,76 +68,86 @@ impl TabsActivationDirection {
     }
 }
 
-/// Geometry metrics published to [`super::Indicator`] via CSS custom properties.
-#[derive(Debug, Clone, Copy, PartialEq)]
-pub struct ActiveTabMetrics {
-    pub left: f64,
-    pub right: f64,
-    pub top: f64,
-    pub bottom: f64,
-    pub width: f64,
-    pub height: f64,
+/// Reason why the active tab value changed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum TabsChangeReason {
+    /// User clicked or activated a tab button.
+    TabPress,
+    /// Keyboard arrow/home/end navigation activated the tab.
+    KeyboardNavigation,
+    /// Value changed programmatically.
+    Programmatic,
 }
 
-/// Metadata registered by each mounted [`super::Tab`].
+/// Snapshot of the current tabs state.
 #[derive(Debug, Clone, PartialEq, Eq)]
-pub struct TabEntry {
+pub struct TabsState {
+    /// Currently selected tab value.
     pub value: String,
-    pub id: String,
+    /// Active orientation (`Horizontal` or `Vertical`).
+    pub orientation: Orientation,
+    /// Direction of the most recent tab switch.
+    pub activation_direction: ActivationDirection,
+    /// Whether the entire tab group is disabled.
     pub disabled: bool,
 }
 
-/// Computes the activation direction when moving between tab indices.
+/// Metadata registered for each mounted tab item.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct TabEntry {
+    /// Unique tab value.
+    pub value: String,
+    /// Positional index within the tab list.
+    pub index: usize,
+    /// Whether this tab is disabled.
+    pub disabled: bool,
+}
+
+/// Computes the directional transition between two tab indices.
 #[must_use]
-pub fn compute_activation_direction(
+pub const fn compute_activation_direction(
     orientation: Orientation,
     previous_index: Option<usize>,
     next_index: Option<usize>,
-) -> TabsActivationDirection {
+) -> ActivationDirection {
     let (Some(prev), Some(next)) = (previous_index, next_index) else {
-        return TabsActivationDirection::None;
+        return ActivationDirection::None;
     };
-    if prev == next {
-        return TabsActivationDirection::None;
+    if next == prev {
+        return ActivationDirection::None;
     }
     match (orientation, next > prev) {
-        (Orientation::Horizontal, true) => TabsActivationDirection::Right,
-        (Orientation::Horizontal, false) => TabsActivationDirection::Left,
-        (Orientation::Vertical, true) => TabsActivationDirection::Down,
-        (Orientation::Vertical, false) => TabsActivationDirection::Up,
+        (Orientation::Horizontal, true) => ActivationDirection::Right,
+        (Orientation::Horizontal, false) => ActivationDirection::Left,
+        (Orientation::Vertical, true) => ActivationDirection::Down,
+        (Orientation::Vertical, false) => ActivationDirection::Up,
     }
 }
 
-/// Finds the next enabled tab index for roving keyboard navigation.
+/// Resolves the next enabled tab index moving by `delta` (`-1` or `1`).
 #[must_use]
-pub fn resolve_next_enabled_index(
+pub fn resolve_adjacent_enabled_index(
     tabs: &[TabEntry],
-    current: usize,
-    forward: bool,
+    current_index: usize,
+    delta: isize,
     loop_focus: bool,
 ) -> Option<usize> {
-    if tabs.is_empty() {
+    let len = tabs.len();
+    if len == 0 || current_index >= len {
         return None;
     }
-    let len = tabs.len();
-    for step in 1..=len {
-        let candidate = if forward {
-            if current + step < len {
-                current + step
-            } else if loop_focus {
-                (current + step) % len
-            } else {
-                return None;
-            }
-        } else if current >= step {
-            current - step
-        } else if loop_focus {
-            len - ((step - current - 1) % len) - 1
-        } else {
-            return None;
+    let step = if delta >= 0 { 1isize } else { -1isize };
+    let mut cursor = current_index;
+    for _ in 0..len {
+        let next = cursor.checked_add_signed(step);
+        cursor = match next {
+            Some(i) if i < len => i,
+            _ if loop_focus && step > 0 => 0,
+            _ if loop_focus => len - 1,
+            _ => return None,
         };
-        if tabs.get(candidate).is_some_and(|t| !t.disabled) {
-            return Some(candidate);
+        if tabs.get(cursor).is_some_and(|tab| !tab.disabled) {
+            return Some(cursor);
         }
     }
     None
@@ -147,116 +163,76 @@ pub fn resolve_edge_enabled_index(tabs: &[TabEntry], last: bool) -> Option<usize
     }
 }
 
-/// Shared reactive state provided by [`super::Root`] to descendants.
+/// Shared reactive state provided by [`super::Root`].
 #[derive(Clone, Copy)]
 pub struct TabsContext {
-    pub active_value: Memo<Option<String>>,
-    pub set_active_value: Callback<Option<String>>,
-    pub orientation: ReadSignal<Orientation>,
-    pub activation_direction: Signal<TabsActivationDirection>,
-    pub activate_on_focus: Signal<bool>,
-    pub loop_focus: Signal<bool>,
-    pub tabs: Signal<Vec<TabEntry>>,
-    pub list_origin: Signal<Option<(f64, f64, f64, f64)>>,
-    pub active_tab_metrics: Signal<Option<ActiveTabMetrics>>,
-    pub roving: RovingState,
-    pub base_id: Signal<String>,
-    pub on_value_change: Option<Callback<(String, ChangeEventDetails<TabsChangeReason>)>>,
+    pub(crate) base_id: Signal<String>,
+    pub(crate) value: Signal<String>,
+    pub(crate) set_value: Callback<String>,
+    pub(crate) orientation: ReadSignal<Option<Orientation>>,
+    pub(crate) horizontal: ReadSignal<bool>,
+    pub(crate) roving_loop: ReadSignal<bool>,
+    pub(crate) disabled: ReadSignal<bool>,
+    pub(crate) activate_on_focus: Signal<bool>,
+    pub(crate) activation_direction: Signal<ActivationDirection>,
+    pub(crate) tabs: Signal<Vec<TabEntry>>,
+    pub(crate) roving: RovingState,
+    pub(crate) on_value_change_details:
+        Option<Callback<(String, ChangeEventDetails<TabsChangeReason>)>>,
 }
 
 impl TabsContext {
-    /// Returns `true` if `value` is currently the active tab value.
+    /// Resolves the active orientation, preferring explicit `orientation` over `horizontal`.
     #[must_use]
-    pub fn is_active(&self, value: &str) -> bool {
-        (self.active_value)().as_deref().is_some_and(|active| active == value)
+    pub fn resolved_orientation(&self) -> Orientation {
+        (self.orientation)().unwrap_or_else(|| {
+            if (self.horizontal)() { Orientation::Horizontal } else { Orientation::Vertical }
+        })
     }
 
-    /// Generates a deterministic panel DOM id linked to `value`.
-    #[must_use]
-    pub fn panel_id(&self, value: &str) -> String {
-        format!("{}-panel-{}", (self.base_id)(), sanitize_id_part(value))
-    }
-
-    /// Generates a deterministic tab DOM id linked to `value`.
+    /// Returns the deterministic DOM `id` for a tab value.
     #[must_use]
     pub fn tab_id(&self, value: &str) -> String {
-        if let Some(entry) = self.tabs.read().iter().find(|t| t.value == value) {
-            return entry.id.clone();
-        }
-        format!("{}-tab-{}", (self.base_id)(), sanitize_id_part(value))
+        format!("{}-tab-{value}", (self.base_id)())
     }
 
-    /// Registers or updates a mounted tab entry.
-    pub fn register_tab(&mut self, value: String, id: String, disabled: bool) {
-        let mut is_new = false;
+    /// Returns the deterministic DOM `id` for a panel value.
+    #[must_use]
+    pub fn panel_id(&self, value: &str) -> String {
+        format!("{}-panel-{value}", (self.base_id)())
+    }
+
+    /// Registers or updates a tab entry in the list.
+    pub fn register_tab(&mut self, value: String, index: usize, disabled: bool) {
         let mut list = self.tabs.write();
-        if let Some(existing) = list.iter_mut().find(|t| t.value == value) {
-            existing.id = id;
+        if let Some(existing) = list.iter_mut().find(|entry| entry.value == value) {
+            existing.index = index;
             existing.disabled = disabled;
         } else {
-            list.push(TabEntry { value: value.clone(), id, disabled });
-            is_new = true;
-        }
-        drop(list);
-
-        if is_new && !disabled && (self.active_value)().is_none() {
-            self.request_select(value, TabsChangeReason::Initial);
+            list.push(TabEntry { value, index, disabled });
+            list.sort_by_key(|entry| entry.index);
         }
     }
 
-    /// Unregisters a tab entry on unmount.
-    pub fn unregister_tab(&mut self, value: &str) {
-        let mut list = self.tabs.write();
-        list.retain(|t| t.value != value);
-        let fallback = if self.is_active(value) {
-            list.iter().find(|t| !t.disabled).map(|t| t.value.clone())
-        } else {
-            None
-        };
-        drop(list);
-
-        if let Some(next_value) = fallback {
-            self.request_select(next_value, TabsChangeReason::Missing);
-        }
-    }
-
-    /// Requests activating `next_value`, honoring `details.cancel()`.
-    pub fn request_select(&mut self, next_value: String, reason: TabsChangeReason) {
-        if self.is_active(&next_value) {
+    /// Selects a tab value if it is enabled and notifies callbacks.
+    pub fn select_tab(&mut self, next_value: String, reason: TabsChangeReason) {
+        if (self.disabled)() {
             return;
         }
-        let details = ChangeEventDetails::new(reason);
-        if let Some(handler) = self.on_value_change {
-            handler.call((next_value.clone(), details.clone()));
-        }
-        if details.is_canceled() {
+        let current = (self.value)();
+        if current == next_value {
             return;
         }
+        let tabs = self.tabs.read();
+        let prev_idx = tabs.iter().position(|t| t.value == current);
+        let next_idx = tabs.iter().position(|t| t.value == next_value);
+        let dir = compute_activation_direction(self.resolved_orientation(), prev_idx, next_idx);
+        drop(tabs);
 
-        let (prev_idx, next_idx) = {
-            let list = self.tabs.read();
-            let active = (self.active_value)();
-            let prev = active.as_deref().and_then(|val| list.iter().position(|t| t.value == val));
-            let next = list.iter().position(|t| t.value == next_value);
-            (prev, next)
-        };
-
-        let direction = compute_activation_direction((self.orientation)(), prev_idx, next_idx);
-        self.activation_direction.set(direction);
-        self.set_active_value.call(Some(next_value));
+        self.activation_direction.set(dir);
+        if let Some(cb) = self.on_value_change_details {
+            cb.call((next_value.clone(), ChangeEventDetails::new(reason)));
+        }
+        self.set_value.call(next_value);
     }
-}
-
-/// Replaces characters unsafe for HTML IDs with `-`.
-#[must_use]
-fn sanitize_id_part(raw: &str) -> String {
-    raw.chars()
-        .map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '-' })
-        .collect()
-}
-
-/// Retrieves [`TabsContext`] from Dioxus context.
-#[must_use]
-pub fn use_tabs_context() -> TabsContext {
-    use_context::<TabsContext>()
 }

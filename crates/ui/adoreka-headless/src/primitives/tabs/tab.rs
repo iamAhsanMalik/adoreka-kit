@@ -1,167 +1,198 @@
-//! `Tabs::Tab` (`role="tab"`) button with roving keyboard navigation and `use_drop` cleanup.
+//! Individual tab button component for `primitives::tabs`.
 
+use dioxus::prelude::keyboard_types::{Key, NamedKey};
 use dioxus::prelude::*;
-use keyboard_types::NamedKey;
+use dioxus_vdom::use_drop;
 
 use super::context::{
-    ActiveTabMetrics, TabsChangeReason, TabsContext, resolve_edge_enabled_index,
-    resolve_next_enabled_index, use_tabs_context,
+    TabsChangeReason, TabsContext, data_attrs, resolve_adjacent_enabled_index,
+    resolve_edge_enabled_index,
 };
-use super::data_attrs;
-use crate::core::attributes::use_sync_explicit_id;
+use crate::core::Orientation;
 use crate::core::events::push_flag_attr;
-use crate::core::roving::Orientation;
 use crate::core::{aria_bool, merge_attributes};
 
 /// Props for [`Tab`].
 #[derive(Props, Clone, PartialEq)]
 pub struct TabProps {
-    /// Unique value linking this tab to its [`super::Panel`].
+    /// Unique value identifying this tab and its associated [`super::Panel`].
+    #[props(into)]
     pub value: String,
-    /// Disables user activation and skips this tab during arrow-key roving focus.
+    /// Optional explicit positional index for roving focus order.
+    #[props(default)]
+    pub index: Option<usize>,
+    /// Disables this tab independently of the root.
     #[props(default)]
     pub disabled: ReadSignal<bool>,
-    /// Additional global attributes merged onto the tab button.
+    /// Additional HTML attributes forwarded to the tab button.
     #[props(extends = GlobalAttributes)]
     pub attributes: Vec<Attribute>,
-    /// Tab label content.
+    /// Tab button label content.
     pub children: Element,
 }
 
-/// Computes the next target tab index for keyboard navigation keys.
-fn handle_navigation_key(ctx: &mut TabsContext, current_value: &str, key: &Key) -> bool {
-    let orientation = (ctx.orientation)();
-    let loop_focus = (ctx.loop_focus)();
-    let list = ctx.tabs.read().clone();
-    let Some(current_idx) = list.iter().position(|t| t.value == current_value) else {
-        return false;
-    };
-
-    let target_idx = match (orientation, key) {
-        (Orientation::Horizontal, Key::Named(NamedKey::ArrowRight))
-        | (Orientation::Vertical, Key::Named(NamedKey::ArrowDown)) => {
-            resolve_next_enabled_index(&list, current_idx, true, loop_focus)
-        }
-        (Orientation::Horizontal, Key::Named(NamedKey::ArrowLeft))
-        | (Orientation::Vertical, Key::Named(NamedKey::ArrowUp)) => {
-            resolve_next_enabled_index(&list, current_idx, false, loop_focus)
-        }
-        (_, Key::Named(NamedKey::Home)) => resolve_edge_enabled_index(&list, false),
-        (_, Key::Named(NamedKey::End)) => resolve_edge_enabled_index(&list, true),
-        _ => return false,
-    };
-
-    if let Some(idx) = target_idx
-        && let Some(target) = list.get(idx)
-    {
-        ctx.roving.focus_index(idx);
-        if (ctx.activate_on_focus)() {
-            ctx.request_select(target.value.clone(), TabsChangeReason::None);
-        }
-        return true;
+fn build_tab_attrs(
+    tab_id: String,
+    panel_id: String,
+    is_selected: bool,
+    is_disabled: bool,
+    tab_index: &'static str,
+    orientation: Orientation,
+    extra: Vec<Attribute>,
+) -> Vec<Attribute> {
+    let mut own = vec![
+        Attribute::new("id", tab_id, None, false),
+        Attribute::new("role", "tab", None, false),
+        Attribute::new("aria-selected", aria_bool(is_selected), None, false),
+        Attribute::new("aria-controls", panel_id, None, false),
+        Attribute::new("tabindex", tab_index, None, false),
+        Attribute::new("data-slot", "tabs-tab", None, false),
+        Attribute::new("data-state", if is_selected { "active" } else { "inactive" }, None, false),
+        Attribute::new(data_attrs::ORIENTATION, orientation.as_str(), None, false),
+    ];
+    push_flag_attr(&mut own, data_attrs::ACTIVE, is_selected);
+    push_flag_attr(&mut own, data_attrs::SELECTED, is_selected);
+    push_flag_attr(&mut own, data_attrs::DISABLED, is_disabled);
+    if is_disabled {
+        own.push(Attribute::new("disabled", "", None, false));
+        own.push(Attribute::new("aria-disabled", "true", None, false));
     }
-    false
+    merge_attributes(vec![own, extra])
 }
 
-/// Renders an accessible `role="tab"` button.
+fn handle_tab_keydown(
+    evt: &KeyboardEvent,
+    mut ctx: TabsContext,
+    idx: usize,
+    value: &str,
+    is_disabled: bool,
+) {
+    if is_disabled {
+        return;
+    }
+    let orientation = ctx.resolved_orientation();
+    let should_loop = (ctx.roving_loop)();
+    let activate_on_focus = (ctx.activate_on_focus)();
+    let delta = match (orientation, evt.key()) {
+        (Orientation::Horizontal, Key::Named(NamedKey::ArrowRight))
+        | (Orientation::Vertical, Key::Named(NamedKey::ArrowDown)) => Some(1isize),
+        (Orientation::Horizontal, Key::Named(NamedKey::ArrowLeft))
+        | (Orientation::Vertical, Key::Named(NamedKey::ArrowUp)) => Some(-1isize),
+        _ => None,
+    };
+    if let Some(step) = delta {
+        evt.prevent_default();
+        ctx.roving.focus_move(idx, step, should_loop);
+        if activate_on_focus {
+            let next_val = {
+                let tabs = ctx.tabs.read();
+                let pos = tabs.iter().position(|t| t.value == value).unwrap_or(idx);
+                resolve_adjacent_enabled_index(&tabs, pos, step, should_loop)
+                    .and_then(|i| tabs.get(i).map(|t| t.value.clone()))
+            };
+            if let Some(v) = next_val {
+                ctx.select_tab(v, TabsChangeReason::KeyboardNavigation);
+            }
+        }
+        return;
+    }
+    match evt.key() {
+        Key::Named(NamedKey::Home) => {
+            evt.prevent_default();
+            ctx.roving.focus_first();
+            if activate_on_focus {
+                let first = {
+                    let tabs = ctx.tabs.read();
+                    resolve_edge_enabled_index(&tabs, false)
+                        .and_then(|i| tabs.get(i).map(|t| t.value.clone()))
+                };
+                if let Some(v) = first {
+                    ctx.select_tab(v, TabsChangeReason::KeyboardNavigation);
+                }
+            }
+        }
+        Key::Named(NamedKey::End) => {
+            evt.prevent_default();
+            ctx.roving.focus_last();
+            if activate_on_focus {
+                let last = {
+                    let tabs = ctx.tabs.read();
+                    resolve_edge_enabled_index(&tabs, true)
+                        .and_then(|i| tabs.get(i).map(|t| t.value.clone()))
+                };
+                if let Some(v) = last {
+                    ctx.select_tab(v, TabsChangeReason::KeyboardNavigation);
+                }
+            }
+        }
+        Key::Named(NamedKey::Enter) => {
+            evt.prevent_default();
+            ctx.select_tab(value.to_owned(), TabsChangeReason::KeyboardNavigation);
+        }
+        Key::Character(ref ch) if ch == " " => {
+            evt.prevent_default();
+            ctx.select_tab(value.to_owned(), TabsChangeReason::KeyboardNavigation);
+        }
+        _ => {}
+    }
+}
+
+/// Interactive `role="tab"` button participating in roving keyboard navigation.
 #[component]
 pub fn Tab(props: TabProps) -> Element {
-    let mut ctx = use_tabs_context();
+    let mut ctx = use_context::<TabsContext>();
     let value = props.value.clone();
-    let tab_id_sig = use_signal(|| ctx.tab_id(&value));
-    use_sync_explicit_id(tab_id_sig, &props.attributes);
-    let resolved_id = tab_id_sig();
+    let is_disabled = (ctx.disabled)() || (props.disabled)();
+    let idx = props.index.unwrap_or_else(|| {
+        let tabs = ctx.tabs.read();
+        tabs.iter().find(|t| t.value == value).map_or(tabs.len(), |t| t.index)
+    });
 
-    let is_disabled = (props.disabled)();
-    let is_active = ctx.is_active(&value);
+    let tab_id = ctx.tab_id(&value);
     let panel_id = ctx.panel_id(&value);
-    let orientation_attr = (ctx.orientation)().as_str();
-    let direction_attr = ctx.activation_direction.read().as_str();
+    ctx.roving.register(idx, tab_id.clone(), is_disabled);
 
-    {
-        let reg_value = value.clone();
-        let reg_id = resolved_id.clone();
-        let mut reg_ctx = ctx;
-        use_effect(move || {
-            reg_ctx.register_tab(reg_value.clone(), reg_id.clone(), (props.disabled)());
-        });
-    }
+    let reg_value = value.clone();
+    use_effect(move || {
+        ctx.register_tab(reg_value.clone(), idx, is_disabled);
+    });
 
-    {
-        let drop_value = value.clone();
-        let mut drop_ctx = ctx;
-        use_drop(move || {
-            drop_ctx.unregister_tab(&drop_value);
-        });
-    }
+    let mut drop_tabs = ctx.tabs;
+    let drop_value = value.clone();
+    use_drop(move || {
+        if let Ok(mut list) = drop_tabs.try_write() {
+            list.retain(|entry| entry.value != drop_value);
+        }
+    });
 
-    let tabindex = if is_active { "0" } else { "-1" };
-    let mut attrs = vec![
-        Attribute::new("id", resolved_id, None, false),
-        Attribute::new("type", "button", None, false),
-        Attribute::new("role", "tab", None, false),
-        Attribute::new("aria-selected", aria_bool(is_active), None, false),
-        Attribute::new("aria-controls", panel_id, None, false),
-        Attribute::new("tabindex", tabindex, None, false),
-        Attribute::new(data_attrs::ORIENTATION, orientation_attr, None, false),
-        Attribute::new(data_attrs::ACTIVATION_DIRECTION, direction_attr, None, false),
-    ];
-    push_flag_attr(&mut attrs, data_attrs::ACTIVE, is_active);
-    push_flag_attr(&mut attrs, data_attrs::DISABLED, is_disabled);
-    if is_disabled {
-        attrs.push(Attribute::new("aria-disabled", "true", None, false));
-    }
+    let is_selected = (ctx.value)() == value;
+    let is_tab_stop = is_selected || ctx.roving.is_tab_stop(idx);
+    let tab_index = if is_disabled || !is_tab_stop { "-1" } else { "0" };
+    let merged = build_tab_attrs(
+        tab_id,
+        panel_id,
+        is_selected,
+        is_disabled,
+        tab_index,
+        ctx.resolved_orientation(),
+        props.attributes,
+    );
 
-    let merged = merge_attributes(vec![attrs, props.attributes]);
-    let click_value = value.clone();
-    let key_value = value.clone();
-    let mount_value = value;
-
+    let click_val = value.clone();
+    let key_val = value;
     rsx! {
         button {
-            ..merged,
+            r#type: "button",
+            onmounted: move |evt| ctx.roving.register_mounted(idx, evt.data()),
+            onfocus: move |_| ctx.roving.set_focused(idx),
             onclick: move |_| {
-                if !(props.disabled)() {
-                    ctx.request_select(click_value.clone(), TabsChangeReason::None);
+                if !is_disabled {
+                    ctx.roving.set_focused(idx);
+                    ctx.select_tab(click_val.clone(), TabsChangeReason::TabPress);
                 }
             },
-            onkeydown: move |event: KeyboardEvent| {
-                let key = event.key();
-                let is_activate = matches!(key, Key::Named(NamedKey::Enter))
-                    || matches!(&key, Key::Character(c) if c == " ");
-                if is_activate {
-                    if !(props.disabled)() {
-                        event.prevent_default();
-                        ctx.request_select(key_value.clone(), TabsChangeReason::None);
-                    }
-                    return;
-                }
-                if handle_navigation_key(&mut ctx, &key_value, &key) {
-                    event.prevent_default();
-                }
-            },
-            onmounted: move |event: MountedEvent| {
-                if !ctx.is_active(&mount_value) {
-                    return;
-                }
-                let list_origin = ctx.list_origin;
-                let mut metrics_sig = ctx.active_tab_metrics;
-                spawn(async move {
-                    let Some((lx, ly, lw, lh)) = *list_origin.read() else {
-                        return;
-                    };
-                    if let Ok(rect) = event.data().get_client_rect().await {
-                        metrics_sig.set(Some(ActiveTabMetrics {
-                            left: rect.origin.x - lx,
-                            right: (lx + lw) - (rect.origin.x + rect.size.width),
-                            top: rect.origin.y - ly,
-                            bottom: (ly + lh) - (rect.origin.y + rect.size.height),
-                            width: rect.size.width,
-                            height: rect.size.height,
-                        }));
-                    }
-                });
-            },
+            onkeydown: move |evt| handle_tab_keydown(&evt, ctx, idx, &key_val, is_disabled),
+            ..merged,
             {props.children}
         }
     }
