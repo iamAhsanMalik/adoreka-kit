@@ -1,29 +1,39 @@
-//! `Switch::Thumb` component reflecting parent [`SwitchCtx`] state.
+//! Visual thumb indicator component for `primitives::switch`.
 
 use dioxus::prelude::*;
 
-use super::context::SwitchCtx;
-use super::root::push_state_data_attrs;
+use super::context::{SwitchContext, data_attrs};
+use crate::core::events::push_flag_attr;
 use crate::core::merge_attributes;
 
-/// Moving visual indicator inside [`super::Root`].
-#[component]
-pub fn Thumb(
-    /// Additional attributes merged onto the thumb element.
+/// Props for [`Thumb`].
+#[derive(Props, Clone, PartialEq)]
+pub struct ThumbProps {
+    /// Additional HTML attributes forwarded to the thumb element.
     #[props(extends = GlobalAttributes)]
-    attributes: Vec<Attribute>,
-    /// Optional content rendered inside the thumb.
+    pub attributes: Vec<Attribute>,
+    /// Optional child content inside the thumb.
     #[props(default)]
-    children: Element,
-) -> Element {
-    let ctx = use_context::<SwitchCtx>();
-    let state = (ctx.state)();
+    pub children: Element,
+}
 
-    let mut base_attrs = Vec::with_capacity(5);
-    push_state_data_attrs(&mut base_attrs, state);
-    let merged_attrs = merge_attributes(vec![base_attrs, attributes]);
+/// Decorative thumb element reflecting the parent [`super::Root`] state via data attributes.
+#[component]
+pub fn Thumb(props: ThumbProps) -> Element {
+    let ctx = use_context::<SwitchContext>();
+    let state = (ctx.state)();
+    let mut own = vec![
+        Attribute::new("data-slot", "switch-thumb", None, false),
+        Attribute::new("data-state", state.data_state(), None, false),
+    ];
+    push_flag_attr(&mut own, data_attrs::CHECKED, state.checked);
+    push_flag_attr(&mut own, data_attrs::UNCHECKED, !state.checked);
+    push_flag_attr(&mut own, data_attrs::DISABLED, state.disabled);
+    push_flag_attr(&mut own, data_attrs::READONLY, state.read_only);
+    push_flag_attr(&mut own, data_attrs::REQUIRED, state.required);
+    let merged = merge_attributes(vec![own, props.attributes]);
 
     rsx! {
-        span { ..merged_attrs, {children} }
+        span { ..merged, {props.children} }
     }
 }
