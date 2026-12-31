@@ -1,130 +1,116 @@
-//! Shared reactive context, state types, and pure helpers for `Collapsible`.
+//! Shared reactive context, state types, and pure helpers for `primitives::collapsible`.
 
 use dioxus::prelude::*;
 
-use super::css_vars;
-use crate::core::AnimatedOpen;
+use crate::core::events::ChangeEventDetails;
 use crate::core::render::TransitionStatus;
 
-/// Reason passed inside [`crate::core::events::ChangeEventDetails`] when `open` changes.
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash)]
+/// Data attribute names emitted by the collapsible primitive.
+pub mod data_attrs {
+    /// Present when the collapsible panel is expanded.
+    pub const OPEN: &str = "data-open";
+    /// Present when the collapsible panel is collapsed.
+    pub const CLOSED: &str = "data-closed";
+    /// Present on the trigger when its associated panel is expanded.
+    pub const PANEL_OPEN: &str = "data-panel-open";
+    /// Present when the collapsible root or trigger is disabled.
+    pub const DISABLED: &str = "data-disabled";
+    /// Present during the opening transition frame.
+    pub const STARTING_STYLE: &str = "data-starting-style";
+    /// Present during the closing transition frame.
+    pub const ENDING_STYLE: &str = "data-ending-style";
+}
+
+/// CSS custom property names emitted on the collapsible panel.
+pub mod css_vars {
+    /// Inline style variable exposing the measured or resolved panel height.
+    pub const PANEL_HEIGHT: &str = "--collapsible-panel-height";
+    /// Inline style variable exposing the measured or resolved panel width.
+    pub const PANEL_WIDTH: &str = "--collapsible-panel-width";
+}
+
+/// Reason why the collapsible open state changed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum CollapsibleChangeReason {
-    /// User activated the [`super::Trigger`] button.
+    /// Trigger button was activated.
     TriggerPress,
-    /// Programmatic or unspecified open-state change.
-    None,
+    /// Browser `beforematch` revealed a `hidden="until-found"` panel.
+    UntilFound,
+    /// State changed programmatically.
+    Programmatic,
 }
 
-impl CollapsibleChangeReason {
-    /// Returns the kebab-case reason string.
-    #[must_use]
-    pub const fn as_str(self) -> &'static str {
-        match self {
-            Self::TriggerPress => "trigger-press",
-            Self::None => "none",
-        }
-    }
-}
-
-/// Snapshot state for `Collapsible` parts.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+/// Snapshot of the current collapsible state.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct CollapsibleState {
-    /// Whether the collapsible panel is currently open.
+    /// Whether the panel is currently open.
     pub open: bool,
-    /// Whether the component ignores user interaction.
+    /// Whether interaction is disabled.
     pub disabled: bool,
-    /// Current enter/exit transition phase.
+    /// Active CSS transition phase for the panel.
     pub transition_status: TransitionStatus,
 }
 
-/// Resolved `hidden` attribute mode for [`super::Panel`].
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum PanelHiddenMode {
-    /// Panel is open or animating; omit `hidden`.
-    Visible,
-    /// Panel is closed with `hidden_until_found = true`; render `hidden="until-found"`.
-    UntilFound,
-    /// Panel is closed with `keep_mounted = true`; render boolean `hidden`.
-    Hidden,
-    /// Panel is closed and unmounted from the DOM.
-    Unmounted,
-}
-
-impl PanelHiddenMode {
-    /// Resolves how [`super::Panel`] should render when closed or animating.
+impl CollapsibleState {
+    /// Returns `"open"` or `"closed"` for `data-state`.
     #[must_use]
-    pub const fn resolve(
-        open: bool,
-        present: bool,
-        keep_mounted: bool,
-        hidden_until_found: bool,
-    ) -> Self {
-        if open || present {
-            return Self::Visible;
-        }
-        if hidden_until_found {
-            return Self::UntilFound;
-        }
-        if keep_mounted {
-            return Self::Hidden;
-        }
-        Self::Unmounted
-    }
-
-    /// Returns the `hidden` attribute value when mounted and hidden.
-    #[must_use]
-    pub const fn hidden_attr(self) -> Option<&'static str> {
-        match self {
-            Self::UntilFound => Some("until-found"),
-            Self::Hidden => Some(""),
-            Self::Visible | Self::Unmounted => None,
-        }
-    }
-
-    /// Returns whether the panel element should remain mounted in the DOM.
-    #[must_use]
-    pub const fn is_mounted(self) -> bool {
-        !matches!(self, Self::Unmounted)
+    pub const fn data_state(self) -> &'static str {
+        if self.open { "open" } else { "closed" }
     }
 }
 
-/// Formats Blitz-safe inline CSS custom properties for panel size hooks.
+/// Formats `--collapsible-panel-height` and `--collapsible-panel-width` inline CSS variables.
 #[must_use]
-pub fn format_panel_size_vars(width_px: Option<f64>, height_px: Option<f64>) -> Option<String> {
-    match (height_px, width_px) {
-        (Some(h), Some(w)) => {
-            Some(format!("{}: {h}px; {}: {w}px;", css_vars::PANEL_HEIGHT, css_vars::PANEL_WIDTH))
-        }
-        (Some(h), None) => Some(format!("{}: {h}px;", css_vars::PANEL_HEIGHT)),
-        (None, Some(w)) => Some(format!("{}: {w}px;", css_vars::PANEL_WIDTH)),
-        (None, None) => None,
-    }
+pub fn panel_css_vars(
+    is_open: bool,
+    measured_height_px: Option<f64>,
+    measured_width_px: Option<f64>,
+) -> String {
+    let height = if is_open {
+        measured_height_px.map_or_else(|| "auto".to_owned(), |px| format!("{px}px"))
+    } else {
+        "0px".to_owned()
+    };
+    let width = if is_open {
+        measured_width_px.map_or_else(|| "auto".to_owned(), |px| format!("{px}px"))
+    } else {
+        "0px".to_owned()
+    };
+    format!("{}: {height}; {}: {width};", css_vars::PANEL_HEIGHT, css_vars::PANEL_WIDTH)
 }
 
-/// Shared reactive state provided by [`super::Root`] to descendants.
+/// Shared context provided by [`super::Root`].
 #[derive(Clone, Copy)]
 pub struct CollapsibleContext {
-    /// Current open state (controlled or uncontrolled).
-    pub open: Memo<bool>,
-    /// Whether the entire collapsible is disabled.
-    pub disabled: ReadSignal<bool>,
-    /// Animated exit-presence controller for [`super::Panel`].
-    pub animated: AnimatedOpen,
-    /// Resolved panel DOM `id` used for `aria-controls`.
-    pub panel_id: Signal<String>,
-    /// Whether the panel element is currently mounted.
-    pub panel_mounted: Signal<bool>,
-    /// Internal callback invoked to request an open-state change with a reason.
-    pub request_open_change: Callback<(bool, CollapsibleChangeReason)>,
+    pub(crate) open: Signal<bool>,
+    pub(crate) set_open: Callback<bool>,
+    pub(crate) disabled: ReadSignal<bool>,
+    pub(crate) keep_mounted: ReadSignal<bool>,
+    pub(crate) panel_id: Signal<String>,
+    pub(crate) on_open_change_details:
+        Option<Callback<(bool, ChangeEventDetails<CollapsibleChangeReason>)>>,
 }
 
 impl CollapsibleContext {
-    /// Requests toggling between open and closed due to a trigger press.
-    pub fn toggle(self, trigger_disabled: bool) {
-        if (self.disabled)() || trigger_disabled {
+    /// Returns the current [`CollapsibleState`] snapshot.
+    #[must_use]
+    pub fn state(&self) -> CollapsibleState {
+        CollapsibleState {
+            open: (self.open)(),
+            disabled: (self.disabled)(),
+            transition_status: TransitionStatus::Idle,
+        }
+    }
+
+    /// Toggles the open state unless disabled.
+    pub fn toggle(&self, reason: CollapsibleChangeReason) {
+        if (self.disabled)() {
             return;
         }
         let next = !(self.open)();
-        self.request_open_change.call((next, CollapsibleChangeReason::TriggerPress));
+        if let Some(cb) = self.on_open_change_details {
+            cb.call((next, ChangeEventDetails::new(reason)));
+        }
+        self.set_open.call(next);
     }
 }
