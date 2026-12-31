@@ -1,132 +1,152 @@
-//! Shared state, reason enums, and pure derivation helpers for `Checkbox`.
+//! Shared reactive context, tri-state enum, and pure helpers for `primitives::checkbox`.
 
 use dioxus::prelude::*;
 
-/// Reason reported in [`crate::core::events::ChangeEventDetails`] when a change is requested.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub enum CheckboxChangeReason {
-    /// Triggered directly by user interaction or unspecified change.
-    #[default]
-    None,
-    /// Triggered programmatically by a parent checkbox group coordinator.
-    GroupChange,
-    /// Triggered by a native form reset event.
-    FormReset,
+/// Data attribute names emitted by the checkbox primitive.
+pub mod data_attrs {
+    /// Present when the checkbox is checked.
+    pub const CHECKED: &str = "data-checked";
+    /// Present when the checkbox is unchecked.
+    pub const UNCHECKED: &str = "data-unchecked";
+    /// Present when the checkbox is indeterminate.
+    pub const INDETERMINATE: &str = "data-indeterminate";
+    /// Present when the checkbox is disabled.
+    pub const DISABLED: &str = "data-disabled";
+    /// Present when the checkbox is read-only.
+    pub const READONLY: &str = "data-readonly";
+    /// Present when the checkbox is required.
+    pub const REQUIRED: &str = "data-required";
+    /// Present when the checkbox represents a parent group controller.
+    pub const PARENT: &str = "data-parent";
 }
 
-/// Mutually exclusive visual state for CSS `data-*` attributes and indicator visibility.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum CheckboxVisualState {
+/// Tri-state value of a checkbox control.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
+pub enum CheckboxState {
+    /// Checkbox is checked (`aria-checked="true"`).
     Checked,
+    /// Checkbox is unchecked (`aria-checked="false"`).
+    #[default]
     Unchecked,
+    /// Checkbox is in a mixed/indeterminate state (`aria-checked="mixed"`).
     Indeterminate,
 }
 
-/// Resolved snapshot of a checkbox's interactive and form state.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Default)]
-pub struct CheckboxState {
-    pub checked: bool,
-    pub indeterminate: bool,
+impl CheckboxState {
+    /// Returns the WAI-ARIA `aria-checked` attribute value.
+    #[must_use]
+    pub const fn as_aria(self) -> &'static str {
+        match self {
+            Self::Checked => "true",
+            Self::Unchecked => "false",
+            Self::Indeterminate => "mixed",
+        }
+    }
+
+    /// Returns the `data-state` attribute value.
+    #[must_use]
+    pub const fn as_state(self) -> &'static str {
+        match self {
+            Self::Checked => "checked",
+            Self::Unchecked => "unchecked",
+            Self::Indeterminate => "indeterminate",
+        }
+    }
+
+    /// Returns `true` when the state is [`Self::Checked`].
+    #[must_use]
+    pub const fn is_checked(self) -> bool {
+        matches!(self, Self::Checked)
+    }
+
+    /// Returns `true` when the state is [`Self::Indeterminate`].
+    #[must_use]
+    pub const fn is_indeterminate(self) -> bool {
+        matches!(self, Self::Indeterminate)
+    }
+
+    /// Returns the next state after user activation.
+    #[must_use]
+    pub const fn toggle(self) -> Self {
+        match self {
+            Self::Checked => Self::Unchecked,
+            Self::Unchecked | Self::Indeterminate => Self::Checked,
+        }
+    }
+}
+
+/// Reason why the checkbox state changed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum CheckboxChangeReason {
+    /// User clicked the checkbox control.
+    Click,
+    /// User activated the checkbox via keyboard.
+    Keyboard,
+    /// State changed programmatically.
+    Programmatic,
+}
+
+/// Immutable snapshot of checkbox state and interaction flags.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CheckboxSnapshot {
+    /// Resolved tri-state value.
+    pub state: CheckboxState,
+    /// Whether interaction is disabled.
     pub disabled: bool,
+    /// Whether the checkbox is read-only.
     pub read_only: bool,
+    /// Whether the checkbox is required.
     pub required: bool,
+    /// Whether the checkbox acts as a parent group toggle.
     pub parent: bool,
 }
 
-impl CheckboxState {
-    /// Resolves the mutually exclusive visual state (`indeterminate` takes precedence).
+impl CheckboxSnapshot {
+    /// Returns the next [`CheckboxState`] if interactive, or `None` when disabled/read-only.
     #[must_use]
-    pub const fn visual_state(self) -> CheckboxVisualState {
-        if self.indeterminate {
-            CheckboxVisualState::Indeterminate
-        } else if self.checked {
-            CheckboxVisualState::Checked
-        } else {
-            CheckboxVisualState::Unchecked
-        }
-    }
-
-    /// Value for the `aria-checked` attribute (`"true"`, `"false"`, or `"mixed"`).
-    #[must_use]
-    pub const fn aria_checked(self) -> &'static str {
-        match self.visual_state() {
-            CheckboxVisualState::Indeterminate => "mixed",
-            CheckboxVisualState::Checked => "true",
-            CheckboxVisualState::Unchecked => "false",
-        }
-    }
-
-    /// Whether `data-checked` should be present.
-    #[must_use]
-    pub const fn is_data_checked(self) -> bool {
-        matches!(self.visual_state(), CheckboxVisualState::Checked)
-    }
-
-    /// Whether `data-unchecked` should be present.
-    #[must_use]
-    pub const fn is_data_unchecked(self) -> bool {
-        matches!(self.visual_state(), CheckboxVisualState::Unchecked)
-    }
-
-    /// Whether [`super::Indicator`] should remain mounted in the DOM.
-    #[must_use]
-    pub const fn should_mount_indicator(self, keep_mounted: bool) -> bool {
-        keep_mounted || self.checked || self.indeterminate
-    }
-
-    /// Whether user interaction can toggle this checkbox.
-    #[must_use]
-    pub const fn is_interactive(self) -> bool {
-        !self.disabled && !self.read_only
-    }
-
-    /// Computes the next `checked` value for a click or Space activation.
-    #[must_use]
-    pub const fn next_checked_on_toggle(self) -> bool {
-        if self.indeterminate { true } else { !self.checked }
+    pub const fn next_state(self) -> Option<CheckboxState> {
+        if self.disabled || self.read_only { None } else { Some(self.state.toggle()) }
     }
 }
 
-/// Plan describing which hidden native form inputs [`super::Root`] should render.
+/// Hidden form input rendering plan derived from checkbox state.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum HiddenInputPlan {
-    /// Do not render any hidden inputs (no `name` attribute provided).
+    /// Do not submit a hidden fallback value.
     None,
-    /// Render the hidden `<input type="checkbox">` with `name` and effective `value`.
-    CheckboxOnly { name: String, value: String },
-    /// Render the hidden checkbox plus a companion `<input type="hidden">` for `unchecked_value`.
-    CheckboxAndUnchecked { name: String, value: String, unchecked_value: String },
+    /// Submit the explicit `unchecked_value` when unchecked.
+    UncheckedFallback {
+        /// HTML form field name.
+        name: String,
+        /// Value submitted when unchecked.
+        value: String,
+    },
 }
 
-/// Resolves the hidden native input configuration for HTML form submission.
+/// Determines whether a hidden unchecked fallback input should be rendered.
 #[must_use]
 pub fn resolve_hidden_input(
     name: Option<&str>,
-    value: Option<&str>,
     unchecked_value: Option<&str>,
-    state: CheckboxState,
+    snapshot: CheckboxSnapshot,
 ) -> HiddenInputPlan {
-    let Some(name_str) = name else {
+    let Some(field_name) = name.filter(|n| !n.is_empty()) else {
         return HiddenInputPlan::None;
     };
-    let effective_value = value.unwrap_or("on").to_owned();
-    let should_emit_unchecked = !state.checked && !state.indeterminate && !state.disabled;
-
-    if should_emit_unchecked
-        && let Some(off_value) = unchecked_value
-    {
-        return HiddenInputPlan::CheckboxAndUnchecked {
-            name: name_str.to_owned(),
-            value: effective_value,
-            unchecked_value: off_value.to_owned(),
-        };
+    let Some(fallback) = unchecked_value else {
+        return HiddenInputPlan::None;
+    };
+    if snapshot.disabled || snapshot.state.is_checked() {
+        return HiddenInputPlan::None;
     }
-
-    HiddenInputPlan::CheckboxOnly { name: name_str.to_owned(), value: effective_value }
+    HiddenInputPlan::UncheckedFallback {
+        name: field_name.to_owned(),
+        value: fallback.to_owned(),
+    }
 }
 
-/// Reactive context provided by [`super::Root`] and consumed by [`super::Indicator`].
-#[derive(Clone, Copy, PartialEq)]
+/// Shared reactive state provided by [`super::Root`] to [`super::Indicator`].
+#[derive(Clone, Copy)]
 pub struct CheckboxContext {
-    pub state: Memo<CheckboxState>,
+    pub(crate) snapshot: Signal<CheckboxSnapshot>,
 }

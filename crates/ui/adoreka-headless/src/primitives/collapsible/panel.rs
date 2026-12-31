@@ -73,7 +73,8 @@ pub fn Panel(props: PanelProps) -> Element {
         return rsx! {};
     }
 
-    let style_vars = panel_css_vars(is_open, (props.measured_height_px)(), (props.measured_width_px)());
+    let style_vars =
+        panel_css_vars(is_open, (props.measured_height_px)(), (props.measured_width_px)());
     let merged = build_panel_attrs(
         (ctx.panel_id)(),
         is_open,

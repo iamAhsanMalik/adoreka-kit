@@ -1,46 +1,48 @@
-//! `Checkbox::Indicator` component mirroring checkbox state via `data-*` flags.
+//! Visual indicator subpart for `primitives::checkbox`.
 
 use dioxus::prelude::*;
 
-use super::context::{CheckboxContext, CheckboxState};
-use super::data_attrs;
+use super::context::{CheckboxContext, CheckboxState, data_attrs};
 use crate::core::events::push_flag_attr;
 use crate::core::merge_attributes;
 
 /// Props for [`Indicator`].
 #[derive(Props, Clone, PartialEq)]
 pub struct IndicatorProps {
-    /// When `true`, keeps the indicator element mounted even while unchecked.
+    /// Keeps the indicator mounted in the DOM even when unchecked.
     #[props(default)]
     pub keep_mounted: ReadSignal<bool>,
-    /// Extra global/HTML attributes forwarded onto the indicator `<span>`.
+    /// Additional HTML attributes forwarded to the indicator element.
     #[props(extends = GlobalAttributes)]
     pub attributes: Vec<Attribute>,
-    /// Optional custom icon or glyph rendered inside the indicator.
+    /// Optional custom checkmark or indeterminate icon content.
     #[props(default)]
     pub children: Element,
 }
 
-/// Visual indicator rendered inside [`super::Root`].
+/// Renders visual check or indeterminate marks based on the parent [`super::Root`] state.
 #[component]
 pub fn Indicator(props: IndicatorProps) -> Element {
-    let state = try_use_context::<CheckboxContext>()
-        .map_or_else(CheckboxState::default, |ctx| (ctx.state)());
-
-    if !state.should_mount_indicator((props.keep_mounted)()) {
+    let ctx = use_context::<CheckboxContext>();
+    let snapshot = (ctx.snapshot)();
+    let visible = snapshot.state != CheckboxState::Unchecked;
+    if !visible && !(props.keep_mounted)() {
         return rsx! {};
     }
 
-    let mut base_attrs = Vec::with_capacity(6);
-    push_flag_attr(&mut base_attrs, data_attrs::CHECKED, state.is_data_checked());
-    push_flag_attr(&mut base_attrs, data_attrs::UNCHECKED, state.is_data_unchecked());
-    push_flag_attr(&mut base_attrs, data_attrs::INDETERMINATE, state.indeterminate);
-    push_flag_attr(&mut base_attrs, data_attrs::DISABLED, state.disabled);
-    push_flag_attr(&mut base_attrs, data_attrs::READONLY, state.read_only);
-    push_flag_attr(&mut base_attrs, data_attrs::REQUIRED, state.required);
-    let merged_attrs = merge_attributes(vec![base_attrs, props.attributes]);
+    let mut own = vec![
+        Attribute::new("data-slot", "checkbox-indicator", None, false),
+        Attribute::new("data-state", snapshot.state.as_state(), None, false),
+    ];
+    push_flag_attr(&mut own, data_attrs::CHECKED, snapshot.state.is_checked());
+    push_flag_attr(&mut own, data_attrs::UNCHECKED, snapshot.state == CheckboxState::Unchecked);
+    push_flag_attr(&mut own, data_attrs::INDETERMINATE, snapshot.state.is_indeterminate());
+    push_flag_attr(&mut own, data_attrs::DISABLED, snapshot.disabled);
+    push_flag_attr(&mut own, data_attrs::READONLY, snapshot.read_only);
+    push_flag_attr(&mut own, data_attrs::REQUIRED, snapshot.required);
+    let merged = merge_attributes(vec![own, props.attributes]);
 
     rsx! {
-        span { ..merged_attrs, {props.children} }
+        span { ..merged, {props.children} }
     }
 }
