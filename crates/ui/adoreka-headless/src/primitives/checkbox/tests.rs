@@ -36,7 +36,10 @@ fn visual_state_aria_and_toggle_matrix() {
 #[test]
 fn hidden_input_plan_handles_unchecked_value() {
     let unchecked = make_state(false, false);
-    assert_eq!(resolve_hidden_input(None, Some("yes"), Some("no"), unchecked), HiddenInputPlan::None);
+    assert_eq!(
+        resolve_hidden_input(None, Some("yes"), Some("no"), unchecked),
+        HiddenInputPlan::None
+    );
     assert_eq!(
         resolve_hidden_input(Some("terms"), Some("accepted"), Some("declined"), unchecked),
         HiddenInputPlan::CheckboxAndUnchecked {

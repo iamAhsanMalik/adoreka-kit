@@ -250,7 +250,9 @@ impl TabsContext {
 /// Replaces characters unsafe for HTML IDs with `-`.
 #[must_use]
 fn sanitize_id_part(raw: &str) -> String {
-    raw.chars().map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '-' }).collect()
+    raw.chars()
+        .map(|c| if c.is_ascii_alphanumeric() || c == '-' || c == '_' { c } else { '-' })
+        .collect()
 }
 
 /// Retrieves [`TabsContext`] from Dioxus context.
