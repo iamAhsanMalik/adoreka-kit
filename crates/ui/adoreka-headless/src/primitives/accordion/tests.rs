@@ -1,12 +1,11 @@
 //! Pure-Rust unit tests for `primitives::accordion`.
 
-use crate::core::events::ChangeEventDetails;
-
 use super::context::{
     AccordionChangeReason, PanelVisibility, compute_next_value, panel_css_vars,
     resolve_panel_visibility,
 };
 use super::{css_vars, data_attrs};
+use crate::core::events::ChangeEventDetails;
 
 #[test]
 fn single_mode_and_collapsible_rules() {

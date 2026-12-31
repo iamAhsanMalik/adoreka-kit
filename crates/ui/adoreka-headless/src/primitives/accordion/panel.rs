@@ -2,15 +2,14 @@
 
 use dioxus::prelude::*;
 
-use crate::core::attributes::use_sync_explicit_id;
-use crate::core::events::push_flag_attr;
-use crate::core::render::TransitionStatus;
-use crate::core::{merge_attributes, use_animated_open};
-
 use super::context::{
     AccordionContext, AccordionItemContext, panel_css_vars, resolve_panel_visibility,
 };
 use super::data_attrs;
+use crate::core::attributes::use_sync_explicit_id;
+use crate::core::events::push_flag_attr;
+use crate::core::render::TransitionStatus;
+use crate::core::{aria_bool, data_flag, merge_attributes, use_animated_open};
 
 /// Props for [`Panel`].
 #[derive(Props, Clone, PartialEq)]
@@ -58,12 +57,21 @@ pub fn Panel(props: PanelProps) -> Element {
 
     let mut base = vec![
         Attribute::new("id", cid, None, false),
-        Attribute::new("data-slot", "accordion-panel", None, false),
-        Attribute::new(data_attrs::ORIENTATION, (root.orientation)().as_str(), None, false),
+        Attribute::new("data-slot", "accordion-content", None, false),
+        Attribute::new("data-state", if is_open { "open" } else { "closed" }, None, false),
+        Attribute::new(data_attrs::OPEN, aria_bool(is_open), None, false),
+        Attribute::new(
+            data_attrs::ORIENTATION,
+            root.effective_orientation().as_str(),
+            None,
+            false,
+        ),
         Attribute::new(data_attrs::INDEX, item.index.to_string(), None, false),
         Attribute::new("style", panel_css_vars(is_open), None, false),
     ];
-    push_flag_attr(&mut base, data_attrs::OPEN, is_open);
+    if let Some(closed) = data_flag(!is_open) {
+        base.push(Attribute::new("data-closed", closed, None, false));
+    }
     push_flag_attr(&mut base, data_attrs::DISABLED, item.is_disabled(&root));
     push_flag_attr(&mut base, data_attrs::STARTING_STYLE, starting);
     push_flag_attr(&mut base, data_attrs::ENDING_STYLE, ending);

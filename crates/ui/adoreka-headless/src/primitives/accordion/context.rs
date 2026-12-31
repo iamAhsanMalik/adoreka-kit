@@ -2,9 +2,9 @@
 
 use dioxus::prelude::*;
 
-use crate::core::Orientation;
 use crate::core::events::ChangeEventDetails;
 use crate::core::render::TransitionStatus;
+use crate::core::{Orientation, RovingState};
 
 /// Reason an accordion item expanded or collapsed.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -126,45 +126,32 @@ pub fn panel_css_vars(is_open: bool) -> String {
 #[derive(Clone, Copy)]
 pub struct AccordionContext {
     pub value: Memo<Vec<String>>,
-    set_value: Callback<Vec<String>>,
+    pub set_value: Callback<Vec<String>>,
     pub multiple: ReadSignal<bool>,
+    pub allow_multiple_open: ReadSignal<bool>,
     pub collapsible: ReadSignal<bool>,
     pub disabled: ReadSignal<bool>,
     pub keep_mounted: ReadSignal<bool>,
     pub hidden_until_found: ReadSignal<bool>,
+    pub horizontal: ReadSignal<bool>,
     pub orientation: ReadSignal<Orientation>,
+    pub roving_loop: ReadSignal<bool>,
+    pub roving: RovingState,
     pub on_value_change: Callback<(Vec<String>, ChangeEventDetails<AccordionChangeReason>)>,
-    item_counter: Signal<usize>,
+    pub item_counter: Signal<usize>,
 }
 
 impl AccordionContext {
-    // Bundles all reactive Root config signals without extra heap indirection.
-    #[allow(clippy::too_many_arguments)]
+    /// Returns effective multiple-open mode.
     #[must_use]
-    pub fn new(
-        value: Memo<Vec<String>>,
-        set_value: Callback<Vec<String>>,
-        multiple: ReadSignal<bool>,
-        collapsible: ReadSignal<bool>,
-        disabled: ReadSignal<bool>,
-        keep_mounted: ReadSignal<bool>,
-        hidden_until_found: ReadSignal<bool>,
-        orientation: ReadSignal<Orientation>,
-        on_value_change: Callback<(Vec<String>, ChangeEventDetails<AccordionChangeReason>)>,
-        item_counter: Signal<usize>,
-    ) -> Self {
-        Self {
-            value,
-            set_value,
-            multiple,
-            collapsible,
-            disabled,
-            keep_mounted,
-            hidden_until_found,
-            orientation,
-            on_value_change,
-            item_counter,
-        }
+    pub fn is_multiple(&self) -> bool {
+        (self.multiple)() || (self.allow_multiple_open)()
+    }
+
+    /// Returns effective orientation (`horizontal: true` overrides `orientation`).
+    #[must_use]
+    pub fn effective_orientation(&self) -> Orientation {
+        if (self.horizontal)() { Orientation::Horizontal } else { (self.orientation)() }
     }
 
     /// Allocates a sequential index for a mounted [`super::Item`].
@@ -172,6 +159,19 @@ impl AccordionContext {
         let idx = *self.item_counter.peek();
         self.item_counter.set(idx.saturating_add(1));
         idx
+    }
+
+    /// Opens `item_value` during uncontrolled initialization (`default_open`).
+    pub fn init_default_open(&self, item_value: &str) {
+        let current = self.value.peek().clone();
+        if current.iter().any(|v| v == item_value) {
+            return;
+        }
+        if self.is_multiple() || current.is_empty() {
+            let mut next = current;
+            next.push(item_value.to_owned());
+            self.set_value.call(next);
+        }
     }
 
     /// Requests toggling `item_value`, honoring `ChangeEventDetails::cancel()`.
@@ -186,7 +186,7 @@ impl AccordionContext {
         let Some(next) = compute_next_value(
             &current,
             item_value,
-            (self.multiple)(),
+            self.is_multiple(),
             (self.collapsible)(),
             (self.disabled)() || item_disabled,
         ) else {
@@ -218,6 +218,7 @@ pub struct AccordionItemContext {
     pub disabled: ReadSignal<bool>,
     pub trigger_id: Signal<String>,
     pub panel_id: Signal<String>,
+    pub on_trigger_click: Callback<()>,
     pub on_open_change: Callback<(bool, ChangeEventDetails<AccordionChangeReason>)>,
 }
 

@@ -2,11 +2,10 @@
 
 use dioxus::prelude::*;
 
-use crate::core::events::{ChangeEventDetails, push_flag_attr};
-use crate::core::{Orientation, merge_attributes, use_controlled};
-
 use super::context::{AccordionChangeReason, AccordionContext};
 use super::data_attrs;
+use crate::core::events::{ChangeEventDetails, push_flag_attr};
+use crate::core::{Orientation, aria_bool, merge_attributes, use_controlled, use_roving_state};
 
 /// Props for [`Root`].
 #[derive(Props, Clone, PartialEq)]
@@ -23,9 +22,18 @@ pub struct RootProps {
     /// Allows multiple items open simultaneously (default `false`).
     #[props(default)]
     pub multiple: ReadSignal<bool>,
+    /// Backward-compatibility alias for `multiple`.
+    #[props(default)]
+    pub allow_multiple_open: ReadSignal<bool>,
     /// Allows closing the last open item in single mode (default `true`).
     #[props(default = ReadSignal::new(Signal::new(true)))]
     pub collapsible: ReadSignal<bool>,
+    /// Backward-compatibility flag selecting horizontal navigation orientation.
+    #[props(default)]
+    pub horizontal: ReadSignal<bool>,
+    /// Wraps keyboard roving focus at ends when `true`.
+    #[props(default = ReadSignal::new(Signal::new(true)))]
+    pub roving_loop: ReadSignal<bool>,
     /// Disables interaction across all items.
     #[props(default)]
     pub disabled: ReadSignal<bool>,
@@ -45,36 +53,42 @@ pub struct RootProps {
     pub children: Element,
 }
 
-/// Top-level accordion container coordinating expanded values.
+/// Top-level accordion container coordinating expanded values and roving focus.
 #[component]
 pub fn Root(props: RootProps) -> Element {
     let (value_memo, set_value) =
         use_controlled(props.value, props.default_value.clone(), Callback::new(|_| {}));
-    let ctx = AccordionContext::new(
-        value_memo,
+    let roving = use_roving_state(0);
+    let item_counter = use_signal(|| 0usize);
+
+    let ctx = AccordionContext {
+        value: value_memo,
         set_value,
-        props.multiple,
-        props.collapsible,
-        props.disabled,
-        props.keep_mounted,
-        props.hidden_until_found,
-        props.orientation,
-        props.on_value_change,
-        use_signal(|| 0usize),
-    );
+        multiple: props.multiple,
+        allow_multiple_open: props.allow_multiple_open,
+        collapsible: props.collapsible,
+        disabled: props.disabled,
+        keep_mounted: props.keep_mounted,
+        hidden_until_found: props.hidden_until_found,
+        horizontal: props.horizontal,
+        orientation: props.orientation,
+        roving_loop: props.roving_loop,
+        roving,
+        on_value_change: props.on_value_change,
+        item_counter,
+    };
     use_context_provider(|| ctx);
 
+    let is_disabled = (props.disabled)();
     let mut base = vec![
         Attribute::new("data-slot", "accordion", None, false),
-        Attribute::new(data_attrs::ORIENTATION, (props.orientation)().as_str(), None, false),
+        Attribute::new(data_attrs::ORIENTATION, ctx.effective_orientation().as_str(), None, false),
+        Attribute::new(data_attrs::DISABLED, aria_bool(is_disabled), None, false),
     ];
-    push_flag_attr(&mut base, data_attrs::DISABLED, (props.disabled)());
+    push_flag_attr(&mut base, data_attrs::DISABLED, is_disabled);
     let merged = merge_attributes(vec![base, props.attributes]);
 
     rsx! {
-        div {
-            ..merged,
-            {props.children}
-        }
+        div { ..merged, {props.children} }
     }
 }

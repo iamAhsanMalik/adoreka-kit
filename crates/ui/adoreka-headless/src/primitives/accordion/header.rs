@@ -2,12 +2,11 @@
 
 use dioxus::prelude::*;
 
+use super::context::{AccordionContext, AccordionItemContext};
+use super::data_attrs;
 use crate::core::events::push_flag_attr;
 use crate::core::merge_attributes;
 use crate::core::render::HeadingLevel;
-
-use super::context::{AccordionContext, AccordionItemContext};
-use super::data_attrs;
 
 /// Props for [`Header`].
 #[derive(Props, Clone, PartialEq)]
